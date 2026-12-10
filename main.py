@@ -19,7 +19,8 @@ TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
 DB_PATH = os.getenv("DB_PATH", "afterbot.db")
 LEVEL_MINUTES = int(os.getenv("LEVEL_MINUTES", "60"))
 
-# Owner identity: both checks must match.
+# Discord User ID adalah identitas utama owner.
+# Username hanya untuk tampilan/log, bukan pemeriksaan akses.
 OWNER_USER_ID = "1512009377677050019"
 OWNER_USERNAME = "vodzyn"
 
@@ -46,8 +47,8 @@ logger = logging.getLogger("afterbot")
 
 # =========================================
 # DATABASE
-# Existing tables/data are preserved.
-# No DROP, ALTER, or destructive migration.
+# Struktur tabel lama dipertahankan.
+# Tidak ada DROP, ALTER, atau migrasi destruktif.
 # =========================================
 
 @contextmanager
@@ -106,7 +107,6 @@ def now_utc():
 
 
 def calculate_level(seconds):
-    # Level 1 at 0 minutes; +1 level per configured interval.
     return 1 + max(0, int(seconds)) // SECONDS_PER_LEVEL
 
 
@@ -155,7 +155,7 @@ def get_voice_total(user_id, guild_id):
 
 
 def set_member_total_seconds(user_id, guild_id, target_seconds):
-    """Set total time while preserving elapsed time in a currently active session."""
+    """Atur total waktu tanpa menghilangkan durasi sesi voice yang sedang berjalan."""
     target_seconds = max(0, int(target_seconds))
     active = get_active_session(user_id, guild_id)
     live_elapsed = 0
@@ -179,10 +179,9 @@ def set_member_total_seconds(user_id, guild_id, target_seconds):
 
 def is_developer():
     async def predicate(ctx):
-        return (
-            ctx.author.id == int(OWNER_USER_ID)
-            and getattr(ctx.author, "name", "").casefold() == OWNER_USERNAME.casefold()
-        )
+        # ID Discord unik menjadi satu-satunya penentu izin.
+        # Username/nickname tidak dipakai untuk memberikan akses.
+        return ctx.author.id == int(OWNER_USER_ID)
     return commands.check(predicate)
 
 
@@ -192,6 +191,7 @@ async def developer_denied(ctx):
 
 # =========================================
 # DISCORD BOT
+# case_insensitive=True membuat Developer/developer/DEV dikenali.
 # =========================================
 
 intents = discord.Intents.default()
@@ -200,7 +200,11 @@ intents.members = True
 intents.voice_states = True
 intents.message_content = True
 
-bot = commands.Bot(command_prefix="!", intents=intents)
+bot = commands.Bot(
+    command_prefix="!",
+    intents=intents,
+    case_insensitive=True
+)
 
 
 # =========================================
@@ -320,8 +324,6 @@ async def before_check_levels():
 
 # =========================================
 # RECONCILE VOICE SESSIONS AFTER RESTART
-# Count the saved active session once, update its level from the
-# member's cumulative total, then restart the live timer if still connected.
 # =========================================
 
 async def reconcile_active_voice():
@@ -363,7 +365,6 @@ async def reconcile_active_voice():
             """, (str(member.id), new_level, total_seconds))
 
             if actual_channel is not None:
-                # Keep the active session, but start its timer from reconnect time.
                 db.execute("""
                 UPDATE active_voice
                 SET channel_id = ?, joined_at = ?
@@ -373,7 +374,6 @@ async def reconcile_active_voice():
                     str(member.id), str(guild.id)
                 ))
             else:
-                # Session ended while the bot was offline.
                 db.execute("""
                 INSERT INTO voice_logs
                 (user_id, guild_id, channel_id, joined_at, left_at, duration_seconds)
@@ -386,7 +386,6 @@ async def reconcile_active_voice():
                 DELETE FROM active_voice WHERE user_id = ? AND guild_id = ?
                 """, (str(member.id), str(guild.id)))
 
-        # Announce any level thresholds crossed while the bot was offline.
         announcement_channel = actual_channel or guild.get_channel(int(row["channel_id"]))
         for level in range(old_level + 1, new_level + 1):
             await announce_level_up(announcement_channel, member, level)
@@ -588,7 +587,7 @@ async def voicetime(ctx, member: discord.Member = None):
 
 # =========================================
 # PRIVATE DEVELOPER CONSOLE
-# All developer commands require BOTH exact owner ID and username.
+# Semua command developer hanya untuk Discord User ID owner.
 # =========================================
 
 @bot.command(name="Developer", aliases=["developer", "dev"])
@@ -614,7 +613,7 @@ async def developer_console(ctx):
     )
     embed.add_field(
         name="🛡️ Access",
-        value="Owner-only • Discord User ID + username verification",
+        value="Owner-only • Discord User ID verification",
         inline=False
     )
     embed.set_footer(text="AFTΞRBOT • PRIVATE DEVELOPER CONSOLE")
@@ -695,8 +694,7 @@ async def setlevel(ctx, level: int):
     )
 
 
-# Local handlers cover argument/input errors only.
-# CheckFailure is handled once by the global handler below.
+# Error handlers
 @settime.error
 @addtime.error
 @setlevel.error
@@ -721,16 +719,20 @@ async def developer_command_error(ctx, error):
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
         return
+
     if isinstance(error, commands.CheckFailure):
-        if ctx.command and ctx.command.name in {
-            "Developer", "settime", "addtime", "setlevel"
+        if ctx.command and ctx.command.name.casefold() in {
+            "developer", "settime", "addtime", "setlevel"
         }:
             await developer_denied(ctx)
         return
+
     if isinstance(error, commands.MissingRequiredArgument):
         return await ctx.send("Argumen belum lengkap. Periksa format perintah.")
+
     if isinstance(error, commands.BadArgument):
         return await ctx.send("Format input tidak valid.")
+
     logger.exception("Unhandled command error: %s", error)
     await ctx.send("Terjadi kesalahan saat menjalankan perintah.")
 
@@ -748,7 +750,7 @@ if __name__ == "__main__":
     print("Database : OK (existing data preserved)")
     print("Voice Log: OK")
     print("Level    : OK")
-    print("Developer: OWNER ONLY")
+    print("Developer: OWNER ID ONLY")
     print("================================")
 
     bot.run(TOKEN)
