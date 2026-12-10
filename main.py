@@ -1,3 +1,4 @@
+
 import os
 import sqlite3
 import logging
@@ -19,8 +20,6 @@ TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
 DB_PATH = os.getenv("DB_PATH", "afterbot.db")
 LEVEL_MINUTES = int(os.getenv("LEVEL_MINUTES", "60"))
 
-# Discord User ID adalah identitas utama owner.
-# Username hanya untuk tampilan/log, bukan pemeriksaan akses.
 OWNER_USER_ID = "1512009377677050019"
 OWNER_USERNAME = "vodzyn"
 
@@ -29,7 +28,7 @@ if not TOKEN:
 if LEVEL_MINUTES <= 0:
     raise ValueError("LEVEL_MINUTES harus lebih dari 0!")
 if not OWNER_USER_ID.isdigit():
-    raise RuntimeError("OWNER_USER_ID harus berupa Discord User ID numerik!")
+    raise RuntimeError("OWNER_USER_ID harus numerik!")
 
 db_directory = os.path.dirname(DB_PATH)
 if db_directory:
@@ -46,9 +45,7 @@ logger = logging.getLogger("afterbot")
 
 
 # =========================================
-# DATABASE
-# Struktur tabel lama dipertahankan.
-# Tidak ada DROP, ALTER, atau migrasi destruktif.
+# DATABASE - PRESERVE EXISTING DATA
 # =========================================
 
 @contextmanager
@@ -142,27 +139,31 @@ def get_voice_total(user_id, guild_id):
         member = db.execute("""
         SELECT voice_seconds FROM members WHERE user_id = ?
         """, (str(user_id),)).fetchone()
+
         active = db.execute("""
         SELECT joined_at FROM active_voice
         WHERE user_id = ? AND guild_id = ?
         """, (str(user_id), str(guild_id))).fetchone()
 
     total = int(member["voice_seconds"]) if member else 0
+
     if active:
         joined = datetime.fromisoformat(active["joined_at"])
         total += max(0, int((now_utc() - joined).total_seconds()))
+
     return total
 
 
 def set_member_total_seconds(user_id, guild_id, target_seconds):
-    """Atur total waktu tanpa menghilangkan durasi sesi voice yang sedang berjalan."""
     target_seconds = max(0, int(target_seconds))
     active = get_active_session(user_id, guild_id)
     live_elapsed = 0
 
     if active:
         joined = datetime.fromisoformat(active["joined_at"])
-        live_elapsed = max(0, int((now_utc() - joined).total_seconds()))
+        live_elapsed = max(
+            0, int((now_utc() - joined).total_seconds())
+        )
 
     saved_seconds = max(0, target_seconds - live_elapsed)
     level = calculate_level(max(target_seconds, live_elapsed))
@@ -179,19 +180,19 @@ def set_member_total_seconds(user_id, guild_id, target_seconds):
 
 def is_developer():
     async def predicate(ctx):
-        # ID Discord unik menjadi satu-satunya penentu izin.
-        # Username/nickname tidak dipakai untuk memberikan akses.
         return ctx.author.id == int(OWNER_USER_ID)
+
     return commands.check(predicate)
 
 
 async def developer_denied(ctx):
-    await ctx.send("🔒 Akses ditolak. Perintah ini khusus Developer AFTΞRBOT.")
+    await ctx.send(
+        "🔒 Akses ditolak. Perintah ini khusus Developer AFTΞRBOT."
+    )
 
 
 # =========================================
 # DISCORD BOT
-# case_insensitive=True membuat Developer/developer/DEV dikenali.
 # =========================================
 
 intents = discord.Intents.default()
@@ -214,6 +215,7 @@ bot = commands.Bot(
 async def announce_level_up(channel, member, level):
     if channel is None:
         return
+
     try:
         me = channel.guild.me
         if me is None or not channel.permissions_for(me).send_messages:
@@ -231,10 +233,12 @@ async def announce_level_up(channel, member, level):
         )
         embed.set_thumbnail(url=member.display_avatar.url)
         embed.set_footer(text="AFTΞRBOT • LEVEL SYSTEM")
+
         await channel.send(
             embed=embed,
             allowed_mentions=discord.AllowedMentions(users=True)
         )
+
     except discord.HTTPException as error:
         logger.warning("Level announcement error: %s", error)
 
@@ -242,24 +246,31 @@ async def announce_level_up(channel, member, level):
 async def send_voice_log(channel, member, status, timestamp, duration=None):
     if channel is None:
         return
+
     try:
         me = channel.guild.me
         if me is None or not channel.permissions_for(me).send_messages:
             return
 
         joined = status == "JOIN"
+
         embed = discord.Embed(
             title="🎧 MEMBER JOINED VOICE" if joined else "🎧 MEMBER LEFT VOICE",
             color=discord.Color.green() if joined else discord.Color.red(),
             timestamp=timestamp
         )
+
         embed.set_author(
             name=member.display_name,
             icon_url=member.display_avatar.url
         )
         embed.add_field(name="👤 Member", value=member.mention, inline=True)
         embed.add_field(name="🔊 Voice Channel", value=channel.mention, inline=True)
-        embed.add_field(name="🕒 Waktu", value=format_date(timestamp), inline=False)
+        embed.add_field(
+            name="🕒 Waktu",
+            value=format_date(timestamp),
+            inline=False
+        )
 
         if duration is not None:
             embed.add_field(
@@ -270,10 +281,12 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
 
         embed.set_thumbnail(url=member.display_avatar.url)
         embed.set_footer(text="AFTΞRBOT • VOICE LOGGER")
+
         await channel.send(
             embed=embed,
             allowed_mentions=discord.AllowedMentions.none()
         )
+
     except discord.HTTPException as error:
         logger.warning("Voice logger error: %s", error)
 
@@ -296,6 +309,7 @@ async def check_levels():
 
         member = guild.get_member(int(row["user_id"]))
         channel = guild.get_channel(int(row["channel_id"]))
+
         if member is None or member.bot:
             continue
 
@@ -306,7 +320,9 @@ async def check_levels():
             data = db.execute("""
             SELECT level FROM members WHERE user_id = ?
             """, (str(member.id),)).fetchone()
+
             old_level = int(data["level"]) if data else 1
+
             db.execute("""
             INSERT INTO members (user_id, level, voice_seconds)
             VALUES (?, ?, 0)
@@ -328,6 +344,7 @@ async def before_check_levels():
 
 async def reconcile_active_voice():
     now = now_utc()
+
     with get_db() as db:
         rows = db.execute("""
         SELECT user_id, guild_id, channel_id, joined_at FROM active_voice
@@ -339,6 +356,7 @@ async def reconcile_active_voice():
             continue
 
         member = guild.get_member(int(row["user_id"]))
+
         if member is None or member.bot:
             continue
 
@@ -373,6 +391,7 @@ async def reconcile_active_voice():
                     str(actual_channel.id), now.isoformat(),
                     str(member.id), str(guild.id)
                 ))
+
             else:
                 db.execute("""
                 INSERT INTO voice_logs
@@ -382,11 +401,15 @@ async def reconcile_active_voice():
                     str(member.id), str(guild.id), row["channel_id"],
                     row["joined_at"], now.isoformat(), elapsed
                 ))
+
                 db.execute("""
                 DELETE FROM active_voice WHERE user_id = ? AND guild_id = ?
                 """, (str(member.id), str(guild.id)))
 
-        announcement_channel = actual_channel or guild.get_channel(int(row["channel_id"]))
+        announcement_channel = (
+            actual_channel or guild.get_channel(int(row["channel_id"]))
+        )
+
         for level in range(old_level + 1, new_level + 1):
             await announce_level_up(announcement_channel, member, level)
 
@@ -423,7 +446,6 @@ async def on_voice_state_update(member, before, after):
 
     now = now_utc()
 
-    # LEAVE / MOVE FROM OLD CHANNEL
     if before.channel is not None:
         duration = 0
         old_level = 1
@@ -437,7 +459,9 @@ async def on_voice_state_update(member, before, after):
 
             if row:
                 joined = datetime.fromisoformat(row["joined_at"])
-                duration = max(0, int((now - joined).total_seconds()))
+                duration = max(
+                    0, int((now - joined).total_seconds())
+                )
 
                 data = db.execute("""
                 SELECT level, voice_seconds FROM members WHERE user_id = ?
@@ -475,13 +499,13 @@ async def on_voice_state_update(member, before, after):
         for level in range(old_level + 1, new_level + 1):
             await announce_level_up(before.channel, member, level)
 
-    # JOIN NEW CHANNEL
     if after.channel is not None:
         with get_db() as db:
             db.execute("""
             INSERT OR IGNORE INTO members (user_id, level, voice_seconds)
             VALUES (?, 1, 0)
             """, (str(member.id),))
+
             db.execute("""
             INSERT OR REPLACE INTO active_voice
             (user_id, guild_id, channel_id, joined_at)
@@ -505,6 +529,7 @@ async def profile(ctx, member: discord.Member = None):
 
     member = member or ctx.author
     ensure_member(member.id)
+
     total = get_voice_total(member.id, ctx.guild.id)
     level = calculate_level(total)
 
@@ -513,6 +538,7 @@ async def profile(ctx, member: discord.Member = None):
         description=f"Member: **{discord.utils.escape_markdown(member.display_name)}**",
         color=discord.Color.blurple()
     )
+
     embed.set_thumbnail(url=member.display_avatar.url)
     embed.add_field(name="🏆 Level", value=f"**{level}**", inline=True)
     embed.add_field(name="🎧 Total Voice", value=format_time(total), inline=True)
@@ -522,6 +548,7 @@ async def profile(ctx, member: discord.Member = None):
         inline=False
     )
     embed.set_footer(text="AFTΞRBOT • MEMBER PROFILE")
+
     await ctx.send(embed=embed)
 
 
@@ -534,10 +561,13 @@ async def leaderboard(ctx):
         rows = db.execute("SELECT user_id FROM members").fetchall()
 
     ranking = []
+
     for row in rows:
         member = ctx.guild.get_member(int(row["user_id"]))
+
         if member is None or member.bot:
             continue
+
         total = get_voice_total(member.id, ctx.guild.id)
         ranking.append((member, calculate_level(total), total))
 
@@ -549,8 +579,10 @@ async def leaderboard(ctx):
 
     medals = ["🥇", "🥈", "🥉"]
     lines = []
+
     for index, (member, level, total) in enumerate(ranking, start=1):
         rank = medals[index - 1] if index <= 3 else f"`#{index}`"
+
         lines.append(
             f"{rank} **{discord.utils.escape_markdown(member.display_name)}**\n"
             f"　└ Level **{level}** • {format_time(total)}"
@@ -562,6 +594,7 @@ async def leaderboard(ctx):
         color=discord.Color.gold()
     )
     embed.set_footer(text="TOP 10 • AFTΞRBOT")
+
     await ctx.send(embed=embed)
 
 
@@ -569,6 +602,7 @@ async def leaderboard(ctx):
 async def voicetime(ctx, member: discord.Member = None):
     if ctx.guild is None:
         return
+
     member = member or ctx.author
     total = get_voice_total(member.id, ctx.guild.id)
 
@@ -580,17 +614,19 @@ async def voicetime(ctx, member: discord.Member = None):
         ),
         color=discord.Color.teal()
     )
+
     embed.set_thumbnail(url=member.display_avatar.url)
     embed.set_footer(text="AFTΞRBOT • VOICE TRACKER")
+
     await ctx.send(embed=embed)
 
 
 # =========================================
 # PRIVATE DEVELOPER CONSOLE
-# Semua command developer hanya untuk Discord User ID owner.
+# FIXED: UNIQUE COMMAND NAME AND ALIASES
 # =========================================
 
-@bot.command(name="Developer", aliases=["developer", "dev"])
+@bot.command(name="dev", aliases=["developer"])
 @is_developer()
 async def developer_console(ctx):
     embed = discord.Embed(
@@ -602,6 +638,7 @@ async def developer_console(ctx):
         color=discord.Color.dark_purple(),
         timestamp=now_utc()
     )
+
     embed.add_field(
         name="⏱️ Time & Level Control",
         value=(
@@ -611,12 +648,15 @@ async def developer_console(ctx):
         ),
         inline=False
     )
+
     embed.add_field(
         name="🛡️ Access",
         value="Owner-only • Discord User ID verification",
         inline=False
     )
+
     embed.set_footer(text="AFTΞRBOT • PRIVATE DEVELOPER CONSOLE")
+
     await ctx.send(embed=embed)
 
 
@@ -625,11 +665,14 @@ async def developer_console(ctx):
 async def settime(ctx, hours: float):
     if ctx.guild is None:
         return await ctx.send("Gunakan perintah ini di server tempat bot aktif.")
+
     if hours < 0 or hours > 1000000:
         return await ctx.send("Masukkan jumlah jam antara 0 sampai 1.000.000.")
 
     target_seconds = int(hours * 3600)
+
     set_member_total_seconds(ctx.author.id, ctx.guild.id, target_seconds)
+
     actual_total = get_voice_total(ctx.author.id, ctx.guild.id)
     level = calculate_level(actual_total)
 
@@ -639,6 +682,7 @@ async def settime(ctx, hours: float):
         f"Total waktu: **{format_time(actual_total)}**\n"
         f"Level tersinkronisasi: **{level}**"
     )
+
     logger.warning(
         "OWNER SETTIME | user_id=%s | hours=%s | guild_id=%s",
         ctx.author.id, hours, ctx.guild.id
@@ -650,12 +694,15 @@ async def settime(ctx, hours: float):
 async def addtime(ctx, hours: float):
     if ctx.guild is None:
         return await ctx.send("Gunakan perintah ini di server tempat bot aktif.")
+
     if hours < 0 or hours > 1000000:
         return await ctx.send("Masukkan jumlah jam positif yang valid.")
 
     current = get_voice_total(ctx.author.id, ctx.guild.id)
     target = current + int(hours * 3600)
+
     set_member_total_seconds(ctx.author.id, ctx.guild.id, target)
+
     actual_total = get_voice_total(ctx.author.id, ctx.guild.id)
     level = calculate_level(actual_total)
 
@@ -664,6 +711,7 @@ async def addtime(ctx, hours: float):
         f"Total voice: **{format_time(actual_total)}**\n"
         f"Level sekarang: **{level}**"
     )
+
     logger.warning(
         "OWNER ADDTIME | user_id=%s | hours=%s | guild_id=%s",
         ctx.author.id, hours, ctx.guild.id
@@ -675,11 +723,14 @@ async def addtime(ctx, hours: float):
 async def setlevel(ctx, level: int):
     if ctx.guild is None:
         return await ctx.send("Gunakan perintah ini di server tempat bot aktif.")
+
     if level < 1 or level > 1000000:
         return await ctx.send("Level harus antara 1 sampai 1.000.000.")
 
     target_seconds = (level - 1) * SECONDS_PER_LEVEL
+
     set_member_total_seconds(ctx.author.id, ctx.guild.id, target_seconds)
+
     actual_total = get_voice_total(ctx.author.id, ctx.guild.id)
     actual_level = calculate_level(actual_total)
 
@@ -688,13 +739,17 @@ async def setlevel(ctx, level: int):
         f"Level owner: **{actual_level}**\n"
         f"Total waktu tersinkronisasi: **{format_time(actual_total)}**"
     )
+
     logger.warning(
         "OWNER SETLEVEL | user_id=%s | level=%s | guild_id=%s",
         ctx.author.id, level, ctx.guild.id
     )
 
 
-# Error handlers
+# =========================================
+# DEVELOPER ERROR HANDLER
+# =========================================
+
 @settime.error
 @addtime.error
 @setlevel.error
@@ -702,17 +757,24 @@ async def setlevel(ctx, level: int):
 async def developer_command_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
         return
+
     if isinstance(error, commands.MissingRequiredArgument):
-        await ctx.send("Format perintah belum lengkap. Ketik `!Developer` untuk panduan.")
+        await ctx.send(
+            "Format perintah belum lengkap. Ketik `!dev` untuk panduan."
+        )
+
     elif isinstance(error, commands.BadArgument):
         await ctx.send("Format angka tidak valid. Contoh: `!settime 100`.")
+
     else:
         logger.exception("Developer command error: %s", error)
-        await ctx.send("Terjadi kesalahan saat menjalankan perintah developer.")
+        await ctx.send(
+            "Terjadi kesalahan saat menjalankan perintah developer."
+        )
 
 
 # =========================================
-# COMMAND ERROR HANDLER
+# GLOBAL COMMAND ERROR HANDLER
 # =========================================
 
 @bot.event
@@ -722,13 +784,15 @@ async def on_command_error(ctx, error):
 
     if isinstance(error, commands.CheckFailure):
         if ctx.command and ctx.command.name.casefold() in {
-            "developer", "settime", "addtime", "setlevel"
+            "dev", "settime", "addtime", "setlevel"
         }:
             await developer_denied(ctx)
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
-        return await ctx.send("Argumen belum lengkap. Periksa format perintah.")
+        return await ctx.send(
+            "Argumen belum lengkap. Periksa format perintah."
+        )
 
     if isinstance(error, commands.BadArgument):
         return await ctx.send("Format input tidak valid.")
@@ -754,4 +818,3 @@ if __name__ == "__main__":
     print("================================")
 
     bot.run(TOKEN)
-    
