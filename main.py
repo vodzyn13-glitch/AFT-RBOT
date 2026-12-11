@@ -304,7 +304,21 @@ intents.members = True
 intents.voice_states = True
 intents.message_content = True
 
-bot = commands.Bot(command_prefix="!", intents=intents, case_insensitive=True)
+class AfterBot(commands.Bot):
+    async def setup_hook(self):
+        try:
+            await self.load_extension("bot.welcome_system")
+            logger.info("Welcome & Goodbye System: LOADED")
+        except Exception:
+            logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
+            raise
+
+
+bot = AfterBot(
+    command_prefix="!",
+    intents=intents,
+    case_insensitive=True
+)
 
 # =========================================
 # ANNOUNCEMENTS & VOICE LOGGER
