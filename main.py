@@ -407,6 +407,74 @@ async def apply_toxic_punishment(message, matched_word):
 # =========================================
 # DISCORD BOT
 # =========================================
+class AFTΞRHelp(commands.HelpCommand):
+    PURPLE = discord.Color.from_rgb(125, 70, 210)
+
+    async def send_bot_help(self, mapping):
+        embed = discord.Embed(
+            title="✦ AFTΞRBOT • COMMAND CENTER",
+            description=(
+                "Selamat datang di pusat bantuan AFTΞRBOT.\n"
+                "Gunakan prefix `!` untuk menjalankan perintah."
+            ),
+            color=self.PURPLE
+        )
+
+        categories = [
+            ("👋 WELCOME & GOODBYE", ["welcome", "goodbye"]),
+            ("📊 PROFIL & AKTIVITAS", ["profile", "leaderboard", "voicetime"]),
+            ("🛡️ MODERASI", [
+                "autodetect", "modstats", "strikes",
+                "modhistory", "resetstrike"
+            ]),
+            ("⚙️ DEVELOPER CONSOLE", [
+    "dev", "settime", "addtime", "setlevel"
+]),
+        ]
+
+        for title, names in categories:
+            lines = []
+
+            for name in names:
+                command = self.context.bot.get_command(name)
+                if command is None or command.hidden:
+                    continue
+
+                if isinstance(command, commands.Group):
+                    lines.append(f"`!{command.name}` — Pengaturan {command.name.title()}")
+                    for subcommand in command.commands:
+                        if not subcommand.hidden:
+                            lines.append(f"`!{command.name} {subcommand.name}`")
+                else:
+                    lines.append(
+                        f"`!{command.name}` — {command.short_doc or 'Jalankan perintah'}"
+                    )
+
+            if lines:
+                embed.add_field(
+                    name=title,
+                    value="\n".join(lines),
+                    inline=False
+                )
+
+        embed.add_field(
+            name="❔ BANTUAN",
+            value="`!help` — Tampilkan menu bantuan",
+            inline=False
+        )
+
+        embed.set_footer(text="AFTΞRBOT • SYSTEM HELP")
+        await self.get_destination().send(embed=embed)
+
+    async def send_command_help(self, command):
+        embed = discord.Embed(
+            title=f"✦ COMMAND • !{command.qualified_name}",
+            description=command.help or command.short_doc or "Tidak ada deskripsi.",
+            color=self.PURPLE
+        )
+        embed.set_footer(text="AFTΞRBOT • COMMAND HELP")
+        await self.get_destination().send(embed=embed)
+
 
 intents = discord.Intents.default()
 intents.guilds = True
@@ -428,8 +496,10 @@ class AfterBot(commands.Bot):
 bot = AfterBot(
     command_prefix="!",
     intents=intents,
-    case_insensitive=True
-)
+    case_insensitive=True,
+    help_command=AFTΞRHelp()
+                    )
+
 
 
 # =========================================
@@ -668,18 +738,19 @@ async def on_message(message):
         await bot.process_commands(message)
         return
 
-    # Commands remain usable even when Auto Detect is OFF.
-    await bot.process_commands(message)
-
-    # Skip moderation when disabled for this server.
+    # Auto Detect OFF: commands tetap berjalan normal.
     if not is_auto_detect_enabled(message.guild.id):
+        await bot.process_commands(message)
         return
 
+    # Periksa pesan sebelum menjalankan command.
     matched_word = detect_toxic_word(message.content)
 
     if matched_word:
         await apply_toxic_punishment(message, matched_word)
+        return
 
+    await bot.process_commands(message)
 
 # =========================================
 # AUTO DETECT CONTROL
