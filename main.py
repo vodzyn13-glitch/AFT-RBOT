@@ -5532,6 +5532,25 @@ class TicketOpenButton(
             view=ctrl_view,
             allowed_mentions=discord.AllowedMentions(users=True, roles=True)
         )
+
+        # Kirim notifikasi DM ke handler user yang ditunjuk (jika DM terbuka)
+        for uid in _parse_id_csv(config.get("handler_user_ids", "")):
+            h_member = guild.get_member(uid)
+            if h_member and not h_member.bot and h_member.id != member.id:
+                try:
+                    dm_embed = make_econ_embed(
+                        f"🔔 TICKET BARU #{ticket_id} • {config['label'].upper()}",
+                        (
+                            f"**Pembuka:** {member.mention} (`{member.display_name}`)\n"
+                            f"**Server:** {guild.name}\n"
+                            f"**Channel:** {ticket_ch.mention}"
+                        ),
+                        color=ECON_COLOR_ACCENT
+                    )
+                    await h_member.send(embed=dm_embed)
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+
         await interaction.followup.send(
             f"✅ Ticket kamu berhasil dibuat: {ticket_ch.mention}",
             ephemeral=True
@@ -5580,6 +5599,7 @@ async def ticketadmin(ctx):
             "3. `!ticketadmin category <id> <#category/none>` — (Opsional) Set folder kategori\n"
             "4. `!ticketadmin note <id> <pesan>` — (Opsional) Pesan sambutan di dalam ticket\n"
             "5. `!ticketadmin panel [#channel] [id...]` — Kirim panel tombol ticket\n"
+            "6. `!ticketadmin announce <id> [#channel] <judul> | <isi>` — Kirim pengumuman + tombol ticket\n"
             "• Tambahan: `addhandler`, `removehandler`, `delete`"
         ),
         inline=False
@@ -5795,6 +5815,54 @@ async def ticketadmin_panel(ctx, channel: discord.TextChannel = None, *config_id
     await target_ch.send(embed=embed, view=view)
     if target_ch.id != ctx.channel.id:
         await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", f"Panel ticket berhasil dikirim ke {target_ch.mention}.", color=ECON_COLOR_ACCENT))
+
+
+@ticketadmin.command(name="announce", aliases=["post"])
+@commands.has_permissions(administrator=True)
+async def ticketadmin_announce(
+    ctx,
+    config_id: int,
+    channel: discord.TextChannel | None = None,
+    *,
+    konten: str
+):
+    """Kirim pengumuman custom (misal Update Robux) dengan tombol buka ticket di bawahnya."""
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    target_ch = channel or ctx.channel
+    if "|" in konten:
+        raw_title, raw_body = konten.split("|", 1)
+        title = raw_title.strip()[:256] or f"📢 {cfg['label'].upper()}"
+        body = raw_body.strip()
+    else:
+        lines = konten.strip().splitlines()
+        if len(lines) > 1:
+            title = lines[0].strip()[:256]
+            body = "\n".join(lines[1:]).strip()
+        else:
+            title = f"📢 {cfg['label'].upper()}"
+            body = konten.strip()
+
+    if not body:
+        return await ctx.send(embed=make_econ_embed("❌ ISI KOSONG", "Masukkan isi pengumuman setelah judul.", ECON_COLOR_ERROR))
+
+    embed = make_econ_embed(title, body[:4000], color=ECON_COLOR_ACCENT)
+    if ctx.guild.icon:
+        embed.set_thumbnail(url=ctx.guild.icon.url)
+    embed.set_footer(text=f"AFTΞRBOT • Klik tombol di bawah untuk {cfg['label']}")
+
+    view = discord.ui.View(timeout=None)
+    view.add_item(TicketOpenButton(int(cfg["id"]), cfg["label"]))
+
+    await target_ch.send(embed=embed, view=view)
+    if target_ch.id != ctx.channel.id:
+        await ctx.send(embed=make_econ_embed(
+            "✅ PENGUMUMAN + TOMBOL TICKET TERKIRIM",
+            f"Berhasil dikirim ke {target_ch.mention} dengan tombol **{cfg['label']}**.",
+            color=ECON_COLOR_ACCENT
+        ))
 
 
 @ticketadmin.command(name="delete", aliases=["hapus"])
