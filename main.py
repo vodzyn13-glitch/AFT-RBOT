@@ -626,6 +626,12 @@ def init_database():
             blacklisted_by TEXT NOT NULL,
             blacklisted_at TEXT NOT NULL
         )""")
+
+        # Global Bot Settings (Maintenance Mode, etc.)
+        db.execute("""CREATE TABLE IF NOT EXISTS bot_global_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -839,6 +845,35 @@ async def developer_denied(ctx):
 
 _BLACKLISTED_GUILDS_CACHE: dict[int, dict] = {}
 _BLACKLIST_WARN_COOLDOWN: dict[int, float] = {}
+_MAINTENANCE_MODE_CACHE: bool = False
+_MAINTENANCE_WARN_COOLDOWN: dict[int, float] = {}
+
+
+def is_maintenance_mode() -> bool:
+    return _MAINTENANCE_MODE_CACHE
+
+
+def set_maintenance_mode(enabled: bool):
+    global _MAINTENANCE_MODE_CACHE
+    _MAINTENANCE_MODE_CACHE = bool(enabled)
+    with get_db_immediate() as db:
+        db.execute(
+            "INSERT INTO bot_global_settings (key, value) VALUES ('maintenance_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("1" if enabled else "0",)
+        )
+
+
+def make_maintenance_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="🛠️ AFTΞRBOT • MAINTENANCE MODE",
+        description=(
+            "Bot sedang dalam **Mode Pemeliharaan (Maintenance)** oleh Developer.\n"
+            "Sementara waktu hanya Developer yang dapat mengakses perintah dan interaksi."
+        ),
+        color=discord.Color.from_rgb(235, 165, 50)
+    )
+    embed.set_footer(text=f"AFTΞRBOT System • @{OWNER_USERNAME}")
+    return embed
 
 
 def load_blacklisted_guilds_cache():
@@ -856,6 +891,11 @@ def load_blacklisted_guilds_cache():
             }
             for r in rows if str(r["guild_id"]).isdigit()
         }
+        m_row = None
+        with get_db() as db:
+            m_row = db.execute("SELECT value FROM bot_global_settings WHERE key = 'maintenance_mode'").fetchone()
+        global _MAINTENANCE_MODE_CACHE
+        _MAINTENANCE_MODE_CACHE = bool(m_row and str(m_row["value"]) == "1")
     except Exception:
         _BLACKLISTED_GUILDS_CACHE = {}
 
@@ -908,6 +948,13 @@ def _install_ui_blacklist_guard():
                 except discord.HTTPException:
                     pass
                 return
+            if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return
             return await _orig_view_task(self, item, interaction)
 
         _guarded_view_task._afterbot_bl_wrapped = True
@@ -922,6 +969,13 @@ def _install_ui_blacklist_guard():
                 try:
                     if not interaction.response.is_done():
                         await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return
+            if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
                 except discord.HTTPException:
                     pass
                 return
@@ -2733,13 +2787,15 @@ bot = AfterBot(
 
 @bot.check
 async def global_server_blacklist_check(ctx):
+    if is_maintenance_mode() and ctx.author.id != int(OWNER_USER_ID):
+        raise commands.CheckFailure("MAINTENANCE_MODE")
     if ctx.guild is None:
         return True
     if not is_server_blacklisted(ctx.guild.id):
         return True
-    # Izinkan hanya Developer/Owner menjalankan unblacklist/cek daftar di server yang diblacklist
+    # Izinkan hanya Developer/Owner menjalankan kontrol owner di server yang diblacklist
     if ctx.author.id == int(OWNER_USER_ID) and ctx.command and ctx.command.name in {
-        "unblacklistserver", "blacklistlist", "blacklistserver"
+        "unblacklistserver", "blacklistlist", "blacklistserver", "dev", "remotebots"
     }:
         return True
     raise commands.CheckFailure("SERVER_BLACKLISTED")
@@ -3221,7 +3277,7 @@ async def on_message(message):
         if is_cmd_attempt:
             if message.author.id == int(OWNER_USER_ID):
                 lower_cmd = content_stripped.lower()
-                if any(lower_cmd.startswith(p) for p in ("!unblacklistserver", "!unblserver", "!serverunbl", "!blacklistlist", "!bllist", "!serverbllist")):
+                if any(lower_cmd.startswith(p) for p in ("!unblacklistserver", "!unblserver", "!serverunbl", "!blacklistlist", "!bllist", "!serverbllist", "!dev", "!developer", "!dmcontrol", "!remotebots")):
                     await bot.process_commands(message)
                     return
             now_ts = time.monotonic()
@@ -3233,6 +3289,25 @@ async def on_message(message):
                 except discord.HTTPException:
                     pass
         return
+
+    if is_maintenance_mode() and message.author.id != int(OWNER_USER_ID):
+        content_stripped = (message.content or "").strip()
+        is_cmd_attempt = content_stripped.startswith("!") or (
+            bot.user is not None and (
+                content_stripped.startswith(f"<@{bot.user.id}>")
+                or content_stripped.startswith(f"<@!{bot.user.id}>")
+            )
+        )
+        if is_cmd_attempt:
+            now_ts = time.monotonic()
+            last_warn = _MAINTENANCE_WARN_COOLDOWN.get(message.channel.id, 0.0)
+            if now_ts - last_warn >= 4.0:
+                _MAINTENANCE_WARN_COOLDOWN[message.channel.id] = now_ts
+                try:
+                    await message.channel.send(embed=make_maintenance_embed())
+                except discord.HTTPException:
+                    pass
+            return
 
     # Auto Detect OFF: commands tetap berjalan normal.
     if not is_auto_detect_enabled(message.guild.id):
@@ -5280,7 +5355,7 @@ async def announceupdate(ctx, *, pesan: str):
 
     for row in rows:
         guild = bot.get_guild(int(row["guild_id"]))
-        if guild is None:
+        if guild is None or is_server_blacklisted(guild.id):
             failed_count += 1
             continue
         channel = guild.get_channel(int(row["channel_id"]))
@@ -5400,58 +5475,244 @@ async def resetstrike(ctx, member: discord.Member):
 # PRIVATE DEVELOPER CONSOLE
 # =========================================
 
+class DevBroadcastModal(discord.ui.Modal, title="📢 Broadcast Update ke Semua Server"):
+    judul = discord.ui.TextInput(label="Judul Pengumuman", placeholder="AFTΞRBOT SYSTEM UPDATE", required=True, max_length=100)
+    isi = discord.ui.TextInput(label="Isi Pengumuman", placeholder="Tulis pesan update untuk semua server aktif...", style=discord.TextStyle.paragraph, required=True, max_length=1500)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Developer AFTΞRBOT.", ephemeral=True)
+        rows = get_all_enabled_update_channels()
+        if not rows:
+            return await interaction.response.send_message(
+                embed=make_econ_embed("❌ BELUM ADA CHANNEL UPDATE", "Belum ada server yang mengatur `!updatechannel set #channel`.", ECON_COLOR_ERROR),
+                ephemeral=True
+            )
+        embed = build_update_embed(self.judul.value.strip(), self.isi.value.strip(), author=interaction.user)
+        sent_count = 0
+        failed_count = 0
+        for row in rows:
+            guild = bot.get_guild(int(row["guild_id"]))
+            if guild is None or is_server_blacklisted(guild.id):
+                failed_count += 1
+                continue
+            ch = guild.get_channel(int(row["channel_id"]))
+            if ch is None:
+                failed_count += 1
+                continue
+            try:
+                await ch.send(embed=embed)
+                sent_count += 1
+            except discord.HTTPException:
+                failed_count += 1
+
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "📢 BROADCAST SELESAI",
+                f"Terkirim ke **{sent_count}** server aktif (gagal/lewati: **{failed_count}**).",
+                ECON_COLOR_ACCENT
+            ),
+            ephemeral=True
+        )
+
+
+class DevTimeLevelModal(discord.ui.Modal, title="⏱️ Atur Jam / Level Owner (DM Ready)"):
+    server_id = discord.ui.TextInput(label="Server ID Target", placeholder="Masukkan Server ID numerik", required=True, max_length=30)
+    mode = discord.ui.TextInput(label="Mode (settime / addtime / setlevel)", placeholder="settime / addtime / setlevel", required=True, max_length=20)
+    nilai = discord.ui.TextInput(label="Nilai (Jam atau Level)", placeholder="Contoh: 100", required=True, max_length=20)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Developer AFTΞRBOT.", ephemeral=True)
+        gid_raw = self.server_id.value.strip()
+        if not gid_raw.isdigit() or bot.get_guild(int(gid_raw)) is None:
+            return await interaction.response.send_message("❌ Server ID tidak valid atau bot tidak berada di server itu.", ephemeral=True)
+        gid = int(gid_raw)
+        mode_val = self.mode.value.strip().lower()
+        try:
+            num = float(self.nilai.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ Nilai harus berupa angka.", ephemeral=True)
+
+        if mode_val == "settime":
+            if num < 0 or num > 1000000:
+                return await interaction.response.send_message("❌ Jam harus 0 - 1.000.000.", ephemeral=True)
+            set_member_total_seconds(interaction.user.id, gid, int(num * 3600))
+        elif mode_val == "addtime":
+            if num < 0 or num > 1000000:
+                return await interaction.response.send_message("❌ Jam harus positif.", ephemeral=True)
+            cur = get_voice_total(interaction.user.id, gid)
+            set_member_total_seconds(interaction.user.id, gid, cur + int(num * 3600))
+        elif mode_val == "setlevel":
+            lvl = int(num)
+            if lvl < 1 or lvl > 1000000:
+                return await interaction.response.send_message("❌ Level harus 1 - 1.000.000.", ephemeral=True)
+            set_member_total_seconds(interaction.user.id, gid, (lvl - 1) * SECONDS_PER_LEVEL)
+        else:
+            return await interaction.response.send_message("❌ Mode harus `settime`, `addtime`, atau `setlevel`.", ephemeral=True)
+
+        actual = get_voice_total(interaction.user.id, gid)
+        g_name = bot.get_guild(gid).name
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "🔐 DEVELOPER TIME/LEVEL UPDATED",
+                f"**Server:** {g_name} (`{gid}`)\n**Total Voice:** {format_time(actual)}\n**Level:** `{calculate_level(actual)}`",
+                ECON_COLOR_ACCENT
+            ),
+            ephemeral=True
+        )
+
+
+class DevConsoleView(discord.ui.View):
+    def __init__(self, current_guild_id: int | None = None):
+        super().__init__(timeout=300)
+        self.current_guild_id = current_guild_id
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        self.clear_items()
+
+        btn_remote = discord.ui.Button(label="🎛️ Kontrol Server & Bot", style=discord.ButtonStyle.primary, row=0)
+        btn_remote.callback = self._on_remote
+        self.add_item(btn_remote)
+
+        btn_bl = discord.ui.Button(label="🚫 Daftar Blacklist", style=discord.ButtonStyle.secondary, row=0)
+        btn_bl.callback = self._on_blacklist_list
+        self.add_item(btn_bl)
+
+        btn_bcast = discord.ui.Button(label="📢 Broadcast Update", style=discord.ButtonStyle.success, row=0)
+        btn_bcast.callback = self._on_broadcast
+        self.add_item(btn_bcast)
+
+        m_on = is_maintenance_mode()
+        btn_maint = discord.ui.Button(
+            label="🛠️ Maintenance: ON" if m_on else "🛠️ Maintenance: OFF",
+            style=discord.ButtonStyle.danger if m_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_maint.callback = self._on_toggle_maintenance
+        self.add_item(btn_maint)
+
+        btn_time = discord.ui.Button(label="⏱️ Atur Jam / Level", style=discord.ButtonStyle.secondary, row=1)
+        btn_time.callback = self._on_time_level
+        self.add_item(btn_time)
+
+        btn_stats = discord.ui.Button(label="📊 Status Sistem", style=discord.ButtonStyle.secondary, row=1)
+        btn_stats.callback = self._on_sys_stats
+        self.add_item(btn_stats)
+
+    def build_embed(self) -> discord.Embed:
+        m_txt = "🔴 **ON** (Hanya Developer yang bisa akses)" if is_maintenance_mode() else "🟢 **OFF** (Normal)"
+        bl_count = len(_BLACKLISTED_GUILDS_CACHE)
+        embed = discord.Embed(
+            title="⌘ AFTΞRBOT • DEVELOPER CONSOLE",
+            description=(
+                f"Selamat datang, **{OWNER_USERNAME}**.\n"
+                f"Akses Developer terverifikasi (`OWNER_USER_ID` only — aktif di **DM & Server**).\n\n"
+                f"• **Total Server:** `{len(bot.guilds)}` • **Server Blacklist:** `{bl_count}`\n"
+                f"• **Maintenance Mode:** {m_txt}\n"
+                f"• **Ping:** `{round(bot.latency * 1000)} ms`"
+            ),
+            color=discord.Color.dark_purple(),
+            timestamp=now_utc()
+        )
+        embed.add_field(
+            name="🎛️ Kontrol Cepat via Tombol (DM Ready)",
+            value=(
+                "• **Kontrol Server & Bot** — pilih server, kick bot 1-per-1, atau blacklist\n"
+                "• **Broadcast Update** — kirim pengumuman ke semua server aktif\n"
+                "• **Maintenance Mode** — hentikan sementara akses user di semua server\n"
+                "• **Atur Jam / Level** — ubah jam voice/level owner di server mana pun"
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="⌨️ Perintah Teks Developer",
+            value=(
+                "`!dmcontrol [server_id]` • `!blacklistserver <id> [alasan]` • `!unblacklistserver <id>`\n"
+                "`!settime <jam>` • `!addtime <jam>` • `!setlevel <level>` • `!announceupdate <Judul | Isi>`"
+            ),
+            inline=False
+        )
+        embed.set_footer(text="AFTΞRBOT • PRIVATE DEVELOPER CONSOLE (OWNER ONLY)")
+        return embed
+
+    async def _on_remote(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+        guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
+        if not guilds:
+            return await interaction.response.send_message("Bot belum berada di server mana pun.", ephemeral=True)
+        embed = make_econ_embed(
+            "🎛️ REMOTE SERVER & BOT CONTROL",
+            f"Pilih server dari dropdown di bawah (**{len(guilds)} server** tersedia):",
+            ECON_COLOR_ACCENT
+        )
+        await interaction.response.send_message(embed=embed, view=RemoteServerSelectView(guilds), ephemeral=(interaction.guild is not None))
+
+    async def _on_blacklist_list(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+        load_blacklisted_guilds_cache()
+        if not _BLACKLISTED_GUILDS_CACHE:
+            txt = "Belum ada server yang diblacklist."
+        else:
+            txt = "\n".join(f"• **{v['guild_name']}** (`{k}`) — {v['reason']}" for k, v in list(_BLACKLISTED_GUILDS_CACHE.items())[:20])
+        await interaction.response.send_message(
+            embed=make_econ_embed(f"🚫 DAFTAR BLACKLIST SERVER ({len(_BLACKLISTED_GUILDS_CACHE)})", txt, ECON_COLOR_DARK),
+            ephemeral=(interaction.guild is not None)
+        )
+
+    async def _on_broadcast(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+        await interaction.response.send_modal(DevBroadcastModal())
+
+    async def _on_toggle_maintenance(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+        set_maintenance_mode(not is_maintenance_mode())
+        self._sync_buttons()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_time_level(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+        modal = DevTimeLevelModal()
+        if self.current_guild_id is not None:
+            modal.server_id.default = str(self.current_guild_id)
+        await interaction.response.send_modal(modal)
+
+    async def _on_sys_stats(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+        with get_db() as db:
+            econ_cnt = db.execute("SELECT COUNT(*) AS c FROM economy_accounts").fetchone()["c"]
+            mar_cnt = db.execute("SELECT COUNT(*) AS c FROM marriages").fetchone()["c"] // 2
+        srv_lines = []
+        for g in sorted(bot.guilds, key=lambda x: x.member_count or 0, reverse=True)[:15]:
+            st = "🚫" if is_server_blacklisted(g.id) else "🟢"
+            srv_lines.append(f"{st} **{g.name}** (`{g.id}`) — `{g.member_count}` member")
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "📊 STATUS SISTEM AFTΞRBOT",
+                (
+                    f"**Akun Ekonomi:** `{econ_cnt}` • **Pasangan Menikah:** `{mar_cnt}`\n"
+                    f"**Maintenance Mode:** `{'ON' if is_maintenance_mode() else 'OFF'}` • **Ping:** `{round(bot.latency * 1000)} ms`\n\n"
+                    f"**Daftar Server ({len(bot.guilds)}):**\n" + ("\n".join(srv_lines) if srv_lines else "-")
+                ),
+                ECON_COLOR_PRIMARY
+            ),
+            ephemeral=(interaction.guild is not None)
+        )
+
+
 @bot.command(name="dev", aliases=["developer"])
 @is_developer()
 async def developer_console(ctx):
-    embed = discord.Embed(
-        title="⌘ AFTΞRBOT • DEVELOPER CONSOLE",
-        description=(
-            f"Selamat datang, **{OWNER_USERNAME}**.\n"
-            "Akses developer berhasil diverifikasi."
-        ),
-        color=discord.Color.dark_purple(),
-        timestamp=now_utc()
-    )
-
-    embed.add_field(
-        name="⏱️ Time & Level Control",
-        value=(
-            "`!settime <jam>` — atur total jam akun owner\n"
-            "`!addtime <jam>` — tambahkan jam akun owner\n"
-            "`!setlevel <level>` — atur level akun owner"
-        ),
-        inline=False
-    )
-
-    embed.add_field(
-        name="🛡️ Moderation Control",
-        value=(
-            "`!modstats` — statistik moderasi\n"
-            "`!strikes @user` — jumlah strike\n"
-            "`!modhistory @user` — riwayat pelanggaran\n"
-            "`!resetstrike @user` — reset strike"
-        ),
-        inline=False
-    )
-
-    embed.add_field(
-        name="📢 Update Broadcast",
-        value=(
-            "`!updatechannel set [#channel]` — atur channel update\n"
-            "`!announceupdate <Judul | Isi>` — kirim update ke semua server"
-        ),
-        inline=False
-    )
-
-    embed.add_field(
-        name="🔐 Access",
-        value="Owner-only • Discord User ID verification",
-        inline=False
-    )
-
-    embed.set_footer(text="AFTΞRBOT • PRIVATE DEVELOPER CONSOLE")
-
-    await ctx.send(embed=embed)
+    """[Owner] Panel kontrol Developer interaktif (berfungsi di DM & Server, khusus Owner)."""
+    view = DevConsoleView(ctx.guild.id if ctx.guild else None)
+    await ctx.send(embed=view.build_embed(), view=view)
 
 
 @bot.command(name="settime")
@@ -5568,7 +5829,7 @@ async def setlevel(ctx, level: int):
 @resetstrike.error
 async def developer_command_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
-        if str(error) == 'SERVER_BLACKLISTED':
+        if str(error) in ('SERVER_BLACKLISTED', 'MAINTENANCE_MODE'):
             return
         return
 
