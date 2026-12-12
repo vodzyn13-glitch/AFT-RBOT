@@ -309,6 +309,67 @@ def init_database():
         db.execute("""CREATE INDEX IF NOT EXISTS idx_shop_active_exp
             ON shop_purchases (active, expires_at)""")
 
+        # Level Rewards tables
+        db.execute("""CREATE TABLE IF NOT EXISTS level_role_rewards (
+            guild_id TEXT NOT NULL,
+            level INTEGER NOT NULL,
+            role_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (guild_id, level)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS level_cash_claims (
+            user_id TEXT NOT NULL,
+            level INTEGER NOT NULL,
+            amount INTEGER NOT NULL,
+            claimed_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, level)
+        )""")
+
+        # Daily Quests table
+        db.execute("""CREATE TABLE IF NOT EXISTS daily_quests (
+            user_id TEXT NOT NULL,
+            quest_date TEXT NOT NULL,
+            quest_key TEXT NOT NULL,
+            progress INTEGER NOT NULL DEFAULT 0,
+            target INTEGER NOT NULL,
+            reward INTEGER NOT NULL,
+            claimed INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, quest_date, quest_key)
+        )""")
+
+        # Ticket System tables
+        db.execute("""CREATE TABLE IF NOT EXISTS ticket_configs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            label TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT 'Klik tombol di bawah untuk membuka ticket.',
+            category_id TEXT,
+            handler_user_ids TEXT NOT NULL DEFAULT '',
+            handler_role_ids TEXT NOT NULL DEFAULT '',
+            welcome_note TEXT NOT NULL DEFAULT 'Silakan jelaskan pesanan atau keperluan Anda. Petugas terkait akan segera merespons.',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(guild_id, label)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS tickets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            config_id INTEGER NOT NULL,
+            channel_id TEXT NOT NULL,
+            opener_id TEXT NOT NULL,
+            claimed_by TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            closed_at TEXT,
+            closed_by TEXT
+        )""")
+
+        db.execute("""CREATE INDEX IF NOT EXISTS idx_tickets_guild_status
+            ON tickets (guild_id, status, opener_id)""")
+
 
 # =========================================
 # HELPERS
@@ -650,6 +711,7 @@ def atomic_place_bet(user_id: int, bet: int, game_name: str, guild_id: int = Non
             db, uid, "game_bet", -bet, wallet_after, bank_after,
             f"Taruhan {game_name}", guild_id=gid, timestamp=ts
         )
+        _increment_daily_quest_tx(db, uid, "play_games", 1, today_jakarta_str(), ts)
         return True, wallet_after, bank_after, ""
 
 
@@ -896,6 +958,11 @@ async def execute_shop_purchase(
     duration_days: int,
     custom_input: str = None,
 ) -> tuple[bool, str, dict | None]:
+    """
+    Eksekusi pembelian / perpanjangan item shop secara aman dan atomik.
+    Saldo hanya dipotong setelah aksi Discord berhasil; jika pencatatan gagal,
+    aksi Discord dan saldo akan di-rollback otomatis.
+    """
     if item_key not in SHOP_ITEMS:
         return False, "Item shop tidak valid.", None
     if duration_days not in SHOP_DURATIONS:
@@ -936,11 +1003,12 @@ async def execute_shop_purchase(
                     elif item_key == "custom_nickname":
                         existing_valid = True
 
-            created_resource = None
+            created_resource = None  # Untuk rollback jika DB gagal
             resource_id = existing["resource_id"] if existing_valid else None
             previous_value = existing["previous_value"] if existing_valid else None
             final_custom_value = (custom_input or "").strip()
 
+            # Validasi input & eksekusi aksi Discord
             me = guild.me
             if me is None:
                 return False, "Bot tidak dapat mengakses data server.", None
@@ -1091,6 +1159,7 @@ async def execute_shop_purchase(
                 except (discord.Forbidden, discord.HTTPException) as err:
                     return False, f"Gagal mengubah nickname: `{err}`", None
 
+            # Potong saldo & simpan ke SQLite secara atomik
             uid = str(member.id)
             gid = str(guild.id)
             base_time = datetime.fromisoformat(existing["expires_at"]) if existing_valid else now
@@ -1131,6 +1200,7 @@ async def execute_shop_purchase(
                             (final_custom_value, new_expires_iso, now_iso, existing["id"])
                         )
                     else:
+                        # Nonaktifkan sisa record lama jika resource sudah hilang manual
                         db.execute(
                             """UPDATE shop_purchases SET active = 0, updated_at = ?
                             WHERE guild_id = ? AND user_id = ? AND item_key = ? AND active = 1""",
@@ -1143,6 +1213,7 @@ async def execute_shop_purchase(
                             (gid, uid, item_key, resource_id, previous_value, final_custom_value, new_expires_iso, now_iso, now_iso)
                         )
             except Exception as db_err:
+                # Rollback resource Discord yang baru dibuat agar tidak ada item gratis atau saldo hilang
                 if created_resource is not None:
                     try:
                         await created_resource.delete(reason="AFTΞRBOT Shop: Rollback kegagalan transaksi")
@@ -1259,7 +1330,7 @@ def build_confirm_embed(guild: discord.Guild, member: discord.Member, item_key: 
     mode_text = "Perpanjangan Masa Aktif" if is_extend else "Pembelian Baru"
     embed = make_econ_embed(
         "🛒 KONFIRMASI PEMBELIAN SHOP",
-        "Periksa detail pesanan Anda sebelum membayar.",
+        f"Periksa detail pesanan Anda sebelum membayar.",
         color=ECON_COLOR_PRIMARY
     )
     embed.add_field(name="📦 Item", value=f"{item['emoji']} **{item['name']}**", inline=True)
@@ -1592,80 +1663,245 @@ async def apply_toxic_punishment(message, matched_word):
 
 
 # =========================================
+# DAILY QUEST & LEVEL REWARD HELPERS
+# =========================================
+
+DAILY_QUEST_DEFS = {
+    "daily_claim": {
+        "title": "Klaim Bonus Harian",
+        "desc": "Gunakan command `!daily` hari ini.",
+        "target": 1,
+        "reward": 150,
+    },
+    "play_games": {
+        "title": "Pemain Aktif",
+        "desc": "Mainkan Mini Games atau `!duel` sebanyak 3 kali.",
+        "target": 3,
+        "reward": 300,
+    },
+    "voice_active": {
+        "title": "Aktif di Voice",
+        "desc": "Dapatkan Voice Reward (30 menit voice aktif) hari ini.",
+        "target": 1,
+        "reward": 250,
+    },
+}
+
+
+def calculate_level_up_cash(level: int) -> int:
+    if level <= 1:
+        return 0
+    return min(200 + level * 50, 5000)
+
+
+def _ensure_daily_quests_tx(db, user_id: str, quest_date: str, ts: str):
+    for qkey, qdef in DAILY_QUEST_DEFS.items():
+        db.execute(
+            """INSERT OR IGNORE INTO daily_quests
+            (user_id, quest_date, quest_key, progress, target, reward, claimed, updated_at)
+            VALUES (?, ?, ?, 0, ?, ?, 0, ?)""",
+            (str(user_id), quest_date, qkey, qdef["target"], qdef["reward"], ts)
+        )
+
+
+def _increment_daily_quest_tx(
+    db,
+    user_id: str,
+    quest_key: str,
+    amount: int = 1,
+    quest_date: str = None,
+    ts: str = None,
+):
+    if quest_key not in DAILY_QUEST_DEFS or amount <= 0:
+        return
+    qdate = quest_date or today_jakarta_str()
+    now_iso = ts or now_utc().isoformat()
+    uid = str(user_id)
+    _ensure_daily_quests_tx(db, uid, qdate, now_iso)
+    db.execute(
+        """UPDATE daily_quests
+        SET progress = MIN(target, progress + ?), updated_at = ?
+        WHERE user_id = ? AND quest_date = ? AND quest_key = ?""",
+        (int(amount), now_iso, uid, qdate, quest_key)
+    )
+
+
+def get_user_daily_quests(user_id: int) -> list[dict]:
+    qdate = today_jakarta_str()
+    now_iso = now_utc().isoformat()
+    uid = str(user_id)
+    with get_db_immediate() as db:
+        _ensure_daily_quests_tx(db, uid, qdate, now_iso)
+        rows = db.execute(
+            """SELECT quest_key, progress, target, reward, claimed
+            FROM daily_quests
+            WHERE user_id = ? AND quest_date = ?""",
+            (uid, qdate)
+        ).fetchall()
+
+    by_key = {r["quest_key"]: dict(r) for r in rows}
+    result = []
+    for qkey, qdef in DAILY_QUEST_DEFS.items():
+        row = by_key.get(qkey, {})
+        result.append({
+            "key": qkey,
+            "title": qdef["title"],
+            "desc": qdef["desc"],
+            "progress": int(row.get("progress", 0)),
+            "target": int(row.get("target", qdef["target"])),
+            "reward": int(row.get("reward", qdef["reward"])),
+            "claimed": bool(row.get("claimed", 0)),
+        })
+    return result
+
+
+# =========================================
 # DISCORD BOT
 # =========================================
+
+HELP_CATEGORIES = [
+    ("overview", "🏠 Overview", "Ringkasan semua kategori fitur AFTΞRBOT.", []),
+    ("economy", "💎 Economy & Quest", "Saldo AFTH Cash global, quest harian, transfer, dan leaderboard.", [
+        "economy", "balance", "daily", "work", "quest",
+        "deposit", "withdraw", "send", "richest",
+        "gamestats", "transactions"
+    ]),
+    ("games", "🎮 Mini Games & Duel", "Mini games taruhan AFTH Cash dan duel PvP antar member.", [
+        "coinflip", "dice", "roulette", "slot", "blackjack", "duel"
+    ]),
+    ("shop", "🛍️ AFTH Shop", "Toko item eksklusif berjangka waktu dan manajemen inventaris.", [
+        "shop", "buy", "inventory", "shopadmin"
+    ]),
+    ("level_ticket", "📊 Profil, Level & Ticket", "Statistik voice, level reward, dan sistem ticket order/support.", [
+        "profile", "leaderboard", "voicetime", "levelreward", "ticket", "ticketadmin"
+    ]),
+    ("server", "👋 Welcome, Moderasi & Update", "Sambutan member, auto-detect toxic, dan channel update.", [
+        "welcome", "goodbye", "autodetect", "modstats", "strikes",
+        "modhistory", "resetstrike", "updatechannel"
+    ]),
+    ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, dan konsol developer.", [
+        "econadmin", "announceupdate", "dev", "settime", "addtime", "setlevel"
+    ]),
+]
+
+
+def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> discord.Embed:
+    purple = discord.Color.from_rgb(125, 70, 210)
+    if category_key == "overview":
+        embed = discord.Embed(
+            title="✦ AFTΞRBOT • COMMAND CENTER",
+            description=(
+                "Selamat datang di pusat bantuan **AFTΞRBOT**.\n"
+                "Pilih kategori pada **dropdown di bawah** untuk melihat daftar command lengkapnya.\n"
+                "Gunakan `!help <command>` untuk detail satu perintah."
+            ),
+            color=purple,
+            timestamp=now_utc()
+        )
+        for key, label, desc, cmds in HELP_CATEGORIES:
+            if key == "overview":
+                continue
+            preview = ", ".join(f"`!{c}`" for c in cmds[:5])
+            if len(cmds) > 5:
+                preview += f" (+{len(cmds) - 5} lainnya)"
+            embed.add_field(name=label, value=f"{desc}\n{preview}", inline=False)
+        embed.set_footer(text="AFTΞRBOT • INTERACTIVE HELP")
+        return embed
+
+    selected = next((c for c in HELP_CATEGORIES if c[0] == category_key), HELP_CATEGORIES[0])
+    _, label, desc, names = selected
+    embed = discord.Embed(
+        title=f"✦ {label}",
+        description=desc,
+        color=purple,
+        timestamp=now_utc()
+    )
+
+    lines = []
+    for name in names:
+        command = bot_instance.get_command(name)
+        if command is None or command.hidden:
+            continue
+        if isinstance(command, commands.Group):
+            lines.append(f"`!{command.name}` — {command.short_doc or f'Pengaturan {command.name.title()}'}")
+            for subcommand in sorted(command.commands, key=lambda c: c.name):
+                if not subcommand.hidden:
+                    lines.append(
+                        f"  ↳ `!{command.name} {subcommand.name}` — {subcommand.short_doc or 'Subcommand'}"
+                    )
+        else:
+            lines.append(f"`!{command.name}` — {command.short_doc or 'Jalankan perintah'}")
+
+    chunk = ""
+    part = 1
+    for line in lines:
+        if len(chunk) + len(line) + 1 > 1000:
+            embed.add_field(
+                name="Daftar Perintah" if part == 1 else f"Daftar Perintah ({part})",
+                value=chunk,
+                inline=False
+            )
+            chunk = line
+            part += 1
+        else:
+            chunk = f"{chunk}\n{line}" if chunk else line
+    if chunk:
+        embed.add_field(
+            name="Daftar Perintah" if part == 1 else f"Daftar Perintah ({part})",
+            value=chunk,
+            inline=False
+        )
+
+    embed.set_footer(text="AFTΞRBOT • INTERACTIVE HELP")
+    return embed
+
+
+class HelpCategorySelect(discord.ui.Select):
+    def __init__(self, bot_instance: commands.Bot):
+        self.bot_instance = bot_instance
+        options = [
+            discord.SelectOption(
+                label=label,
+                value=key,
+                description=desc[:100]
+            )
+            for key, label, desc, _ in HELP_CATEGORIES
+        ]
+        super().__init__(
+            placeholder="Pilih kategori command AFTΞRBOT...",
+            min_values=1,
+            max_values=1,
+            options=options
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        embed = build_help_category_embed(self.bot_instance, self.values[0])
+        await interaction.response.edit_message(embed=embed, view=self.view)
+
+
+class HelpCategoryView(discord.ui.View):
+    def __init__(self, bot_instance: commands.Bot, author_id: int):
+        super().__init__(timeout=120)
+        self.author_id = author_id
+        self.add_item(HelpCategorySelect(bot_instance))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Menu bantuan ini hanya bisa dikontrol oleh pengguna yang memanggil `!help`.",
+                ephemeral=True
+            )
+            return False
+        return True
+
 
 class AFTΞRHelp(commands.HelpCommand):
     PURPLE = discord.Color.from_rgb(125, 70, 210)
 
     async def send_bot_help(self, mapping):
-        embed = discord.Embed(
-            title="✦ AFTΞRBOT • COMMAND CENTER",
-            description=(
-                "Selamat datang di pusat bantuan AFTΞRBOT.\n"
-                "Gunakan prefix `!` untuk menjalankan perintah."
-            ),
-            color=self.PURPLE
-        )
-
-        categories = [
-            ("👋 WELCOME & GOODBYE", ["welcome", "goodbye"]),
-            ("📊 PROFIL & AKTIVITAS", ["profile", "leaderboard", "voicetime"]),
-            ("💎 ECONOMY", [
-                "economy", "balance", "daily", "work",
-                "deposit", "withdraw", "send", "richest",
-                "gamestats", "transactions"
-            ]),
-            ("🛍️ AFTH SHOP", ["shop", "buy", "inventory", "shopadmin"]),
-            ("🎮 MINI GAMES", [
-                "coinflip", "dice", "roulette", "slot", "blackjack"
-            ]),
-            ("🔐 ECONOMY ADMIN", ["econadmin"]),
-            ("📢 PENGUMUMAN UPDATE", ["updatechannel", "announceupdate"]),
-            ("🛡️ MODERASI", [
-                "autodetect", "modstats", "strikes",
-                "modhistory", "resetstrike"
-            ]),
-            ("⚙️ DEVELOPER CONSOLE", [
-                "dev", "settime", "addtime", "setlevel"
-            ]),
-        ]
-
-        for title, names in categories:
-            lines = []
-
-            for name in names:
-                command = self.context.bot.get_command(name)
-                if command is None or command.hidden:
-                    continue
-
-                if isinstance(command, commands.Group):
-                    lines.append(f"`!{command.name}` — Pengaturan {command.name.title()}")
-                    for subcommand in command.commands:
-                        if not subcommand.hidden:
-                            lines.append(
-                                f"`!{command.name} {subcommand.name}` — {subcommand.short_doc or 'Subcommand'}"
-                            )
-                else:
-                    lines.append(
-                        f"`!{command.name}` — {command.short_doc or 'Jalankan perintah'}"
-                    )
-
-            if lines:
-                embed.add_field(
-                    name=title,
-                    value="\n".join(lines),
-                    inline=False
-                )
-
-        embed.add_field(
-            name="❔ BANTUAN",
-            value="`!help` — Tampilkan menu bantuan",
-            inline=False
-        )
-
-        embed.set_footer(text="AFTΞRBOT • SYSTEM HELP")
-        await self.get_destination().send(embed=embed)
+        embed = build_help_category_embed(self.context.bot, "overview")
+        view = HelpCategoryView(self.context.bot, self.context.author.id)
+        await self.get_destination().send(embed=embed, view=view)
 
     async def send_command_help(self, command):
         embed = discord.Embed(
@@ -1673,6 +1909,12 @@ class AFTΞRHelp(commands.HelpCommand):
             description=command.help or command.short_doc or "Tidak ada deskripsi.",
             color=self.PURPLE
         )
+        if command.aliases:
+            embed.add_field(
+                name="Alias",
+                value=", ".join(f"`!{a}`" for a in command.aliases),
+                inline=False
+            )
         embed.set_footer(text="AFTΞRBOT • COMMAND HELP")
         await self.get_destination().send(embed=embed)
 
@@ -1692,6 +1934,8 @@ class AfterBot(commands.Bot):
         except Exception:
             logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
             raise
+        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton)
+        logger.info("Ticket Dynamic Items: REGISTERED")
 
 
 bot = AfterBot(
@@ -1706,7 +1950,7 @@ bot = AfterBot(
 # ANNOUNCEMENTS & VOICE LOGGER
 # =========================================
 
-async def announce_level_up(channel, member, level):
+async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocked_roles: list[discord.Role] = None):
     if channel is None:
         return
 
@@ -1715,13 +1959,21 @@ async def announce_level_up(channel, member, level):
         if me is None or not channel.permissions_for(me).send_messages:
             return
 
+        desc_lines = [
+            f"Selamat {member.mention}!",
+            "",
+            f"Kamu berhasil mencapai **LEVEL {level}**!",
+        ]
+        if cash_bonus > 0:
+            desc_lines.append(f"💎 Bonus Level-Up: **+{format_cash(cash_bonus)}**")
+        if unlocked_roles:
+            roles_str = ", ".join(r.mention for r in unlocked_roles)
+            desc_lines.append(f"🏅 Role Baru Terbuka: {roles_str}")
+        desc_lines.extend(["", "Terus aktif bersama AFTΞRBOT!"])
+
         embed = discord.Embed(
             title="✨ LEVEL UP!",
-            description=(
-                f"Selamat {member.mention}!\n\n"
-                f"Kamu berhasil mencapai **LEVEL {level}**!\n\n"
-                "Terus aktif bersama AFTΞRBOT!"
-            ),
+            description="\n".join(desc_lines),
             color=discord.Color.gold(),
             timestamp=now_utc()
         )
@@ -1825,7 +2077,69 @@ async def check_levels():
             )
 
         if new_level > old_level and new_level >= 1:
-            await announce_level_up(channel, member, new_level)
+            now_iso = now_utc().isoformat()
+            uid = str(member.id)
+            gid = str(guild.id)
+            cash_bonus = 0
+
+            async with get_user_lock(member.id):
+                with get_db_immediate() as db:
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    for lvl in range(old_level + 1, new_level + 1):
+                        reward_amt = calculate_level_up_cash(lvl)
+                        if reward_amt <= 0:
+                            continue
+                        cur = db.execute(
+                            """INSERT OR IGNORE INTO level_cash_claims
+                            (user_id, level, amount, claimed_at)
+                            VALUES (?, ?, ?, ?)""",
+                            (uid, lvl, reward_amt, now_iso)
+                        )
+                        if cur.rowcount > 0:
+                            cash_bonus += reward_amt
+
+                    if cash_bonus > 0:
+                        db.execute(
+                            """UPDATE economy_accounts
+                            SET wallet = wallet + ?, updated_at = ?
+                            WHERE user_id = ?""",
+                            (cash_bonus, now_iso, uid)
+                        )
+                        acc_row = db.execute(
+                            "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                            (uid,)
+                        ).fetchone()
+                        _log_econ_tx(
+                            db, uid, "level_up", cash_bonus,
+                            int(acc_row["wallet"]), int(acc_row["bank"]),
+                            f"Bonus naik ke Level {new_level}",
+                            guild_id=gid, timestamp=now_iso
+                        )
+
+                    role_rows = db.execute(
+                        """SELECT role_id FROM level_role_rewards
+                        WHERE guild_id = ? AND level <= ?
+                        ORDER BY level ASC""",
+                        (gid, new_level)
+                    ).fetchall()
+
+            unlocked_roles = []
+            me = guild.me
+            if me and me.guild_permissions.manage_roles:
+                for rr in role_rows:
+                    role = guild.get_role(int(rr["role_id"]))
+                    if role and role < me.top_role and role not in member.roles:
+                        try:
+                            await member.add_roles(role, reason=f"AFTΞRBOT Level {new_level} Reward")
+                            unlocked_roles.append(role)
+                        except discord.HTTPException:
+                            pass
+
+            await announce_level_up(
+                channel, member, new_level,
+                cash_bonus=cash_bonus,
+                unlocked_roles=unlocked_roles
+            )
 
 
 @check_levels.before_loop
@@ -1946,6 +2260,7 @@ async def process_voice_rewards():
                         f"Reward aktivitas voice 30 menit ({daily_earned}/{VOICE_DAILY_CAP} hari ini)",
                         guild_id=gid, timestamp=now_iso
                     )
+                    _increment_daily_quest_tx(db, uid, "voice_active", 1, today_str, now_iso)
 
                 db.execute(
                     """INSERT INTO economy_voice_rewards
@@ -2495,6 +2810,7 @@ async def daily(ctx):
                 f"Daily reward (Streak hari ke-{streak})",
                 guild_id=gid, timestamp=now_iso
             )
+            _increment_daily_quest_tx(db, uid, "daily_claim", 1, today_jakarta_str(), now_iso)
 
     embed = make_econ_embed(
         "✦ DAILY REWARD CLAIMED",
@@ -4466,6 +4782,1115 @@ async def autodetect_error(ctx, error):
     )
 
 
+
+# =========================================
+# DAILY QUEST SYSTEM
+# =========================================
+
+def build_quest_embed(member: discord.abc.User, quests: list[dict]) -> discord.Embed:
+    embed = make_econ_embed(
+        "📜 DAILY QUESTS",
+        f"Misi harian untuk {member.mention} (reset setiap **00:00 WIB**).",
+        color=ECON_COLOR_ACCENT
+    )
+    claimable_total = 0
+    for q in quests:
+        prog = q["progress"]
+        tgt = q["target"]
+        filled = int((prog / tgt) * 8) if tgt > 0 else 0
+        bar = "█" * filled + "░" * (8 - filled)
+        if q["claimed"]:
+            status = "✅ Sudah Diklaim"
+        elif prog >= tgt:
+            status = "🎁 **Siap Diklaim!**"
+            claimable_total += q["reward"]
+        else:
+            status = "⏳ Dalam Progres"
+
+        embed.add_field(
+            name=f"{q['title']} — +{format_cash(q['reward'])}",
+            value=f"{q['desc']}\n`[{bar}]` **{prog}/{tgt}** • {status}",
+            inline=False
+        )
+
+    if claimable_total > 0:
+        embed.add_field(
+            name="💎 Total Siap Diklaim",
+            value=f"**{format_cash(claimable_total)}**",
+            inline=False
+        )
+    embed.set_thumbnail(url=member.display_avatar.url)
+    return embed
+
+
+class QuestClaimView(discord.ui.View):
+    def __init__(self, user_id: int, guild_id: int | None, has_claimable: bool):
+        super().__init__(timeout=90)
+        self.user_id = user_id
+        self.guild_id = guild_id
+        if not has_claimable:
+            self.claim_btn.disabled = True
+
+    @discord.ui.button(label="🎁 Klaim Semua Hadiah", style=discord.ButtonStyle.success)
+    async def claim_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message(
+                "Tombol klaim ini hanya untuk pemilik misi.",
+                ephemeral=True
+            )
+
+        qdate = today_jakarta_str()
+        now_iso = now_utc().isoformat()
+        uid = str(self.user_id)
+        gid = str(self.guild_id) if self.guild_id else None
+
+        async with get_user_lock(self.user_id):
+            with get_db_immediate() as db:
+                _ensure_econ_account_tx(db, uid, now_iso)
+                _ensure_daily_quests_tx(db, uid, qdate, now_iso)
+                rows = db.execute(
+                    """SELECT quest_key, reward FROM daily_quests
+                    WHERE user_id = ? AND quest_date = ? AND progress >= target AND claimed = 0""",
+                    (uid, qdate)
+                ).fetchall()
+
+                if not rows:
+                    return await interaction.response.send_message(
+                        "Belum ada misi yang siap diklaim.",
+                        ephemeral=True
+                    )
+
+                total_reward = sum(int(r["reward"]) for r in rows)
+                db.execute(
+                    """UPDATE daily_quests
+                    SET claimed = 1, updated_at = ?
+                    WHERE user_id = ? AND quest_date = ? AND progress >= target AND claimed = 0""",
+                    (now_iso, uid, qdate)
+                )
+                db.execute(
+                    """UPDATE economy_accounts
+                    SET wallet = wallet + ?, updated_at = ?
+                    WHERE user_id = ?""",
+                    (total_reward, now_iso, uid)
+                )
+                acc_row = db.execute(
+                    "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                    (uid,)
+                ).fetchone()
+                _log_econ_tx(
+                    db, uid, "quest_reward", total_reward,
+                    int(acc_row["wallet"]), int(acc_row["bank"]),
+                    f"Klaim {len(rows)} misi harian ({qdate})",
+                    guild_id=gid, timestamp=now_iso
+                )
+
+        button.disabled = True
+        quests = get_user_daily_quests(self.user_id)
+        embed = build_quest_embed(interaction.user, quests)
+        embed.add_field(
+            name="✅ Klaim Berhasil",
+            value=f"Anda menerima **+{format_cash(total_reward)}**! Wallet: **{format_cash(int(acc_row['wallet']))}**",
+            inline=False
+        )
+        await interaction.response.edit_message(embed=embed, view=self)
+
+
+@bot.command(name="quest", aliases=["quests", "misi"])
+async def quest_command(ctx):
+    '''Lihat progres misi harian dan klaim hadiah AFTH Cash.'''
+    quests = get_user_daily_quests(ctx.author.id)
+    has_claimable = any((q["progress"] >= q["target"] and not q["claimed"]) for q in quests)
+    embed = build_quest_embed(ctx.author, quests)
+    view = QuestClaimView(ctx.author.id, ctx.guild.id if ctx.guild else None, has_claimable)
+    await ctx.send(embed=embed, view=view)
+
+
+# =========================================
+# PVP DUEL MINI GAME
+# =========================================
+
+_ACTIVE_DUELS: set[int] = set()
+
+
+class DuelView(discord.ui.View):
+    def __init__(
+        self,
+        challenger: discord.Member,
+        opponent: discord.Member,
+        bet: int,
+        mode: str,
+        guild_id: int
+    ):
+        super().__init__(timeout=60)
+        self.challenger = challenger
+        self.opponent = opponent
+        self.bet = bet
+        self.mode = mode
+        self.guild_id = guild_id
+        self.finished = False
+        self.message: discord.Message | None = None
+
+    def _cleanup_active(self):
+        _ACTIVE_DUELS.discard(self.challenger.id)
+
+    async def on_timeout(self):
+        self._cleanup_active()
+        if self.finished:
+            return
+        self.finished = True
+        for child in self.children:
+            child.disabled = True
+        if self.message:
+            try:
+                embed = make_econ_embed(
+                    "⚔️ DUEL KEDALUWARSA",
+                    f"Tantangan duel dari {self.challenger.mention} ke {self.opponent.mention} tidak dijawab tepat waktu.",
+                    color=ECON_COLOR_DARK
+                )
+                await self.message.edit(embed=embed, view=self)
+            except discord.HTTPException:
+                pass
+
+    @discord.ui.button(label="⚔️ Terima Duel", style=discord.ButtonStyle.success)
+    async def accept_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.opponent.id:
+            return await interaction.response.send_message(
+                f"Hanya {self.opponent.mention} yang bisa menerima duel ini.",
+                ephemeral=True
+            )
+        if self.finished:
+            return await interaction.response.send_message("Duel ini sudah selesai.", ephemeral=True)
+
+        self.finished = True
+        self._cleanup_active()
+        for child in self.children:
+            child.disabled = True
+
+        first_id, second_id = sorted([self.challenger.id, self.opponent.id])
+        now_iso = now_utc().isoformat()
+        gid = str(self.guild_id)
+        qdate = today_jakarta_str()
+
+        async with get_user_lock(first_id):
+            async with get_user_lock(second_id):
+                with get_db_immediate() as db:
+                    c_uid = str(self.challenger.id)
+                    o_uid = str(self.opponent.id)
+                    _ensure_econ_account_tx(db, c_uid, now_iso)
+                    _ensure_econ_account_tx(db, o_uid, now_iso)
+
+                    c_row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (c_uid,)).fetchone()
+                    o_row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (o_uid,)).fetchone()
+
+                    if int(c_row["wallet"]) < self.bet:
+                        embed = make_econ_embed(
+                            "❌ DUEL DIBATALKAN",
+                            f"Saldo Wallet {self.challenger.mention} tidak cukup lagi untuk taruhan **{format_cash(self.bet)}**.",
+                            color=ECON_COLOR_ERROR
+                        )
+                        return await interaction.response.edit_message(embed=embed, view=self)
+
+                    if int(o_row["wallet"]) < self.bet:
+                        embed = make_econ_embed(
+                            "❌ DUEL DIBATALKAN",
+                            f"Saldo Wallet {self.opponent.mention} tidak cukup untuk taruhan **{format_cash(self.bet)}**.",
+                            color=ECON_COLOR_ERROR
+                        )
+                        return await interaction.response.edit_message(embed=embed, view=self)
+
+                    # Potong taruhan kedua pemain
+                    db.execute(
+                        "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?",
+                        (self.bet, now_iso, c_uid)
+                    )
+                    db.execute(
+                        "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?",
+                        (self.bet, now_iso, o_uid)
+                    )
+
+                    # Jalankan RNG adil 50/50
+                    if self.mode == "dice":
+                        c_roll = SECURE_RNG.randint(1, 6)
+                        o_roll = SECURE_RNG.randint(1, 6)
+                        while c_roll == o_roll:
+                            c_roll = SECURE_RNG.randint(1, 6)
+                            o_roll = SECURE_RNG.randint(1, 6)
+                        winner = self.challenger if c_roll > o_roll else self.opponent
+                        loser = self.opponent if winner.id == self.challenger.id else self.challenger
+                        detail_text = (
+                            f"🎲 {self.challenger.display_name}: **{c_roll}**\n"
+                            f"🎲 {self.opponent.display_name}: **{o_roll}**"
+                        )
+                    else:
+                        winner = SECURE_RNG.choice([self.challenger, self.opponent])
+                        loser = self.opponent if winner.id == self.challenger.id else self.challenger
+                        coin_side = SECURE_RNG.choice(["Heads", "Tails"])
+                        detail_text = f"🪙 Koin mendarat di sisi **{coin_side}** untuk **{winner.display_name}**!"
+
+                    pot = self.bet * 2
+                    w_uid = str(winner.id)
+                    l_uid = str(loser.id)
+
+                    db.execute(
+                        "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                        (pot, now_iso, w_uid)
+                    )
+                    w_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (w_uid,)).fetchone()
+                    l_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (l_uid,)).fetchone()
+
+                    _log_econ_tx(
+                        db, w_uid, "duel_win", self.bet,
+                        int(w_acc["wallet"]), int(w_acc["bank"]),
+                        f"Menang duel ({self.mode}) vs {loser.display_name}",
+                        related_user_id=l_uid, guild_id=gid, timestamp=now_iso
+                    )
+                    _log_econ_tx(
+                        db, l_uid, "duel_loss", -self.bet,
+                        int(l_acc["wallet"]), int(l_acc["bank"]),
+                        f"Kalah duel ({self.mode}) vs {winner.display_name}",
+                        related_user_id=w_uid, guild_id=gid, timestamp=now_iso
+                    )
+
+                    # Update stats & daily quest
+                    for uid_stat, is_win in ((w_uid, True), (l_uid, False)):
+                        db.execute(
+                            """INSERT INTO economy_game_stats
+                            (user_id, game_name, games_played, wins, losses, pushes, total_wagered, total_won, biggest_win, updated_at)
+                            VALUES (?, 'duel', 1, ?, ?, 0, ?, ?, ?, ?)
+                            ON CONFLICT(user_id, game_name) DO UPDATE SET
+                                games_played = games_played + 1,
+                                wins = wins + excluded.wins,
+                                losses = losses + excluded.losses,
+                                total_wagered = total_wagered + excluded.total_wagered,
+                                total_won = total_won + excluded.total_won,
+                                biggest_win = MAX(biggest_win, excluded.biggest_win),
+                                updated_at = excluded.updated_at""",
+                            (
+                                uid_stat,
+                                1 if is_win else 0,
+                                0 if is_win else 1,
+                                self.bet,
+                                pot if is_win else 0,
+                                self.bet if is_win else 0,
+                                now_iso
+                            )
+                        )
+                        _increment_daily_quest_tx(db, uid_stat, "play_games", 1, qdate, now_iso)
+
+        embed = make_econ_embed(
+            f"⚔️ HASIL DUEL • {self.mode.upper()}",
+            f"{detail_text}\n\n🏆 Pemenang: {winner.mention} (**+{format_cash(self.bet)}** profit | Total pot **{format_cash(pot)}**)",
+            color=ECON_COLOR_ACCENT
+        )
+        embed.add_field(name=f"💳 Wallet {winner.display_name}", value=format_cash(int(w_acc["wallet"])), inline=True)
+        embed.add_field(name=f"💳 Wallet {loser.display_name}", value=format_cash(int(l_acc["wallet"])), inline=True)
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="❌ Tolak / Batal", style=discord.ButtonStyle.danger)
+    async def decline_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (self.challenger.id, self.opponent.id):
+            return await interaction.response.send_message(
+                "Hanya peserta duel yang dapat membatalkan.",
+                ephemeral=True
+            )
+        if self.finished:
+            return await interaction.response.send_message("Duel ini sudah selesai.", ephemeral=True)
+        self.finished = True
+        self._cleanup_active()
+        for child in self.children:
+            child.disabled = True
+        embed = make_econ_embed(
+            "❌ DUEL DITOLAK",
+            f"{interaction.user.mention} membatalkan/menolak tantangan duel.",
+            color=ECON_COLOR_DARK
+        )
+        await interaction.response.edit_message(embed=embed, view=self)
+
+
+@bot.command(name="duel", aliases=["pvp"])
+async def duel_command(ctx, opponent: discord.Member, jumlah: str, mode: str = "coinflip"):
+    '''Tantang member lain duel PvP (coinflip atau dice).'''
+    if ctx.guild is None:
+        return await ctx.send("Duel hanya bisa dilakukan di dalam server.")
+    if opponent.bot:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK VALID", "Kamu tidak bisa menantang bot.", ECON_COLOR_ERROR))
+    if opponent.id == ctx.author.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK VALID", "Kamu tidak bisa duel dengan diri sendiri.", ECON_COLOR_ERROR))
+
+    if ctx.author.id in _ACTIVE_DUELS:
+        return await ctx.send(embed=make_econ_embed("⏳ DUEL AKTIF", "Selesaikan atau tunggu tantangan duelmu sebelumnya selesai.", ECON_COLOR_DARK))
+
+    mode_clean = mode.strip().casefold()
+    if mode_clean in {"cf", "coin", "coinflip"}:
+        mode_clean = "coinflip"
+    elif mode_clean in {"dadu", "dice"}:
+        mode_clean = "dice"
+    else:
+        return await ctx.send(embed=make_econ_embed("❌ MODE TIDAK VALID", "Pilih mode `coinflip` atau `dice`.\nContoh: `!duel @user 1000 dice`", ECON_COLOR_ERROR))
+
+    c_acc = get_econ_account(ctx.author.id)
+    try:
+        bet = parse_amount(jumlah, c_acc["wallet"])
+    except ValueError as err:
+        return await ctx.send(embed=make_econ_embed("❌ INPUT TIDAK VALID", str(err), ECON_COLOR_ERROR))
+
+    if bet < MIN_BET:
+        return await ctx.send(embed=make_econ_embed("❌ TARUHAN TERLALU KECIL", f"Taruhan minimal adalah {format_cash(MIN_BET)}.", ECON_COLOR_ERROR))
+    if c_acc["wallet"] < bet:
+        return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Wallet kamu hanya **{format_cash(c_acc['wallet'])}**.", ECON_COLOR_ERROR))
+
+    o_acc = get_econ_account(opponent.id)
+    if o_acc["wallet"] < bet:
+        return await ctx.send(embed=make_econ_embed("❌ SALDO LAWAN TIDAK CUKUP", f"Wallet {opponent.display_name} hanya **{format_cash(o_acc['wallet'])}**.", ECON_COLOR_ERROR))
+
+    _ACTIVE_DUELS.add(ctx.author.id)
+    embed = make_econ_embed(
+        f"⚔️ TANTANGAN DUEL • {mode_clean.upper()}",
+        (
+            f"{ctx.author.mention} menantang {opponent.mention}!\n\n"
+            f"💰 Taruhan: **{format_cash(bet)}** per orang (Total Pot: **{format_cash(bet * 2)}**)\n"
+            f"⚖️ Peluang: **50% / 50% Adil**\n\n"
+            f"{opponent.mention}, klik **Terima Duel** dalam 60 detik untuk bertarung!"
+        ),
+        color=ECON_COLOR_PRIMARY
+    )
+    view = DuelView(ctx.author, opponent, bet, mode_clean, ctx.guild.id)
+    msg = await ctx.send(content=opponent.mention, embed=embed, view=view)
+    view.message = msg
+
+
+# =========================================
+# LEVEL REWARDS COMMANDS
+# =========================================
+
+@bot.group(name="levelreward", aliases=["lr"], invoke_without_command=True)
+async def levelreward(ctx):
+    '''Lihat bonus AFTH Cash dan auto-role per level.'''
+    if ctx.guild is None:
+        return await ctx.send("Perintah ini hanya tersedia di server.")
+
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT level, role_id FROM level_role_rewards WHERE guild_id = ? ORDER BY level ASC",
+            (str(ctx.guild.id),)
+        ).fetchall()
+
+    embed = make_econ_embed(
+        "✨ LEVEL REWARDS",
+        (
+            "Setiap naik level dari aktivitas voice, kamu otomatis mendapatkan **AFTH Cash**!\n"
+            "• Rumus Bonus: `200 + (Level × 50)` AFTH Cash (maksimal `5.000` per level)\n"
+            "• Contoh: Lv.2 = `300`, Lv.5 = `450`, Lv.10 = `700`"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+
+    if rows:
+        role_lines = []
+        for r in rows:
+            role = ctx.guild.get_role(int(r["role_id"]))
+            role_txt = role.mention if role else f"`Role tidak ditemukan ({r['role_id']})`"
+            role_lines.append(f"• **Level {r['level']}** → {role_txt}")
+        embed.add_field(name="🏅 Auto-Role Server Ini", value="\n".join(role_lines), inline=False)
+    else:
+        embed.add_field(
+            name="🏅 Auto-Role Server Ini",
+            value="Belum ada auto-role yang diatur.\nAdmin bisa menambahkannya dengan `!levelreward set <level> <@role>`.",
+            inline=False
+        )
+    await ctx.send(embed=embed)
+
+
+@levelreward.command(name="set")
+@commands.has_permissions(administrator=True)
+async def levelreward_set(ctx, level: int, role: discord.Role):
+    '''Atur auto-role untuk level tertentu (Admin).'''
+    if level < 2 or level > 500:
+        return await ctx.send(embed=make_econ_embed("❌ LEVEL TIDAK VALID", "Level harus antara `2` sampai `500`.", ECON_COLOR_ERROR))
+    if role.is_default() or role.managed:
+        return await ctx.send(embed=make_econ_embed("❌ ROLE TIDAK VALID", "Pilih role biasa yang dapat dikelola bot.", ECON_COLOR_ERROR))
+
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO level_role_rewards (guild_id, level, role_id, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(guild_id, level) DO UPDATE SET
+                role_id = excluded.role_id,
+                created_at = excluded.created_at""",
+            (str(ctx.guild.id), level, str(role.id), now_iso)
+        )
+
+    embed = make_econ_embed(
+        "✅ AUTO-ROLE TERSIMPAN",
+        f"Member yang mencapai **Level {level}** akan otomatis mendapatkan role {role.mention}.",
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=embed)
+
+
+@levelreward.command(name="remove", aliases=["del", "hapus"])
+@commands.has_permissions(administrator=True)
+async def levelreward_remove(ctx, level: int):
+    '''Hapus auto-role pada level tertentu (Admin).'''
+    with get_db_immediate() as db:
+        cur = db.execute(
+            "DELETE FROM level_role_rewards WHERE guild_id = ? AND level = ?",
+            (str(ctx.guild.id), level)
+        )
+    if cur.rowcount == 0:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Tidak ada auto-role di **Level {level}**.", ECON_COLOR_ERROR))
+    await ctx.send(embed=make_econ_embed("✅ AUTO-ROLE DIHAPUS", f"Auto-role untuk **Level {level}** telah dihapus.", ECON_COLOR_ACCENT))
+
+
+# =========================================
+# TICKET SYSTEM (CONFIGURABLE HANDLERS)
+# =========================================
+
+def _parse_id_csv(raw: str) -> list[int]:
+    if not raw:
+        return []
+    return [int(x) for x in raw.split(",") if x.strip().isdigit()]
+
+
+def _format_id_csv(ids: list[int]) -> str:
+    seen = []
+    for i in ids:
+        if i not in seen:
+            seen.append(i)
+    return ",".join(str(i) for i in seen)
+
+
+def _get_ticket_config(config_id: int) -> dict | None:
+    with get_db() as db:
+        row = db.execute("SELECT * FROM ticket_configs WHERE id = ?", (config_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def _is_ticket_handler(member: discord.Member, config: dict | None) -> bool:
+    if member.guild_permissions.administrator:
+        return True
+    if not config:
+        return False
+    h_users = _parse_id_csv(config.get("handler_user_ids", ""))
+    if member.id in h_users:
+        return True
+    h_roles = set(_parse_id_csv(config.get("handler_role_ids", "")))
+    return any(r.id in h_roles for r in member.roles)
+
+
+def _format_handler_mentions(guild: discord.Guild, config: dict) -> str:
+    mentions = []
+    for uid in _parse_id_csv(config.get("handler_user_ids", "")):
+        m = guild.get_member(uid)
+        mentions.append(m.mention if m else f"<@{uid}>")
+    for rid in _parse_id_csv(config.get("handler_role_ids", "")):
+        r = guild.get_role(rid)
+        mentions.append(r.mention if r else f"<@&{rid}>")
+    return " ".join(mentions) if mentions else "Server Admin"
+
+
+class TicketCloseButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_ticket:close:(?P<ticket_id>\d+)"
+):
+    def __init__(self, ticket_id: int):
+        super().__init__(
+            discord.ui.Button(
+                label="🔒 Tutup Ticket",
+                style=discord.ButtonStyle.danger,
+                custom_id=f"afterbot_ticket:close:{ticket_id}"
+            )
+        )
+        self.ticket_id = ticket_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("ticket_id")))
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        with get_db() as db:
+            t_row = db.execute("SELECT * FROM tickets WHERE id = ?", (self.ticket_id,)).fetchone()
+        if not t_row:
+            return await interaction.response.send_message("Data ticket tidak ditemukan.", ephemeral=True)
+
+        config = _get_ticket_config(int(t_row["config_id"]))
+        is_opener = interaction.user.id == int(t_row["opener_id"])
+        if not (is_opener or _is_ticket_handler(interaction.user, config)):
+            return await interaction.response.send_message(
+                "Hanya pembuat ticket, petugas handler, atau Admin yang bisa menutup ticket ini.",
+                ephemeral=True
+            )
+
+        now_iso = now_utc().isoformat()
+        with get_db_immediate() as db:
+            db.execute(
+                "UPDATE tickets SET status = 'closed', closed_at = ?, closed_by = ? WHERE id = ?",
+                (now_iso, str(interaction.user.id), self.ticket_id)
+            )
+
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "🔒 TICKET DITUTUP",
+                f"Ticket ditutup oleh {interaction.user.mention}. Channel akan dihapus dalam **5 detik**...",
+                color=ECON_COLOR_ERROR
+            )
+        )
+        await asyncio.sleep(5)
+        try:
+            await interaction.channel.delete(reason=f"Ticket #{self.ticket_id} ditutup oleh {interaction.user}")
+        except discord.HTTPException:
+            pass
+
+
+class TicketClaimButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_ticket:claim:(?P<ticket_id>\d+)"
+):
+    def __init__(self, ticket_id: int):
+        super().__init__(
+            discord.ui.Button(
+                label="✋ Ambil Ticket",
+                style=discord.ButtonStyle.primary,
+                custom_id=f"afterbot_ticket:claim:{ticket_id}"
+            )
+        )
+        self.ticket_id = ticket_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("ticket_id")))
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        with get_db() as db:
+            t_row = db.execute("SELECT * FROM tickets WHERE id = ?", (self.ticket_id,)).fetchone()
+        if not t_row:
+            return await interaction.response.send_message("Data ticket tidak ditemukan.", ephemeral=True)
+
+        config = _get_ticket_config(int(t_row["config_id"]))
+        if not _is_ticket_handler(interaction.user, config):
+            return await interaction.response.send_message(
+                "Hanya petugas handler yang ditunjuk atau Admin yang bisa mengambil ticket ini.",
+                ephemeral=True
+            )
+
+        with get_db_immediate() as db:
+            db.execute(
+                "UPDATE tickets SET claimed_by = ? WHERE id = ?",
+                (str(interaction.user.id), self.ticket_id)
+            )
+
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "✋ TICKET DIAMBIL",
+                f"Ticket ini sekarang ditangani oleh {interaction.user.mention}.",
+                color=ECON_COLOR_ACCENT
+            )
+        )
+
+
+class TicketOpenButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_ticket:open:(?P<config_id>\d+)"
+):
+    def __init__(self, config_id: int, label: str = "Buat Ticket"):
+        super().__init__(
+            discord.ui.Button(
+                label=label[:80],
+                emoji="🎫",
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"afterbot_ticket:open:{config_id}"
+            )
+        )
+        self.config_id = config_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("config_id")), label=item.label or "Buat Ticket")
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        guild = interaction.guild
+        member = interaction.user
+        config = _get_ticket_config(self.config_id)
+        if not config or int(config["guild_id"]) != guild.id:
+            return await interaction.response.send_message(
+                "Konfigurasi ticket ini sudah tidak tersedia.",
+                ephemeral=True
+            )
+
+        await interaction.response.defer(ephemeral=True)
+
+        # Cek apakah user masih punya ticket open untuk config ini
+        with get_db() as db:
+            existing_rows = db.execute(
+                """SELECT id, channel_id FROM tickets
+                WHERE guild_id = ? AND config_id = ? AND opener_id = ? AND status = 'open'""",
+                (str(guild.id), self.config_id, str(member.id))
+            ).fetchall()
+
+        for er in existing_rows:
+            ch = guild.get_channel(int(er["channel_id"]))
+            if ch is not None:
+                return await interaction.followup.send(
+                    f"Kamu sudah memiliki ticket aktif untuk kategori ini: {ch.mention}",
+                    ephemeral=True
+                )
+            with get_db_immediate() as db:
+                db.execute("UPDATE tickets SET status = 'closed' WHERE id = ?", (er["id"],))
+
+        # Susun permission channel privat
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            guild.me: discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, manage_channels=True,
+                read_message_history=True, attach_files=True, embed_links=True
+            ),
+            member: discord.PermissionOverwrite(
+                view_channel=True, send_messages=True,
+                read_message_history=True, attach_files=True, embed_links=True
+            ),
+        }
+
+        for uid in _parse_id_csv(config.get("handler_user_ids", "")):
+            h_member = guild.get_member(uid)
+            if h_member:
+                overwrites[h_member] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True,
+                    read_message_history=True, attach_files=True,
+                    embed_links=True, manage_messages=True
+                )
+
+        for rid in _parse_id_csv(config.get("handler_role_ids", "")):
+            h_role = guild.get_role(rid)
+            if h_role:
+                overwrites[h_role] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True,
+                    read_message_history=True, attach_files=True,
+                    embed_links=True, manage_messages=True
+                )
+
+        category = None
+        if config.get("category_id"):
+            cat = guild.get_channel(int(config["category_id"]))
+            if isinstance(cat, discord.CategoryChannel):
+                category = cat
+
+        slug = re.sub(r"[^a-z0-9]+", "-", config["label"].casefold()).strip("-")[:18] or "ticket"
+        user_slug = re.sub(r"[^a-z0-9]+", "-", member.name.casefold()).strip("-")[:14] or "user"
+        ch_name = f"ticket-{slug}-{user_slug}"
+
+        try:
+            ticket_ch = await guild.create_text_channel(
+                name=ch_name,
+                category=category,
+                overwrites=overwrites,
+                reason=f"AFTΞRBOT Ticket ({config['label']}) oleh {member}"
+            )
+        except discord.HTTPException as err:
+            return await interaction.followup.send(
+                f"Gagal membuat channel ticket (pastikan bot punya izin Manage Channels): {err}",
+                ephemeral=True
+            )
+
+        now_iso = now_utc().isoformat()
+        with get_db_immediate() as db:
+            cur = db.execute(
+                """INSERT INTO tickets
+                (guild_id, config_id, channel_id, opener_id, status, created_at)
+                VALUES (?, ?, ?, ?, 'open', ?)""",
+                (str(guild.id), self.config_id, str(ticket_ch.id), str(member.id), now_iso)
+            )
+            ticket_id = cur.lastrowid
+
+        handler_mentions = _format_handler_mentions(guild, config)
+        embed = make_econ_embed(
+            f"🎫 TICKET #{ticket_id} • {config['label'].upper()}",
+            (
+                f"Halo {member.mention}!\n\n"
+                f"{config['welcome_note']}\n\n"
+                f"**Petugas Terkait:** {handler_mentions}"
+            ),
+            color=ECON_COLOR_ACCENT
+        )
+        embed.add_field(name="Pembuka Ticket", value=member.mention, inline=True)
+        embed.add_field(name="Kategori", value=config["label"], inline=True)
+        embed.set_footer(text="AFTΞRBOT • Ticket System")
+
+        ctrl_view = discord.ui.View(timeout=None)
+        ctrl_view.add_item(TicketClaimButton(ticket_id))
+        ctrl_view.add_item(TicketCloseButton(ticket_id))
+
+        await ticket_ch.send(
+            content=f"{member.mention} {handler_mentions}".strip(),
+            embed=embed,
+            view=ctrl_view,
+            allowed_mentions=discord.AllowedMentions(users=True, roles=True)
+        )
+        await interaction.followup.send(
+            f"✅ Ticket kamu berhasil dibuat: {ticket_ch.mention}",
+            ephemeral=True
+        )
+
+
+@bot.group(name="ticketadmin", aliases=["tadmin"], invoke_without_command=True)
+@commands.has_permissions(administrator=True)
+async def ticketadmin(ctx):
+    '''Pengaturan Ticket System & siapa petugas handler-nya (Admin).'''
+    if ctx.guild is None:
+        return
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT * FROM ticket_configs WHERE guild_id = ? ORDER BY id ASC",
+            (str(ctx.guild.id),)
+        ).fetchall()
+
+    embed = make_econ_embed(
+        "🎫 AFTΞRBOT TICKET ADMIN",
+        "Atur kategori ticket dan siapa saja (User/Role) yang otomatis masuk ke channel privat ticket.",
+        color=ECON_COLOR_PRIMARY
+    )
+    if rows:
+        for r in rows:
+            cfg = dict(r)
+            handlers = _format_handler_mentions(ctx.guild, cfg)
+            cat_txt = f"<#{cfg['category_id']}>" if cfg["category_id"] else "Tidak ada"
+            embed.add_field(
+                name=f"ID `{cfg['id']}` — {cfg['label']}",
+                value=f"• **Handler Privat:** {handlers}\n• **Category:** {cat_txt}",
+                inline=False
+            )
+    else:
+        embed.add_field(
+            name="Belum Ada Kategori Ticket",
+            value="Buat kategori dulu dengan `!ticketadmin create Order Robux`",
+            inline=False
+        )
+
+    embed.add_field(
+        name="Cara Setup Cepat",
+        value=(
+            "1. `!ticketadmin create <nama>` — Buat tombol ticket\n"
+            "2. `!ticketadmin sethandler <id> @user/@role ...` — Set siapa yang masuk channel privat\n"
+            "3. `!ticketadmin category <id> <#category/none>` — (Opsional) Set folder kategori\n"
+            "4. `!ticketadmin note <id> <pesan>` — (Opsional) Pesan sambutan di dalam ticket\n"
+            "5. `!ticketadmin panel [#channel] [id...]` — Kirim panel tombol ticket\n"
+            "• Tambahan: `addhandler`, `removehandler`, `delete`"
+        ),
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@ticketadmin.command(name="create")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_create(ctx, *, label: str):
+    '''Buat kategori tombol ticket baru.'''
+    clean_label = label.strip()[:40]
+    if not clean_label:
+        return await ctx.send(embed=make_econ_embed("❌ LABEL KOSONG", "Masukkan nama ticket.", ECON_COLOR_ERROR))
+
+    now_iso = now_utc().isoformat()
+    try:
+        with get_db_immediate() as db:
+            cur = db.execute(
+                """INSERT INTO ticket_configs (guild_id, label, created_at, updated_at)
+                VALUES (?, ?, ?, ?)""",
+                (str(ctx.guild.id), clean_label, now_iso, now_iso)
+            )
+            new_id = cur.lastrowid
+    except sqlite3.IntegrityError:
+        return await ctx.send(embed=make_econ_embed("❌ SUDAH ADA", f"Kategori `{clean_label}` sudah ada di server ini.", ECON_COLOR_ERROR))
+
+    await ctx.send(embed=make_econ_embed(
+        "✅ KATEGORI TICKET DIBUAT",
+        (
+            f"ID: **`{new_id}`** | Label: **{clean_label}**\n\n"
+            f"Langkah berikutnya, atur petugasnya:\n"
+            f"`!ticketadmin sethandler {new_id} @Seller @RoleStaff`"
+        ),
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+def _extract_mentions_from_ctx(ctx) -> tuple[list[int], list[int]]:
+    u_ids = [m.id for m in ctx.message.mentions]
+    r_ids = [r.id for r in ctx.message.role_mentions if not r.is_default()]
+    return u_ids, r_ids
+
+
+@ticketadmin.command(name="sethandler")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_sethandler(ctx, config_id: int, *, targets: str = ""):
+    '''Setel user/role yang mendapat akses privat pada ticket.'''
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    u_ids, r_ids = _extract_mentions_from_ctx(ctx)
+    if not u_ids and not r_ids:
+        return await ctx.send(embed=make_econ_embed(
+            "❌ MENTION PETUGAS",
+            "Mention minimal satu `@user` atau `@role`.\nContoh: `!ticketadmin sethandler 1 @SellerRobux @Staff`",
+            ECON_COLOR_ERROR
+        ))
+
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        db.execute(
+            """UPDATE ticket_configs
+            SET handler_user_ids = ?, handler_role_ids = ?, updated_at = ?
+            WHERE id = ?""",
+            (_format_id_csv(u_ids), _format_id_csv(r_ids), now_iso, config_id)
+        )
+    updated = _get_ticket_config(config_id)
+    await ctx.send(embed=make_econ_embed(
+        "✅ HANDLER TICKET DIPERBARUI",
+        f"Ticket **{updated['label']}** (`ID {config_id}`) sekarang privat bersama:\n{_format_handler_mentions(ctx.guild, updated)}",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@ticketadmin.command(name="addhandler")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_addhandler(ctx, config_id: int, *, targets: str = ""):
+    '''Tambahkan user/role ke daftar handler ticket.'''
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    u_ids, r_ids = _extract_mentions_from_ctx(ctx)
+    if not u_ids and not r_ids:
+        return await ctx.send(embed=make_econ_embed("❌ MENTION PETUGAS", "Mention `@user` atau `@role` yang ingin ditambahkan.", ECON_COLOR_ERROR))
+
+    merged_u = _parse_id_csv(cfg["handler_user_ids"]) + u_ids
+    merged_r = _parse_id_csv(cfg["handler_role_ids"]) + r_ids
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE ticket_configs SET handler_user_ids = ?, handler_role_ids = ?, updated_at = ? WHERE id = ?",
+            (_format_id_csv(merged_u), _format_id_csv(merged_r), now_iso, config_id)
+        )
+    updated = _get_ticket_config(config_id)
+    await ctx.send(embed=make_econ_embed(
+        "✅ HANDLER DITAMBAHKAN",
+        f"Handler aktif untuk **{updated['label']}**:\n{_format_handler_mentions(ctx.guild, updated)}",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@ticketadmin.command(name="removehandler")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_removehandler(ctx, config_id: int, *, targets: str = ""):
+    '''Hapus user/role dari daftar handler ticket.'''
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    u_ids, r_ids = _extract_mentions_from_ctx(ctx)
+    if not u_ids and not r_ids:
+        return await ctx.send(embed=make_econ_embed("❌ MENTION PETUGAS", "Mention `@user` atau `@role` yang ingin dihapus.", ECON_COLOR_ERROR))
+
+    rem_u = [x for x in _parse_id_csv(cfg["handler_user_ids"]) if x not in set(u_ids)]
+    rem_r = [x for x in _parse_id_csv(cfg["handler_role_ids"]) if x not in set(r_ids)]
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE ticket_configs SET handler_user_ids = ?, handler_role_ids = ?, updated_at = ? WHERE id = ?",
+            (_format_id_csv(rem_u), _format_id_csv(rem_r), now_iso, config_id)
+        )
+    updated = _get_ticket_config(config_id)
+    await ctx.send(embed=make_econ_embed(
+        "✅ HANDLER DIHAPUS",
+        f"Handler tersisa untuk **{updated['label']}**:\n{_format_handler_mentions(ctx.guild, updated)}",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@ticketadmin.command(name="category")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_category(ctx, config_id: int, category: discord.CategoryChannel | None = None):
+    '''Atur folder Category Discord tempat channel ticket dibuat.'''
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    cat_id = str(category.id) if category else None
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE ticket_configs SET category_id = ?, updated_at = ? WHERE id = ?",
+            (cat_id, now_utc().isoformat(), config_id)
+        )
+    cat_name = category.name if category else "Tidak ada (Top-level)"
+    await ctx.send(embed=make_econ_embed(
+        "✅ CATEGORY DIPERBARUI",
+        f"Ticket **{cfg['label']}** akan dibuat di kategori: **{cat_name}**.",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@ticketadmin.command(name="note")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_note(ctx, config_id: int, *, pesan: str):
+    '''Atur pesan sambutan di dalam channel ticket saat dibuka.'''
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE ticket_configs SET welcome_note = ?, updated_at = ? WHERE id = ?",
+            (pesan[:1000], now_utc().isoformat(), config_id)
+        )
+    await ctx.send(embed=make_econ_embed("✅ PESAN SAMBUTAN DISIMPAN", f"Pesan di dalam ticket **{cfg['label']}** telah diperbarui.", color=ECON_COLOR_ACCENT))
+
+
+@ticketadmin.command(name="panel")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_panel(ctx, channel: discord.TextChannel = None, *config_ids: int):
+    '''Kirim panel tombol ticket ke channel.'''
+    target_ch = channel or ctx.channel
+    with get_db() as db:
+        if config_ids:
+            placeholders = ",".join("?" for _ in config_ids)
+            rows = db.execute(
+                f"SELECT * FROM ticket_configs WHERE guild_id = ? AND id IN ({placeholders}) ORDER BY id ASC",
+                (str(ctx.guild.id), *config_ids)
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM ticket_configs WHERE guild_id = ? ORDER BY id ASC LIMIT 5",
+                (str(ctx.guild.id),)
+            ).fetchall()
+
+    if not rows:
+        return await ctx.send(embed=make_econ_embed(
+            "❌ BELUM ADA KATEGORI TICKET",
+            "Buat dulu dengan `!ticketadmin create <nama>`.",
+            ECON_COLOR_ERROR
+        ))
+
+    view = discord.ui.View(timeout=None)
+    desc_lines = ["Klik tombol di bawah sesuai keperluan Anda untuk membuka **channel privat** bersama petugas terkait:\n"]
+    for r in rows[:5]:
+        cfg = dict(r)
+        handlers = _format_handler_mentions(ctx.guild, cfg)
+        desc_lines.append(f"• **{cfg['label']}** — Dilayani oleh: {handlers}")
+        view.add_item(TicketOpenButton(int(cfg["id"]), cfg["label"]))
+
+    embed = make_econ_embed(
+        "🎫 TICKET CENTER • ORDER & SUPPORT",
+        "\n".join(desc_lines),
+        color=ECON_COLOR_ACCENT
+    )
+    if ctx.guild.icon:
+        embed.set_thumbnail(url=ctx.guild.icon.url)
+    embed.set_footer(text="AFTΞRBOT • Ticket System")
+
+    await target_ch.send(embed=embed, view=view)
+    if target_ch.id != ctx.channel.id:
+        await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", f"Panel ticket berhasil dikirim ke {target_ch.mention}.", color=ECON_COLOR_ACCENT))
+
+
+@ticketadmin.command(name="delete", aliases=["hapus"])
+@commands.has_permissions(administrator=True)
+async def ticketadmin_delete(ctx, config_id: int):
+    '''Hapus kategori ticket berdasarkan ID.'''
+    with get_db_immediate() as db:
+        cur = db.execute(
+            "DELETE FROM ticket_configs WHERE guild_id = ? AND id = ?",
+            (str(ctx.guild.id), config_id)
+        )
+    if cur.rowcount == 0:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+    await ctx.send(embed=make_econ_embed("✅ KATEGORI DIHAPUS", f"Ticket ID `{config_id}` telah dihapus.", ECON_COLOR_ACCENT))
+
+
+@bot.group(name="ticket", invoke_without_command=True)
+async def ticket_cmd(ctx):
+    '''Perintah untuk mengelola channel ticket yang sedang dibuka.'''
+    await ctx.send(embed=make_econ_embed(
+        "🎫 TICKET COMMANDS",
+        (
+            "`!ticket close` — Tutup channel ticket ini\n"
+            "`!ticket add @user` — Tambah orang ke channel ticket ini\n"
+            "`!ticket remove @user` — Keluarkan orang dari channel ticket ini\n\n"
+            "Admin: gunakan `!ticketadmin` untuk mengatur panel & petugas."
+        ),
+        color=ECON_COLOR_PRIMARY
+    ))
+
+
+def _get_open_ticket_by_channel(channel_id: int) -> dict | None:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT * FROM tickets WHERE channel_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1",
+            (str(channel_id),)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+@ticket_cmd.command(name="close")
+async def ticket_close(ctx):
+    '''Tutup channel ticket yang sedang aktif.'''
+    t_row = _get_open_ticket_by_channel(ctx.channel.id)
+    if not t_row:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN CHANNEL TICKET", "Perintah ini hanya bisa dijalankan di dalam channel ticket aktif.", ECON_COLOR_ERROR))
+
+    config = _get_ticket_config(int(t_row["config_id"]))
+    is_opener = ctx.author.id == int(t_row["opener_id"])
+    if not (is_opener or _is_ticket_handler(ctx.author, config)):
+        return await ctx.send(embed=make_econ_embed("⛔ AKSES DITOLAK", "Hanya pembuat ticket, petugas handler, atau Admin yang bisa menutup ticket ini.", ECON_COLOR_ERROR))
+
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE tickets SET status = 'closed', closed_at = ?, closed_by = ? WHERE id = ?",
+            (now_utc().isoformat(), str(ctx.author.id), int(t_row["id"]))
+        )
+    await ctx.send(embed=make_econ_embed("🔒 TICKET DITUTUP", f"Ticket ditutup oleh {ctx.author.mention}. Channel akan dihapus dalam **5 detik**...", color=ECON_COLOR_ERROR))
+    await asyncio.sleep(5)
+    try:
+        await ctx.channel.delete(reason=f"Ticket #{t_row['id']} ditutup oleh {ctx.author}")
+    except discord.HTTPException:
+        pass
+
+
+@ticket_cmd.command(name="add")
+async def ticket_add(ctx, member: discord.Member):
+    '''Tambahkan member ke dalam channel ticket ini.'''
+    t_row = _get_open_ticket_by_channel(ctx.channel.id)
+    if not t_row:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN CHANNEL TICKET", "Perintah ini hanya bisa dijalankan di dalam channel ticket aktif.", ECON_COLOR_ERROR))
+    config = _get_ticket_config(int(t_row["config_id"]))
+    if not _is_ticket_handler(ctx.author, config):
+        return await ctx.send(embed=make_econ_embed("⛔ AKSES DITOLAK", "Hanya petugas handler atau Admin yang bisa menambah member ke ticket.", ECON_COLOR_ERROR))
+
+    await ctx.channel.set_permissions(
+        member, view_channel=True, send_messages=True, read_message_history=True, attach_files=True, embed_links=True
+    )
+    await ctx.send(embed=make_econ_embed("✅ MEMBER DITAMBAHKAN", f"{member.mention} sekarang dapat mengakses channel ticket ini.", color=ECON_COLOR_ACCENT))
+
+
+@ticket_cmd.command(name="remove")
+async def ticket_remove(ctx, member: discord.Member):
+    '''Keluarkan member dari channel ticket ini.'''
+    t_row = _get_open_ticket_by_channel(ctx.channel.id)
+    if not t_row:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN CHANNEL TICKET", "Perintah ini hanya bisa dijalankan di dalam channel ticket aktif.", ECON_COLOR_ERROR))
+    config = _get_ticket_config(int(t_row["config_id"]))
+    if not _is_ticket_handler(ctx.author, config):
+        return await ctx.send(embed=make_econ_embed("⛔ AKSES DITOLAK", "Hanya petugas handler atau Admin yang bisa mengeluarkan member dari ticket.", ECON_COLOR_ERROR))
+
+    await ctx.channel.set_permissions(member, overwrite=None)
+    await ctx.send(embed=make_econ_embed("✅ MEMBER DIKELUARKAN", f"{member.mention} telah dikeluarkan dari channel ticket ini.", color=ECON_COLOR_ACCENT))
+
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
@@ -4511,6 +5936,7 @@ if __name__ == "__main__":
     print("Level     : OK (negative balance enabled)")
     print("Economy   : OK (AFTH Cash Global)")
     print("Shop      : OK (5 Items + Auto Expiry)")
+    print("Extras    : OK (Quest, Duel, LevelReward, Ticket)")
     print("Moderation: OK")
     print("AutoDetect: CONFIGURABLE")
     print("Developer : OWNER ID ONLY")
