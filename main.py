@@ -8325,7 +8325,6 @@ async def pollclose_command(ctx, poll_id: int):
 # =========================================
 
 def _to_unicode_font(text: str, style: str) -> str:
-    # Style maps for ASCII letters & digits
     maps = {
         "sans_bold": (0x1D5D4, 0x1D5EE, 0x1D7EC),
         "sans_italic_bold": (0x1D63C, 0x1D656, 0x1D7EC),
@@ -8351,9 +8350,7 @@ def _to_unicode_font(text: str, style: str) -> str:
 
 
 def _extract_core_channel_name(raw_name: str) -> str:
-    # Convert fancy Unicode math characters back to ASCII
     norm = unicodedata.normalize("NFKC", raw_name)
-    # Remove common decorative characters & emojis, keeping letters/digits/spaces/hyphens
     cleaned = re.sub(r"[^\w\s\-]", " ", norm, flags=re.UNICODE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" -_")
     return cleaned if cleaned else raw_name.strip()
@@ -8397,19 +8394,64 @@ CHANNEL_STYLE_PRESETS = {
     "cyber": {
         "name": "⚡ Cyber Royal (AFTΞRBOT)",
         "desc": "Kategori 「 ⚡ 𝗡𝗔𝗠𝗔 」 & Channel │-💬・nama-channel",
+        "event_emoji": None,
     },
     "minimal": {
         "name": "✦ Clean Minimalist",
         "desc": "Kategori ━━・ 𝐍𝐀𝐌𝐀 ・━━ & Channel ┃💬・nama-channel",
+        "event_emoji": None,
     },
     "royal": {
         "name": "👑 Royal Italic",
         "desc": "Kategori ✦ 𝙉𝘼𝙈𝘼 ✦ & Channel ✧・💬・nama-channel",
+        "event_emoji": None,
     },
     "brackets": {
         "name": "💠 Tech Brackets",
         "desc": "Kategori 【 ⚡ 𝙽𝙰𝙼𝙰 】 & Channel 〔💬〕nama-channel",
+        "event_emoji": None,
     },
+    "natal": {
+        "name": "🎄 Event Natal / Christmas",
+        "desc": "Kategori ❄️ 🎄 𝗡𝗔𝗠𝗔 🎄 ❄️ & Channel 🎄・💬・nama-channel",
+        "event_emoji": ("🎄", "❄️"),
+    },
+    "halloween": {
+        "name": "🎃 Event Halloween",
+        "desc": "Kategori 🕸️ 🎃 𝗡𝗔𝗠𝗔 🎃 🕸️ & Channel 🎃・💬・nama-channel",
+        "event_emoji": ("🎃", "🕸️"),
+    },
+    "ramadan": {
+        "name": "🌙 Event Ramadhan / Lebaran",
+        "desc": "Kategori ✨ 🌙 𝗡𝗔𝗠𝗔 🌙 ✨ & Channel 🌙・💬・nama-channel",
+        "event_emoji": ("🌙", "✨"),
+    },
+    "valentine": {
+        "name": "💘 Event Valentine",
+        "desc": "Kategori 💕 💘 𝗡𝗔𝗠𝗔 💘 💕 & Channel 💘・💬・nama-channel",
+        "event_emoji": ("💘", "💕"),
+    },
+    "newyear": {
+        "name": "🎆 Event Tahun Baru",
+        "desc": "Kategori ✨ 🎆 𝗡𝗔𝗠𝗔 🎆 ✨ & Channel 🎆・💬・nama-channel",
+        "event_emoji": ("🎆", "✨"),
+    },
+    "imlek": {
+        "name": "🧧 Event Imlek / Lunar",
+        "desc": "Kategori 🏮 🧧 𝗡𝗔𝗠𝗔 🧧 🏮 & Channel 🧧・💬・nama-channel",
+        "event_emoji": ("🧧", "🏮"),
+    },
+    "kemerdekaan": {
+        "name": "🇮🇩 Event 17 Agustus",
+        "desc": "Kategori 🇮🇩 🔥 𝗡𝗔𝗠𝗔 🔥 🇮🇩 & Channel 🇮🇩・💬・nama-channel",
+        "event_emoji": ("🇮🇩", "🔥"),
+    },
+}
+
+CHANNEL_STYLE_SCOPES = {
+    "all": ("🌐 Semua (Kategori & Channel)", "Mengubah nama kategori dan semua channel."),
+    "channels": ("💬 Channel Saja (Kategori Tetap)", "Hanya mengubah channel teks & voice, kategori tidak disentuh."),
+    "categories": ("📁 Kategori Saja", "Hanya mengubah nama kategori."),
 }
 
 
@@ -8418,10 +8460,15 @@ def _format_styled_name(ch: discord.abc.GuildChannel, preset_key: str) -> str:
     is_voice = isinstance(ch, (discord.VoiceChannel, discord.StageChannel))
     core = _extract_core_channel_name(ch.name)
     emoji = _pick_channel_emoji(core, is_voice=is_voice, is_category=is_cat)
+    meta = CHANNEL_STYLE_PRESETS[preset_key]
+    ev_pair = meta.get("event_emoji")
 
     if is_cat:
         upper_core = core.replace("-", " ").upper()
-        if preset_key == "cyber":
+        if ev_pair:
+            ev_main, ev_side = ev_pair
+            styled = f"{ev_side} {ev_main} {_to_unicode_font(upper_core, 'sans_bold')} {ev_main} {ev_side}"
+        elif preset_key == "cyber":
             styled = f"「 {emoji} {_to_unicode_font(upper_core, 'sans_bold')} 」"
         elif preset_key == "minimal":
             styled = f"━━・ {_to_unicode_font(upper_core, 'serif_bold')} ・━━"
@@ -8433,7 +8480,10 @@ def _format_styled_name(ch: discord.abc.GuildChannel, preset_key: str) -> str:
 
     if is_voice:
         title_core = core.replace("-", " ").title()
-        if preset_key == "cyber":
+        if ev_pair:
+            ev_main, _ = ev_pair
+            styled = f"{ev_main}・{emoji}・{title_core}"
+        elif preset_key == "cyber":
             styled = f"│-{emoji}・{title_core}"
         elif preset_key == "minimal":
             styled = f"┃{emoji}・{title_core}"
@@ -8443,9 +8493,11 @@ def _format_styled_name(ch: discord.abc.GuildChannel, preset_key: str) -> str:
             styled = f"〔{emoji}〕{title_core}"
         return styled[:100]
 
-    # Text / Forum / Announcement channels
     slug_core = re.sub(r"\s+", "-", core.casefold()).strip("-") or core.casefold()
-    if preset_key == "cyber":
+    if ev_pair:
+        ev_main, _ = ev_pair
+        styled = f"{ev_main}・{emoji}・{slug_core}"
+    elif preset_key == "cyber":
         styled = f"│-{emoji}・{slug_core}"
     elif preset_key == "minimal":
         styled = f"┃{emoji}・{slug_core}"
@@ -8476,14 +8528,24 @@ def _get_protected_channel_ids(guild_id: int) -> set[int]:
     return protected
 
 
-def _build_styler_preview_embed(guild: discord.Guild, preset_key: str) -> discord.Embed:
+def _should_style_channel(ch: discord.abc.GuildChannel, scope_key: str) -> bool:
+    is_cat = isinstance(ch, discord.CategoryChannel)
+    if scope_key == "channels" and is_cat:
+        return False
+    if scope_key == "categories" and not is_cat:
+        return False
+    return True
+
+
+def _build_styler_preview_embed(guild: discord.Guild, preset_key: str, scope_key: str = "all") -> discord.Embed:
     meta = CHANNEL_STYLE_PRESETS[preset_key]
+    scope_name, _ = CHANNEL_STYLE_SCOPES[scope_key]
     protected = _get_protected_channel_ids(guild.id)
 
     cat_previews = []
     ch_previews = []
     for ch in sorted(guild.channels, key=lambda c: c.position):
-        if ch.id in protected:
+        if ch.id in protected or not _should_style_channel(ch, scope_key):
             continue
         new_name = _format_styled_name(ch, preset_key)
         if isinstance(ch, discord.CategoryChannel) and len(cat_previews) < 5:
@@ -8492,27 +8554,29 @@ def _build_styler_preview_embed(guild: discord.Guild, preset_key: str) -> discor
             ch_previews.append(f"`{ch.name}` → **{new_name}**")
 
     embed = make_econ_embed(
-        "🎨 SERVER CHANNEL & CATEGORY STYLER",
+        "🎨 SERVER CHANNEL & EVENT STYLER",
         (
-            f"**Preset Dipilih:** {meta['name']}\n"
+            f"**Tema Dipilih:** {meta['name']}\n"
+            f"**Target:** {scope_name}\n"
             f"*{meta['desc']}*\n\n"
-            "• **Tidak menghapus** channel/kategori apa pun (hanya edit nama).\n"
-            "• **Mempertahankan nama asli** & otomatis memilih emoji yang cocok.\n"
-            "• **Aman**: Live Server Stats & Temp Voice aktif dilewati otomatis.\n"
-            "• **Backup otomatis**: Bisa dikembalikan kapan saja dengan tombol **Undo**."
+            "• **Tidak menghapus** channel/kategori apa pun & urutan server tetap sama.\n"
+            "• **Aman berganti-ganti event**: Bisa pindah tema kapan saja tanpa menumpuk simbol.\n"
+            "• **Backup otomatis**: Kembalikan nama awal kapan saja lewat **Undo**."
         ),
         color=ECON_COLOR_ACCENT
     )
-    embed.add_field(
-        name="📁 Contoh Kategori",
-        value="\n".join(cat_previews) if cat_previews else "Tidak ada kategori.",
-        inline=False
-    )
-    embed.add_field(
-        name="💬 Contoh Channel",
-        value="\n".join(ch_previews) if ch_previews else "Tidak ada channel.",
-        inline=False
-    )
+    if scope_key != "channels":
+        embed.add_field(
+            name="📁 Contoh Kategori",
+            value="\n".join(cat_previews) if cat_previews else "Tidak ada kategori.",
+            inline=False
+        )
+    if scope_key != "categories":
+        embed.add_field(
+            name="💬 Contoh Channel",
+            value="\n".join(ch_previews) if ch_previews else "Tidak ada channel.",
+            inline=False
+        )
     return embed
 
 
@@ -8528,7 +8592,7 @@ class ChannelStylerSelect(discord.ui.Select):
             for key, meta in CHANNEL_STYLE_PRESETS.items()
         ]
         super().__init__(
-            placeholder="Pilih gaya & font untuk server...",
+            placeholder="1. Pilih tema permanen atau tema event...",
             min_values=1,
             max_values=1,
             options=options,
@@ -8539,17 +8603,46 @@ class ChannelStylerSelect(discord.ui.Select):
         self.view.preset_key = self.values[0]
         for opt in self.options:
             opt.default = (opt.value == self.view.preset_key)
-        embed = _build_styler_preview_embed(interaction.guild, self.view.preset_key)
+        embed = _build_styler_preview_embed(interaction.guild, self.view.preset_key, self.view.scope_key)
+        await interaction.response.edit_message(embed=embed, view=self.view)
+
+
+class ChannelStylerScopeSelect(discord.ui.Select):
+    def __init__(self, current_scope: str = "all"):
+        options = [
+            discord.SelectOption(
+                label=label,
+                value=key,
+                description=desc[:100],
+                default=(key == current_scope)
+            )
+            for key, (label, desc) in CHANNEL_STYLE_SCOPES.items()
+        ]
+        super().__init__(
+            placeholder="2. Pilih target (Semua / Channel Saja / Kategori Saja)...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=1
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        self.view.scope_key = self.values[0]
+        for opt in self.options:
+            opt.default = (opt.value == self.view.scope_key)
+        embed = _build_styler_preview_embed(interaction.guild, self.view.preset_key, self.view.scope_key)
         await interaction.response.edit_message(embed=embed, view=self.view)
 
 
 class ChannelStylerView(discord.ui.View):
-    def __init__(self, author_id: int, preset_key: str = "cyber"):
+    def __init__(self, author_id: int, preset_key: str = "cyber", scope_key: str = "all"):
         super().__init__(timeout=180)
         self.author_id = author_id
         self.preset_key = preset_key
+        self.scope_key = scope_key
         self.busy = False
         self.add_item(ChannelStylerSelect(preset_key))
+        self.add_item(ChannelStylerScopeSelect(scope_key))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -8557,7 +8650,7 @@ class ChannelStylerView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="✅ Terapkan ke Semua Channel", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="✅ Terapkan ke Server", style=discord.ButtonStyle.success, row=2)
     async def apply_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         if self.busy:
             return await interaction.response.send_message("Proses update sedang berjalan...", ephemeral=True)
@@ -8586,21 +8679,19 @@ class ChannelStylerView(discord.ui.View):
         updated_count = 0
         skipped_count = 0
 
-        # Simpan backup nama lama sebelum diubah
         with get_db_immediate() as db:
             db.execute("DELETE FROM channel_style_backups WHERE guild_id = ?", (str(guild.id),))
             for ch in guild.channels:
-                if ch.id in protected:
+                if ch.id in protected or not _should_style_channel(ch, self.scope_key):
                     continue
                 db.execute(
                     "INSERT INTO channel_style_backups (guild_id, channel_id, old_name, saved_at) VALUES (?, ?, ?, ?)",
                     (str(guild.id), str(ch.id), ch.name, now_iso)
                 )
 
-        # Terapkan nama baru ke kategori lalu channel
         ordered = sorted(guild.channels, key=lambda c: (0 if isinstance(c, discord.CategoryChannel) else 1, c.position))
         for ch in ordered:
-            if ch.id in protected:
+            if ch.id in protected or not _should_style_channel(ch, self.scope_key):
                 skipped_count += 1
                 continue
             new_name = _format_styled_name(ch, self.preset_key)
@@ -8614,10 +8705,12 @@ class ChannelStylerView(discord.ui.View):
             except discord.HTTPException:
                 skipped_count += 1
 
+        scope_name, _ = CHANNEL_STYLE_SCOPES[self.scope_key]
         result_embed = make_econ_embed(
             "✅ TAMPILAN SERVER DIPERBARUI",
             (
-                f"**Preset:** {CHANNEL_STYLE_PRESETS[self.preset_key]['name']}\n"
+                f"**Tema:** {CHANNEL_STYLE_PRESETS[self.preset_key]['name']}\n"
+                f"**Target:** {scope_name}\n"
                 f"• **Berhasil Diperbarui:** `{updated_count}` kategori/channel\n"
                 f"• **Dilewati (Sama / Dilindungi):** `{skipped_count}`\n\n"
                 "Jika ingin mengembalikan nama sebelumnya, jalankan `!stylechannels undo`."
@@ -8626,7 +8719,7 @@ class ChannelStylerView(discord.ui.View):
         )
         await interaction.edit_original_response(embed=result_embed, view=None)
 
-    @discord.ui.button(label="↩️ Kembalikan Nama Awal (Undo)", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="↩️ Kembalikan Nama Awal (Undo)", style=discord.ButtonStyle.secondary, row=2)
     async def undo_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         if self.busy:
             return await interaction.response.send_message("Proses sedang berjalan...", ephemeral=True)
@@ -8674,11 +8767,11 @@ class ChannelStylerView(discord.ui.View):
 @bot.group(name="stylechannels", aliases=["stylech", "rapikanchannel"], invoke_without_command=True)
 @commands.has_permissions(administrator=True)
 async def stylechannels_cmd(ctx):
-    """Perbarui gaya font & tampilan seluruh kategori/channel tanpa menghapusnya (Admin)."""
+    """Perbarui gaya font & tema event seluruh kategori/channel tanpa menghapusnya (Admin)."""
     if ctx.guild is None:
         return
-    embed = _build_styler_preview_embed(ctx.guild, "cyber")
-    view = ChannelStylerView(ctx.author.id, "cyber")
+    embed = _build_styler_preview_embed(ctx.guild, "cyber", "all")
+    view = ChannelStylerView(ctx.author.id, "cyber", "all")
     await ctx.send(embed=embed, view=view)
 
 
@@ -8712,7 +8805,6 @@ async def stylechannels_undo(ctx):
         f"Berhasil mengembalikan **{restored}** kategori/channel ke nama sebelumnya.",
         color=ECON_COLOR_ACCENT
     ))
-
 
 
 @bot.event
