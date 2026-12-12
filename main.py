@@ -218,6 +218,13 @@ def init_database():
             PRIMARY KEY (user_id, game_name)
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS update_announcement_settings (
+            guild_id TEXT PRIMARY KEY,
+            channel_id TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT
+        )""")
+
 
 # =========================================
 # HELPERS
@@ -328,6 +335,34 @@ def is_auto_detect_enabled(guild_id):
 
     # Existing servers default to ON.
     return bool(row["auto_detect_enabled"]) if row else True
+
+
+def set_update_channel(guild_id, channel_id, enabled=True):
+    with get_db() as db:
+        db.execute("""INSERT INTO update_announcement_settings
+            (guild_id, channel_id, enabled, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            channel_id = excluded.channel_id,
+            enabled = excluded.enabled,
+            updated_at = excluded.updated_at""",
+            (str(guild_id), str(channel_id) if channel_id else None, int(enabled), now_utc().isoformat())
+        )
+
+
+def get_update_channel_setting(guild_id):
+    with get_db() as db:
+        return db.execute(
+            "SELECT channel_id, enabled FROM update_announcement_settings WHERE guild_id = ?",
+            (str(guild_id),)
+        ).fetchone()
+
+
+def get_all_enabled_update_channels():
+    with get_db() as db:
+        return db.execute(
+            "SELECT guild_id, channel_id FROM update_announcement_settings WHERE enabled = 1 AND channel_id IS NOT NULL"
+        ).fetchall()
 
 
 def set_auto_detect(guild_id, enabled):
@@ -817,6 +852,7 @@ class AFTΞRHelp(commands.HelpCommand):
                 "coinflip", "dice", "roulette", "slot", "blackjack"
             ]),
             ("🔐 ECONOMY ADMIN", ["econadmin"]),
+            ("📢 PENGUMUMAN UPDATE", ["updatechannel", "announceupdate"]),
             ("🛡️ MODERASI", [
                 "autodetect", "modstats", "strikes",
                 "modhistory", "resetstrike"
@@ -2865,6 +2901,174 @@ async def econadmin_setbalance(ctx, member: discord.Member, jumlah: str):
 
 
 # =========================================
+# UPDATE ANNOUNCEMENT SYSTEM
+# =========================================
+
+def build_update_embed(title: str, body: str, author: discord.User = None) -> discord.Embed:
+    embed = make_econ_embed(
+        f"📢 {title}",
+        body,
+        color=ECON_COLOR_ACCENT
+    )
+    if author is not None:
+        embed.set_author(name=f"Update oleh {author.display_name}", icon_url=author.display_avatar.url)
+    embed.set_footer(text="AFTΞRBOT • UPDATE ANNOUNCEMENT")
+    return embed
+
+
+@bot.group(name="updatechannel", aliases=["upchan"], invoke_without_command=True)
+@is_admin_or_owner()
+async def updatechannel(ctx):
+    """Lihat status channel pengumuman update server."""
+    setting = get_update_channel_setting(ctx.guild.id)
+    if setting and setting["enabled"] and setting["channel_id"]:
+        ch = ctx.guild.get_channel(int(setting["channel_id"]))
+        ch_text = ch.mention if ch else f"`#{setting['channel_id']}` (tidak ditemukan)"
+        status_text = f"🟢 AKTIF di {ch_text}"
+    else:
+        status_text = "🔴 NONAKTIF / belum diatur"
+
+    embed = make_econ_embed(
+        "📢 PENGATURAN CHANNEL UPDATE",
+        (
+            f"Status: **{status_text}**\n\n"
+            "`!updatechannel set [#channel]` — atur channel pengumuman\n"
+            "`!updatechannel off` — nonaktifkan pengumuman update\n"
+            "`!updatechannel test` — kirim tes pengumuman ke channel\n"
+            "`!announceupdate <Judul | Isi>` — kirim update ke semua server (Owner)"
+        ),
+        color=ECON_COLOR_PRIMARY
+    )
+    await ctx.send(embed=embed)
+
+
+@updatechannel.command(name="set")
+@is_admin_or_owner()
+async def updatechannel_set(ctx, channel: discord.TextChannel = None):
+    """Atur channel tujuan pengumuman update AFTΞRBOT."""
+    target = channel or ctx.channel
+    me = ctx.guild.me
+    if me is None or not target.permissions_for(me).send_messages or not target.permissions_for(me).embed_links:
+        return await send_econ_error(
+            ctx,
+            f"Bot tidak memiliki izin **Send Messages** / **Embed Links** di {target.mention}."
+        )
+
+    set_update_channel(ctx.guild.id, target.id, enabled=True)
+    embed = make_econ_embed(
+        "📢 CHANNEL UPDATE DIATUR",
+        f"Pengumuman update AFTΞRBOT akan dikirim ke {target.mention}.",
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=embed)
+
+
+@updatechannel.command(name="off")
+@is_admin_or_owner()
+async def updatechannel_off(ctx):
+    """Nonaktifkan pengumuman update di server ini."""
+    setting = get_update_channel_setting(ctx.guild.id)
+    ch_id = setting["channel_id"] if setting else None
+    set_update_channel(ctx.guild.id, ch_id, enabled=False)
+
+    embed = make_econ_embed(
+        "🔴 PENGUMUMAN UPDATE NONAKTIF",
+        "Server ini tidak akan menerima broadcast pengumuman update.",
+        color=ECON_COLOR_DARK
+    )
+    await ctx.send(embed=embed)
+
+
+@updatechannel.command(name="test")
+@is_admin_or_owner()
+async def updatechannel_test(ctx):
+    """Kirim tes pengumuman update ke channel yang diatur."""
+    setting = get_update_channel_setting(ctx.guild.id)
+    if not setting or not setting["enabled"] or not setting["channel_id"]:
+        return await send_econ_error(
+            ctx,
+            "Channel update belum diatur atau nonaktif. Gunakan `!updatechannel set #channel` terlebih dahulu."
+        )
+
+    target = ctx.guild.get_channel(int(setting["channel_id"]))
+    if target is None:
+        return await send_econ_error(
+            ctx,
+            "Channel update yang tersimpan tidak ditemukan. Silakan atur ulang dengan `!updatechannel set #channel`."
+        )
+
+    test_embed = build_update_embed(
+        "AFTΞRBOT • SYSTEM UPDATE TEST",
+        "Ini adalah pesan uji coba pengumuman update di channel yang telah dikonfigurasi.",
+        author=ctx.author
+    )
+    try:
+        await target.send(embed=test_embed)
+    except discord.HTTPException as err:
+        return await send_econ_error(ctx, f"Gagal mengirim ke {target.mention}: `{err}`")
+
+    confirm = make_econ_embed(
+        "✅ TES PENGUMUMAN TERKIRIM",
+        f"Pesan uji coba berhasil dikirim ke {target.mention}.",
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=confirm)
+
+
+@bot.command(name="announceupdate", aliases=["broadcastupdate"])
+@is_developer()
+async def announceupdate(ctx, *, pesan: str):
+    """Kirim pengumuman update ke semua channel update yang aktif (Owner-only)."""
+    if "|" in pesan:
+        raw_title, raw_body = pesan.split("|", 1)
+        title = raw_title.strip() or "AFTΞRBOT SYSTEM UPDATE"
+        body = raw_body.strip()
+    else:
+        title = "AFTΞRBOT SYSTEM UPDATE"
+        body = pesan.strip()
+
+    if not body:
+        return await send_econ_error(ctx, "Isi pengumuman tidak boleh kosong.")
+
+    rows = get_all_enabled_update_channels()
+    if not rows:
+        return await send_econ_error(
+            ctx,
+            "Belum ada server yang mengatur channel pengumuman update (`!updatechannel set #channel`)."
+        )
+
+    embed = build_update_embed(title, body, author=ctx.author)
+    sent_count = 0
+    failed_count = 0
+
+    for row in rows:
+        guild = bot.get_guild(int(row["guild_id"]))
+        if guild is None:
+            failed_count += 1
+            continue
+        channel = guild.get_channel(int(row["channel_id"]))
+        if channel is None:
+            failed_count += 1
+            continue
+        try:
+            await channel.send(embed=embed)
+            sent_count += 1
+        except discord.HTTPException as err:
+            logger.warning("Failed update announcement in guild %s: %s", guild.id, err)
+            failed_count += 1
+
+    summary = make_econ_embed(
+        "📢 BROADCAST UPDATE SELESAI",
+        (
+            f"Terkirim ke **{sent_count}** server"
+            + (f" • Gagal: **{failed_count}**" if failed_count else "")
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=summary)
+
+
+# =========================================
 # OWNER-ONLY MODERATION COMMANDS
 # =========================================
 
@@ -2989,6 +3193,15 @@ async def developer_console(ctx):
             "`!strikes @user` — jumlah strike\n"
             "`!modhistory @user` — riwayat pelanggaran\n"
             "`!resetstrike @user` — reset strike"
+        ),
+        inline=False
+    )
+
+    embed.add_field(
+        name="📢 Update Broadcast",
+        value=(
+            "`!updatechannel set [#channel]` — atur channel update\n"
+            "`!announceupdate <Judul | Isi>` — kirim update ke semua server"
         ),
         inline=False
     )
@@ -3137,6 +3350,38 @@ async def developer_command_error(ctx, error):
         )
 
 
+@updatechannel.error
+@updatechannel_set.error
+@updatechannel_off.error
+@updatechannel_test.error
+async def updatechannel_error(ctx, error):
+    if isinstance(error, commands.CheckFailure):
+        return await send_econ_error(
+            ctx,
+            "🔒 Hanya Administrator server atau Owner bot yang dapat mengatur channel update."
+        )
+    if isinstance(error, commands.BadArgument):
+        return await send_econ_error(
+            ctx,
+            "Channel tidak valid. Gunakan format `!updatechannel set #channel`."
+        )
+    logger.exception("UpdateChannel command error: %s", error)
+    await send_econ_error(ctx, "Terjadi kesalahan saat mengatur channel update.")
+
+
+@announceupdate.error
+async def announceupdate_error(ctx, error):
+    if isinstance(error, commands.CheckFailure):
+        return await developer_denied(ctx)
+    if isinstance(error, commands.MissingRequiredArgument):
+        return await send_econ_error(
+            ctx,
+            "Gunakan format `!announceupdate <Judul | Isi pengumuman>` atau `!announceupdate <Isi pengumuman>`."
+        )
+    logger.exception("AnnounceUpdate command error: %s", error)
+    await send_econ_error(ctx, "Terjadi kesalahan saat mengirim pengumuman update.")
+
+
 @econadmin.error
 @econadmin_addmoney.error
 @econadmin_removemoney.error
@@ -3185,7 +3430,8 @@ async def on_command_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
         if ctx.command and ctx.command.name.casefold() in {
             "dev", "settime", "addtime", "setlevel",
-            "modstats", "strikes", "modhistory", "resetstrike"
+            "modstats", "strikes", "modhistory", "resetstrike",
+            "announceupdate"
         }:
             await developer_denied(ctx)
         return
