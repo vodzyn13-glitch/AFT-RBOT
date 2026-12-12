@@ -52,6 +52,55 @@ VOICE_REWARD_INTERVAL_SECONDS = 1800  # 30 menit
 VOICE_REWARD_AMOUNT = 100
 VOICE_DAILY_CAP = 1500
 
+# Shop Constants (Configurable defaults)
+SHOP_DURATIONS = (1, 3, 7, 30)
+
+SHOP_ITEMS = {
+    "custom_role": {
+        "name": "Custom Role",
+        "emoji": "👑",
+        "description": "Role eksklusif pribadi dengan nama kustom di server ini.",
+        "input_label": "Nama Role (maks 50 karakter)",
+        "input_placeholder": "Contoh: Cyber Phantom",
+    },
+    "role_color": {
+        "name": "Role Color",
+        "emoji": "🎨",
+        "description": "Role warna hex kustom (#RRGGBB) untuk tampilan nama Anda.",
+        "input_label": "Kode Warna Hex (#RRGGBB)",
+        "input_placeholder": "Contoh: #7C3AED",
+    },
+    "private_voice": {
+        "name": "Private Voice Channel",
+        "emoji": "🔊",
+        "description": "Voice channel pribadi khusus Anda & Admin server.",
+        "input_label": "Nama Voice Channel (maks 50 karakter)",
+        "input_placeholder": "Contoh: VIP Lounge",
+    },
+    "private_text": {
+        "name": "Private Text Channel",
+        "emoji": "💬",
+        "description": "Text channel pribadi khusus Anda & Admin server.",
+        "input_label": "Nama Text Channel (maks 50 karakter)",
+        "input_placeholder": "Contoh: cyber-vault",
+    },
+    "custom_nickname": {
+        "name": "Custom Nickname",
+        "emoji": "🪪",
+        "description": "Ubah nickname Anda di server ini selama masa aktif.",
+        "input_label": "Nickname Baru (maks 32 karakter)",
+        "input_placeholder": "Contoh: ⚡ CyberAce",
+    },
+}
+
+DEFAULT_SHOP_PRICES = {
+    "custom_role": {1: 5000, 3: 12500, 7: 25000, 30: 75000},
+    "role_color": {1: 2500, 3: 6500, 7: 13000, 30: 40000},
+    "private_voice": {1: 15000, 3: 37500, 7: 75000, 30: 225000},
+    "private_text": {1: 10000, 3: 25000, 7: 50000, 30: 150000},
+    "custom_nickname": {1: 2000, 3: 5000, 7: 10000, 30: 30000},
+}
+
 # Cyber Royal Purple Theme
 ECON_COLOR_PRIMARY = discord.Color.from_rgb(88, 28, 165)
 ECON_COLOR_ACCENT = discord.Color.from_rgb(124, 58, 237)
@@ -224,6 +273,41 @@ def init_database():
             enabled INTEGER NOT NULL DEFAULT 1,
             updated_at TEXT
         )""")
+
+        # Shop tables
+        db.execute("""CREATE TABLE IF NOT EXISTS shop_prices (
+            guild_id TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            duration_days INTEGER NOT NULL,
+            price INTEGER NOT NULL CHECK (price >= 0),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (guild_id, item_key, duration_days)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS shop_item_settings (
+            guild_id TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (guild_id, item_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS shop_purchases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            resource_id TEXT,
+            previous_value TEXT,
+            custom_value TEXT,
+            expires_at TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE INDEX IF NOT EXISTS idx_shop_active_exp
+            ON shop_purchases (active, expires_at)""")
 
 
 # =========================================
@@ -402,6 +486,7 @@ async def developer_denied(ctx):
 _user_econ_locks: dict[int, asyncio.Lock] = {}
 _active_games: set[int] = set()
 _game_cooldowns: dict[int, datetime] = {}
+_active_shop_purchases: set[tuple[int, int]] = set()
 
 
 def get_user_lock(user_id: int) -> asyncio.Lock:
@@ -653,6 +738,689 @@ async def send_econ_error(ctx, message: str):
 
 
 # =========================================
+# SHOP HELPERS & EXPIRATION ENGINE
+# =========================================
+
+def get_shop_price(guild_id: int, item_key: str, duration_days: int) -> int:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT price FROM shop_prices WHERE guild_id = ? AND item_key = ? AND duration_days = ?",
+            (str(guild_id), item_key, int(duration_days))
+        ).fetchone()
+    if row is not None:
+        return int(row["price"])
+    return int(DEFAULT_SHOP_PRICES[item_key][int(duration_days)])
+
+
+def set_shop_price(guild_id: int, item_key: str, duration_days: int, price: int):
+    ts = now_utc().isoformat()
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO shop_prices (guild_id, item_key, duration_days, price, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, item_key, duration_days) DO UPDATE SET
+                price = excluded.price,
+                updated_at = excluded.updated_at""",
+            (str(guild_id), item_key, int(duration_days), int(price), ts)
+        )
+
+
+def is_shop_item_enabled(guild_id: int, item_key: str) -> bool:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT enabled FROM shop_item_settings WHERE guild_id = ? AND item_key = ?",
+            (str(guild_id), item_key)
+        ).fetchone()
+    return bool(row["enabled"]) if row is not None else True
+
+
+def set_shop_item_enabled(guild_id: int, item_key: str, enabled: bool):
+    ts = now_utc().isoformat()
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO shop_item_settings (guild_id, item_key, enabled, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(guild_id, item_key) DO UPDATE SET
+                enabled = excluded.enabled,
+                updated_at = excluded.updated_at""",
+            (str(guild_id), item_key, int(enabled), ts)
+        )
+
+
+def reset_shop_prices(guild_id: int):
+    with get_db() as db:
+        db.execute("DELETE FROM shop_prices WHERE guild_id = ?", (str(guild_id),))
+
+
+def get_active_shop_item(guild_id: int, user_id: int, item_key: str):
+    with get_db() as db:
+        return db.execute(
+            """SELECT * FROM shop_purchases
+            WHERE guild_id = ? AND user_id = ? AND item_key = ? AND active = 1
+            ORDER BY id DESC LIMIT 1""",
+            (str(guild_id), str(user_id), item_key)
+        ).fetchone()
+
+
+def get_user_active_inventory(guild_id: int, user_id: int):
+    with get_db() as db:
+        return db.execute(
+            """SELECT * FROM shop_purchases
+            WHERE guild_id = ? AND user_id = ? AND active = 1
+            ORDER BY expires_at ASC""",
+            (str(guild_id), str(user_id))
+        ).fetchall()
+
+
+def parse_hex_color(raw: str) -> discord.Color:
+    cleaned = raw.strip().lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", cleaned):
+        raise ValueError("Format warna hex tidak valid. Gunakan format `#RRGGBB`, contoh: `#7C3AED`.")
+    return discord.Color(int(cleaned, 16))
+
+
+def sanitize_channel_name(raw: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9\-\_\s]", "", raw).strip().lower()
+    cleaned = re.sub(r"\s+", "-", cleaned)
+    return cleaned[:50] or "private-room"
+
+
+def _build_private_overwrites(guild: discord.Guild, member: discord.Member, is_voice: bool) -> dict:
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(
+            view_channel=False,
+            connect=False if is_voice else None,
+            send_messages=False if not is_voice else None,
+        ),
+        member: discord.PermissionOverwrite(
+            view_channel=True,
+            connect=True if is_voice else None,
+            speak=True if is_voice else None,
+            stream=True if is_voice else None,
+            send_messages=True if not is_voice else None,
+            read_message_history=True if not is_voice else None,
+            attach_files=True if not is_voice else None,
+        ),
+    }
+    if guild.me:
+        overwrites[guild.me] = discord.PermissionOverwrite(
+            view_channel=True,
+            manage_channels=True,
+            connect=True if is_voice else None,
+            send_messages=True if not is_voice else None,
+        )
+    for role in guild.roles:
+        if role.permissions.administrator:
+            overwrites[role] = discord.PermissionOverwrite(
+                view_channel=True,
+                connect=True if is_voice else None,
+                send_messages=True if not is_voice else None,
+            )
+    return overwrites
+
+
+async def _cleanup_expired_discord_resource(guild: discord.Guild, row) -> None:
+    item_key = row["item_key"]
+    resource_id = row["resource_id"]
+    user_id = int(row["user_id"])
+    previous_value = row["previous_value"]
+
+    try:
+        if item_key in {"custom_role", "role_color"} and resource_id:
+            role = guild.get_role(int(resource_id))
+            if role is not None:
+                await role.delete(reason="AFTΞRBOT Shop: Masa aktif item habis")
+
+        elif item_key in {"private_voice", "private_text"} and resource_id:
+            ch = guild.get_channel(int(resource_id))
+            if ch is not None:
+                await ch.delete(reason="AFTΞRBOT Shop: Masa aktif channel habis")
+
+        elif item_key == "custom_nickname":
+            member = guild.get_member(user_id)
+            if member is not None:
+                restore_nick = previous_value if previous_value not in (None, "") else None
+                if member.nick != restore_nick:
+                    await member.edit(nick=restore_nick, reason="AFTΞRBOT Shop: Masa aktif nickname habis")
+    except (discord.Forbidden, discord.NotFound, discord.HTTPException) as err:
+        logger.warning(
+            "Shop expiry cleanup partial/failed (guild=%s, purchase_id=%s, item=%s): %s",
+            guild.id, row["id"], item_key, err
+        )
+
+
+async def execute_shop_purchase(
+    guild: discord.Guild,
+    member: discord.Member,
+    item_key: str,
+    duration_days: int,
+    custom_input: str = None,
+) -> tuple[bool, str, dict | None]:
+    if item_key not in SHOP_ITEMS:
+        return False, "Item shop tidak valid.", None
+    if duration_days not in SHOP_DURATIONS:
+        return False, "Durasi tidak valid. Pilih 1, 3, 7, atau 30 hari.", None
+    if not is_shop_item_enabled(guild.id, item_key):
+        return False, f"Item **{SHOP_ITEMS[item_key]['name']}** sedang dinonaktifkan oleh Admin.", None
+
+    lock_key = (guild.id, member.id)
+    if lock_key in _active_shop_purchases:
+        return False, "Pembelian Anda sebelumnya masih diproses. Tunggu sebentar.", None
+
+    _active_shop_purchases.add(lock_key)
+    try:
+        async with get_user_lock(member.id):
+            price = get_shop_price(guild.id, item_key, duration_days)
+            acc = get_econ_account(member.id)
+            if acc["wallet"] < price:
+                return False, (
+                    f"Saldo Wallet tidak cukup.\n"
+                    f"Harga: **{format_cash(price)}** • Wallet Anda: **{format_cash(acc['wallet'])}**"
+                ), None
+
+            now = now_utc()
+            now_iso = now.isoformat()
+            existing = get_active_shop_item(guild.id, member.id, item_key)
+            existing_valid = False
+            existing_resource_obj = None
+
+            if existing is not None:
+                exp_dt = datetime.fromisoformat(existing["expires_at"])
+                if exp_dt > now:
+                    if item_key in {"custom_role", "role_color"} and existing["resource_id"]:
+                        existing_resource_obj = guild.get_role(int(existing["resource_id"]))
+                        existing_valid = existing_resource_obj is not None
+                    elif item_key in {"private_voice", "private_text"} and existing["resource_id"]:
+                        existing_resource_obj = guild.get_channel(int(existing["resource_id"]))
+                        existing_valid = existing_resource_obj is not None
+                    elif item_key == "custom_nickname":
+                        existing_valid = True
+
+            created_resource = None
+            resource_id = existing["resource_id"] if existing_valid else None
+            previous_value = existing["previous_value"] if existing_valid else None
+            final_custom_value = (custom_input or "").strip()
+
+            me = guild.me
+            if me is None:
+                return False, "Bot tidak dapat mengakses data server.", None
+
+            if item_key == "custom_role":
+                if not me.guild_permissions.manage_roles:
+                    return False, "Bot tidak memiliki izin **Manage Roles** di server ini.", None
+                if not existing_valid:
+                    role_name = (final_custom_value or f"VIP • {member.display_name}")[:50]
+                    final_custom_value = role_name
+                    try:
+                        role = await guild.create_role(
+                            name=role_name,
+                            permissions=discord.Permissions.none(),
+                            color=ECON_COLOR_ACCENT,
+                            hoist=False,
+                            mentionable=False,
+                            reason=f"AFTΞRBOT Shop: Custom Role oleh {member}"
+                        )
+                        created_resource = role
+                        await member.add_roles(role, reason="AFTΞRBOT Shop: Custom Role")
+                        resource_id = str(role.id)
+                    except (discord.Forbidden, discord.HTTPException) as err:
+                        if created_resource is not None:
+                            try:
+                                await created_resource.delete()
+                            except discord.HTTPException:
+                                pass
+                        return False, f"Gagal membuat Custom Role: `{err}`", None
+                else:
+                    if final_custom_value and existing_resource_obj is not None:
+                        role_name = final_custom_value[:50]
+                        final_custom_value = role_name
+                        try:
+                            await existing_resource_obj.edit(name=role_name, reason="AFTΞRBOT Shop: Update Custom Role")
+                        except (discord.Forbidden, discord.HTTPException):
+                            pass
+                    else:
+                        final_custom_value = existing["custom_value"]
+
+            elif item_key == "role_color":
+                if not me.guild_permissions.manage_roles:
+                    return False, "Bot tidak memiliki izin **Manage Roles** di server ini.", None
+                try:
+                    color_obj = parse_hex_color(final_custom_value or "#7C3AED")
+                except ValueError as err:
+                    return False, str(err), None
+                final_custom_value = f"#{color_obj.value:06X}"
+
+                if not existing_valid:
+                    try:
+                        role = await guild.create_role(
+                            name=f"🎨 {member.display_name[:35]}",
+                            permissions=discord.Permissions.none(),
+                            color=color_obj,
+                            hoist=False,
+                            mentionable=False,
+                            reason=f"AFTΞRBOT Shop: Role Color oleh {member}"
+                        )
+                        created_resource = role
+                        await member.add_roles(role, reason="AFTΞRBOT Shop: Role Color")
+                        resource_id = str(role.id)
+                    except (discord.Forbidden, discord.HTTPException) as err:
+                        if created_resource is not None:
+                            try:
+                                await created_resource.delete()
+                            except discord.HTTPException:
+                                pass
+                        return False, f"Gagal membuat Role Color: `{err}`", None
+                else:
+                    try:
+                        await existing_resource_obj.edit(color=color_obj, reason="AFTΞRBOT Shop: Update Role Color")
+                    except (discord.Forbidden, discord.HTTPException) as err:
+                        return False, f"Gagal memperbarui Role Color: `{err}`", None
+
+            elif item_key == "private_voice":
+                if not me.guild_permissions.manage_channels:
+                    return False, "Bot tidak memiliki izin **Manage Channels** di server ini.", None
+                if not existing_valid:
+                    ch_name = (final_custom_value or f"🔒 {member.display_name[:30]}")[:50]
+                    final_custom_value = ch_name
+                    overwrites = _build_private_overwrites(guild, member, is_voice=True)
+                    try:
+                        channel = await guild.create_voice_channel(
+                            name=ch_name,
+                            overwrites=overwrites,
+                            reason=f"AFTΞRBOT Shop: Private Voice oleh {member}"
+                        )
+                        created_resource = channel
+                        resource_id = str(channel.id)
+                    except (discord.Forbidden, discord.HTTPException) as err:
+                        return False, f"Gagal membuat Private Voice Channel: `{err}`", None
+                else:
+                    if final_custom_value and existing_resource_obj is not None:
+                        final_custom_value = final_custom_value[:50]
+                        try:
+                            await existing_resource_obj.edit(name=final_custom_value, reason="AFTΞRBOT Shop: Rename Private Voice")
+                        except (discord.Forbidden, discord.HTTPException):
+                            pass
+                    else:
+                        final_custom_value = existing["custom_value"]
+
+            elif item_key == "private_text":
+                if not me.guild_permissions.manage_channels:
+                    return False, "Bot tidak memiliki izin **Manage Channels** di server ini.", None
+                if not existing_valid:
+                    ch_name = sanitize_channel_name(final_custom_value or f"private-{member.name}")
+                    final_custom_value = ch_name
+                    overwrites = _build_private_overwrites(guild, member, is_voice=False)
+                    try:
+                        channel = await guild.create_text_channel(
+                            name=ch_name,
+                            overwrites=overwrites,
+                            reason=f"AFTΞRBOT Shop: Private Text oleh {member}"
+                        )
+                        created_resource = channel
+                        resource_id = str(channel.id)
+                    except (discord.Forbidden, discord.HTTPException) as err:
+                        return False, f"Gagal membuat Private Text Channel: `{err}`", None
+                else:
+                    if final_custom_value and existing_resource_obj is not None:
+                        ch_name = sanitize_channel_name(final_custom_value)
+                        final_custom_value = ch_name
+                        try:
+                            await existing_resource_obj.edit(name=ch_name, reason="AFTΞRBOT Shop: Rename Private Text")
+                        except (discord.Forbidden, discord.HTTPException):
+                            pass
+                    else:
+                        final_custom_value = existing["custom_value"]
+
+            elif item_key == "custom_nickname":
+                if not me.guild_permissions.manage_nicknames:
+                    return False, "Bot tidak memiliki izin **Manage Nicknames** di server ini.", None
+                if member.id == guild.owner_id:
+                    return False, "Bot tidak dapat mengubah nickname Owner server (batasan izin Discord).", None
+                if member.top_role >= me.top_role:
+                    return False, "Posisi role Anda lebih tinggi/setara dengan role bot sehingga nickname tidak dapat diubah.", None
+
+                new_nick = (final_custom_value or member.display_name)[:32]
+                if not new_nick:
+                    return False, "Nickname baru tidak boleh kosong.", None
+                final_custom_value = new_nick
+
+                if not existing_valid:
+                    previous_value = member.nick or ""
+                try:
+                    await member.edit(nick=new_nick, reason=f"AFTΞRBOT Shop: Custom Nickname ({duration_days} hari)")
+                except (discord.Forbidden, discord.HTTPException) as err:
+                    return False, f"Gagal mengubah nickname: `{err}`", None
+
+            uid = str(member.id)
+            gid = str(guild.id)
+            base_time = datetime.fromisoformat(existing["expires_at"]) if existing_valid else now
+            new_expires_at = base_time + timedelta(days=duration_days)
+            new_expires_iso = new_expires_at.isoformat()
+
+            try:
+                with get_db_immediate() as db:
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    cur = db.execute(
+                        """UPDATE economy_accounts
+                        SET wallet = wallet - ?, updated_at = ?
+                        WHERE user_id = ? AND wallet >= ?""",
+                        (price, now_iso, uid, price)
+                    )
+                    if cur.rowcount == 0:
+                        raise ValueError("Saldo Wallet tidak mencukupi saat konfirmasi akhir.")
+
+                    after_acc = db.execute(
+                        "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                        (uid,)
+                    ).fetchone()
+                    w_after = int(after_acc["wallet"])
+                    b_after = int(after_acc["bank"])
+
+                    action_label = "Perpanjang" if existing_valid else "Beli"
+                    _log_econ_tx(
+                        db, uid, "shop_purchase", -price, w_after, b_after,
+                        f"{action_label} {SHOP_ITEMS[item_key]['name']} ({duration_days} hari)",
+                        guild_id=gid, timestamp=now_iso
+                    )
+
+                    if existing_valid:
+                        db.execute(
+                            """UPDATE shop_purchases
+                            SET custom_value = ?, expires_at = ?, updated_at = ?
+                            WHERE id = ?""",
+                            (final_custom_value, new_expires_iso, now_iso, existing["id"])
+                        )
+                    else:
+                        db.execute(
+                            """UPDATE shop_purchases SET active = 0, updated_at = ?
+                            WHERE guild_id = ? AND user_id = ? AND item_key = ? AND active = 1""",
+                            (now_iso, gid, uid, item_key)
+                        )
+                        db.execute(
+                            """INSERT INTO shop_purchases
+                            (guild_id, user_id, item_key, resource_id, previous_value, custom_value, expires_at, active, created_at, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                            (gid, uid, item_key, resource_id, previous_value, final_custom_value, new_expires_iso, now_iso, now_iso)
+                        )
+            except Exception as db_err:
+                if created_resource is not None:
+                    try:
+                        await created_resource.delete(reason="AFTΞRBOT Shop: Rollback kegagalan transaksi")
+                    except discord.HTTPException:
+                        pass
+                return False, f"Transaksi dibatalkan secara aman: `{db_err}`", None
+
+            return True, "", {
+                "item_name": SHOP_ITEMS[item_key]["name"],
+                "emoji": SHOP_ITEMS[item_key]["emoji"],
+                "duration_days": duration_days,
+                "price": price,
+                "wallet_after": w_after,
+                "expires_at": new_expires_at,
+                "extended": existing_valid,
+                "custom_value": final_custom_value,
+                "resource_id": resource_id,
+            }
+    finally:
+        _active_shop_purchases.discard(lock_key)
+
+
+# =========================================
+# SHOP DISCORD UI (CATALOG, MODAL, CONFIRM)
+# =========================================
+
+class ShopConfirmView(discord.ui.View):
+    def __init__(
+        self,
+        author_id: int,
+        guild_id: int,
+        item_key: str,
+        duration_days: int,
+        custom_input: str | None,
+    ):
+        super().__init__(timeout=60)
+        self.author_id = author_id
+        self.guild_id = guild_id
+        self.item_key = item_key
+        self.duration_days = duration_days
+        self.custom_input = custom_input
+        self.done = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Ini bukan konfirmasi pembelian milik Anda.",
+                ephemeral=True
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Konfirmasi & Bayar", style=discord.ButtonStyle.success, emoji="✅")
+    async def confirm_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.done:
+            return
+        self.done = True
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.defer()
+
+        ok, err_msg, info = await execute_shop_purchase(
+            interaction.guild,
+            interaction.user,
+            self.item_key,
+            self.duration_days,
+            self.custom_input,
+        )
+        if not ok:
+            embed = make_econ_embed("⚠️ PEMBELIAN GAGAL", err_msg, color=ECON_COLOR_ERROR)
+            await interaction.edit_original_response(embed=embed, view=self)
+            return
+
+        status_label = "DIPERPANJANG" if info["extended"] else "BERHASIL DIBELI"
+        embed = make_econ_embed(
+            f"{info['emoji']} {info['item_name'].upper()} • {status_label}",
+            (
+                f"Terima kasih **{discord.utils.escape_markdown(interaction.user.display_name)}**!\n"
+                f"Item aktif hingga **{format_date(info['expires_at'])}**."
+            ),
+            color=ECON_COLOR_ACCENT
+        )
+        embed.add_field(name="⏱️ Durasi", value=f"**+{info['duration_days']} hari**", inline=True)
+        embed.add_field(name="💸 Total Bayar", value=f"**{format_cash(info['price'])}**", inline=True)
+        embed.add_field(name="💳 Wallet Tersisa", value=f"**{format_cash(info['wallet_after'])}**", inline=False)
+        if info["custom_value"]:
+            embed.add_field(name="🏷️ Konfigurasi", value=f"`{info['custom_value']}`", inline=False)
+        await interaction.edit_original_response(embed=embed, view=self)
+
+    @discord.ui.button(label="Batal", style=discord.ButtonStyle.danger, emoji="✖️")
+    async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.done:
+            return
+        self.done = True
+        for child in self.children:
+            child.disabled = True
+        embed = make_econ_embed(
+            "✖️ PEMBELIAN DIBATALKAN",
+            "Transaksi dibatalkan. Saldo Wallet Anda tidak dipotong.",
+            color=ECON_COLOR_DARK
+        )
+        await interaction.response.edit_message(embed=embed, view=self)
+
+
+def build_confirm_embed(guild: discord.Guild, member: discord.Member, item_key: str, duration_days: int, custom_input: str | None) -> discord.Embed:
+    item = SHOP_ITEMS[item_key]
+    price = get_shop_price(guild.id, item_key, duration_days)
+    acc = get_econ_account(member.id)
+    existing = get_active_shop_item(guild.id, member.id, item_key)
+    is_extend = False
+    if existing is not None and datetime.fromisoformat(existing["expires_at"]) > now_utc():
+        is_extend = True
+
+    mode_text = "Perpanjangan Masa Aktif" if is_extend else "Pembelian Baru"
+    embed = make_econ_embed(
+        "🛒 KONFIRMASI PEMBELIAN SHOP",
+        "Periksa detail pesanan Anda sebelum membayar.",
+        color=ECON_COLOR_PRIMARY
+    )
+    embed.add_field(name="📦 Item", value=f"{item['emoji']} **{item['name']}**", inline=True)
+    embed.add_field(name="⏱️ Durasi", value=f"**{duration_days} hari** ({mode_text})", inline=True)
+    embed.add_field(name="💰 Harga", value=f"**{format_cash(price)}**", inline=True)
+    embed.add_field(name="💳 Wallet Anda", value=f"**{format_cash(acc['wallet'])}**", inline=True)
+    if custom_input:
+        embed.add_field(name="🏷️ Input Kustom", value=f"`{custom_input}`", inline=True)
+    return embed
+
+
+class ShopInputModal(discord.ui.Modal):
+    def __init__(self, author_id: int, guild_id: int, item_key: str, duration_days: int):
+        item = SHOP_ITEMS[item_key]
+        super().__init__(title=f"{item['name']} ({duration_days} Hari)")
+        self.author_id = author_id
+        self.guild_id = guild_id
+        self.item_key = item_key
+        self.duration_days = duration_days
+
+        self.value_input = discord.ui.TextInput(
+            label=item["input_label"],
+            placeholder=item["input_placeholder"],
+            required=True,
+            max_length=50,
+        )
+        self.add_item(self.value_input)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        val = self.value_input.value.strip()
+        if self.item_key == "role_color":
+            try:
+                parse_hex_color(val)
+            except ValueError as err:
+                return await interaction.response.send_message(f"⚠️ {err}", ephemeral=True)
+
+        confirm_embed = build_confirm_embed(
+            interaction.guild, interaction.user, self.item_key, self.duration_days, val
+        )
+        confirm_view = ShopConfirmView(
+            self.author_id, self.guild_id, self.item_key, self.duration_days, val
+        )
+        await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
+
+
+class ShopCatalogView(discord.ui.View):
+    def __init__(self, author_id: int, guild_id: int):
+        super().__init__(timeout=120)
+        self.author_id = author_id
+        self.guild_id = guild_id
+        self.selected_item = "custom_role"
+        self.selected_duration = 1
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Buka katalog Anda sendiri dengan mengetik `!shop`.",
+                ephemeral=True
+            )
+            return False
+        return True
+
+    @discord.ui.select(
+        placeholder="1. Pilih Item Shop...",
+        options=[
+            discord.SelectOption(
+                label=meta["name"],
+                value=key,
+                emoji=meta["emoji"],
+                description=meta["description"][:80]
+            )
+            for key, meta in SHOP_ITEMS.items()
+        ]
+    )
+    async def select_item(self, interaction: discord.Interaction, select: discord.ui.Select):
+        self.selected_item = select.values[0]
+        await interaction.response.defer()
+
+    @discord.ui.select(
+        placeholder="2. Pilih Masa Aktif...",
+        options=[
+            discord.SelectOption(label="1 Hari", value="1", emoji="⏱️"),
+            discord.SelectOption(label="3 Hari", value="3", emoji="⏱️"),
+            discord.SelectOption(label="7 Hari", value="7", emoji="⏱️"),
+            discord.SelectOption(label="30 Hari", value="30", emoji="⏱️"),
+        ]
+    )
+    async def select_duration(self, interaction: discord.Interaction, select: discord.ui.Select):
+        self.selected_duration = int(select.values[0])
+        await interaction.response.defer()
+
+    @discord.ui.button(label="Beli / Perpanjang", style=discord.ButtonStyle.primary, emoji="🛒")
+    async def buy_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not is_shop_item_enabled(self.guild_id, self.selected_item):
+            return await interaction.response.send_message(
+                f"⚠️ Item **{SHOP_ITEMS[self.selected_item]['name']}** sedang dinonaktifkan oleh Admin.",
+                ephemeral=True
+            )
+        modal = ShopInputModal(self.author_id, self.guild_id, self.selected_item, self.selected_duration)
+        await interaction.response.send_modal(modal)
+
+
+def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
+    acc = get_econ_account(member.id)
+    embed = make_econ_embed(
+        "✦ AFTΞRBOT • AFTH CASH SHOP",
+        (
+            f"Pilih item dan durasi melalui menu di bawah atau gunakan `!buy <item> <hari> <nama/warna>`.\n"
+            f"Wallet Anda: **{format_cash(acc['wallet'])}** • Berlaku khusus di **{discord.utils.escape_markdown(guild.name)}**"
+        ),
+        color=ECON_COLOR_PRIMARY
+    )
+
+    for key, meta in SHOP_ITEMS.items():
+        enabled = is_shop_item_enabled(guild.id, key)
+        status_tag = "" if enabled else " *(Nonaktif)*"
+        prices = [
+            f"`{d}h`: {format_cash(get_shop_price(guild.id, key, d))}"
+            for d in SHOP_DURATIONS
+        ]
+        embed.add_field(
+            name=f"{meta['emoji']} {meta['name']}{status_tag} (`{key}`)",
+            value=f"{meta['description']}\n" + " • ".join(prices),
+            inline=False
+        )
+
+    return embed
+
+
+# =========================================
+# SHOP EXPIRATION BACKGROUND TASK
+# =========================================
+
+@tasks.loop(seconds=60)
+async def process_shop_expirations():
+    now_iso = now_utc().isoformat()
+    with get_db() as db:
+        expired_rows = db.execute(
+            """SELECT * FROM shop_purchases
+            WHERE active = 1 AND expires_at <= ?""",
+            (now_iso,)
+        ).fetchall()
+
+    for row in expired_rows:
+        guild = bot.get_guild(int(row["guild_id"]))
+        if guild is not None:
+            await _cleanup_expired_discord_resource(guild, row)
+
+        with get_db_immediate() as db:
+            db.execute(
+                "UPDATE shop_purchases SET active = 0, updated_at = ? WHERE id = ? AND active = 1",
+                (now_iso, row["id"])
+            )
+
+
+@process_shop_expirations.before_loop
+async def before_process_shop_expirations():
+    await bot.wait_until_ready()
+
+
+# =========================================
 # AUTO MODERATION
 # =========================================
 
@@ -848,6 +1616,7 @@ class AFTΞRHelp(commands.HelpCommand):
                 "deposit", "withdraw", "send", "richest",
                 "gamestats", "transactions"
             ]),
+            ("🛍️ AFTH SHOP", ["shop", "buy", "inventory", "shopadmin"]),
             ("🎮 MINI GAMES", [
                 "coinflip", "dice", "roulette", "slot", "blackjack"
             ]),
@@ -1292,10 +2061,13 @@ async def on_ready():
     if not process_voice_rewards.is_running():
         process_voice_rewards.start()
 
+    if not process_shop_expirations.is_running():
+        process_shop_expirations.start()
+
     logger.info("================================")
     logger.info(
         "AFTΞRBOT ONLINE | Voice Logger: ACTIVE | "
-        "Level System: ACTIVE | Economy: ACTIVE | Auto Moderation: CONFIGURABLE"
+        "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
     )
     logger.info("================================")
 
@@ -1588,6 +2360,15 @@ async def economy_menu(ctx):
             "`!send @user <jumlah>` — Transfer ke pengguna lain\n"
             "`!transactions` — Riwayat transaksi terakhir\n"
             "`!richest` — Peringkat kekayaan global"
+        ),
+        inline=False
+    )
+    embed.add_field(
+        name="🛍️ AFTH Cash Shop",
+        value=(
+            "`!shop` — Buka katalog eksklusif\n"
+            "`!buy <item> <1|3|7|30> <nama/warna>` — Beli langsung\n"
+            "`!inventory` — Lihat item aktif & masa berlaku"
         ),
         inline=False
     )
@@ -2150,6 +2931,243 @@ async def gamestats(ctx, member: discord.User = None):
             inline=True
         )
 
+    await ctx.send(embed=embed)
+
+
+# =========================================
+# SHOP COMMANDS
+# =========================================
+
+@bot.command(name="shop")
+async def shop_command(ctx):
+    """Buka katalog AFTH Cash Shop interaktif."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
+
+    embed = build_shop_catalog_embed(ctx.guild, ctx.author)
+    view = ShopCatalogView(ctx.author.id, ctx.guild.id)
+    await ctx.send(embed=embed, view=view)
+
+
+@bot.command(name="buy")
+async def buy_command(ctx, item_key: str = None, durasi: int = None, *, nilai_kustom: str = None):
+    """Beli item shop: !buy <item_key> <1|3|7|30> [nama/warna]"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Pembelian shop hanya dapat dilakukan di dalam server.")
+
+    if item_key is None or durasi is None:
+        embed = build_shop_catalog_embed(ctx.guild, ctx.author)
+        view = ShopCatalogView(ctx.author.id, ctx.guild.id)
+        return await ctx.send(embed=embed, view=view)
+
+    key = item_key.strip().casefold()
+    if key not in SHOP_ITEMS:
+        valid_keys = ", ".join(f"`{k}`" for k in SHOP_ITEMS)
+        return await send_econ_error(ctx, f"Item tidak ditemukan. Gunakan salah satu: {valid_keys}.")
+
+    if durasi not in SHOP_DURATIONS:
+        return await send_econ_error(ctx, "Durasi tidak valid. Pilih `1`, `3`, `7`, atau `30` hari.")
+
+    if not is_shop_item_enabled(ctx.guild.id, key):
+        return await send_econ_error(ctx, f"Item **{SHOP_ITEMS[key]['name']}** sedang dinonaktifkan oleh Admin.")
+
+    if key == "role_color" and nilai_kustom:
+        try:
+            parse_hex_color(nilai_kustom)
+        except ValueError as err:
+            return await send_econ_error(ctx, str(err))
+
+    embed = build_confirm_embed(ctx.guild, ctx.author, key, durasi, nilai_kustom)
+    view = ShopConfirmView(ctx.author.id, ctx.guild.id, key, durasi, nilai_kustom)
+    await ctx.send(embed=embed, view=view)
+
+
+@bot.command(name="inventory", aliases=["inv"])
+async def inventory_command(ctx):
+    """Lihat daftar item shop aktif yang Anda miliki di server ini."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Inventory shop hanya berlaku per server.")
+
+    rows = get_user_active_inventory(ctx.guild.id, ctx.author.id)
+    if not rows:
+        embed = make_econ_embed(
+            "🎒 INVENTORY • KOSONG",
+            "Anda belum memiliki item aktif di server ini. Ketik `!shop` untuk melihat katalog.",
+            color=ECON_COLOR_DARK
+        )
+        return await ctx.send(embed=embed)
+
+    now = now_utc()
+    embed = make_econ_embed(
+        "🎒 AFTΞRBOT • INVENTORY",
+        f"Item aktif milik **{discord.utils.escape_markdown(ctx.author.display_name)}** di **{discord.utils.escape_markdown(ctx.guild.name)}**:",
+        color=ECON_COLOR_PRIMARY
+    )
+    embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
+
+    for row in rows:
+        meta = SHOP_ITEMS.get(row["item_key"], {"name": row["item_key"], "emoji": "📦"})
+        exp_dt = datetime.fromisoformat(row["expires_at"])
+        rem_sec = max(0, int((exp_dt - now).total_seconds()))
+        detail = f"Konfigurasi: `{row['custom_value']}`\n" if row["custom_value"] else ""
+        embed.add_field(
+            name=f"{meta['emoji']} {meta['name']}",
+            value=(
+                f"{detail}"
+                f"Sisa Waktu: **{format_time(rem_sec)}**\n"
+                f"Kedaluwarsa: `{format_date(exp_dt)}`"
+            ),
+            inline=False
+        )
+
+    await ctx.send(embed=embed)
+
+
+@bot.group(name="shopadmin", invoke_without_command=True)
+@is_admin_or_owner()
+async def shopadmin(ctx):
+    """Panel administrasi AFTH Cash Shop (Administrator / Owner)."""
+    embed = make_econ_embed(
+        "🔐 SHOP ADMIN CONSOLE",
+        (
+            "Pengaturan harga, status item, dan kepemilikan shop:\n\n"
+            "`!shopadmin setprice <item> <1|3|7|30> <harga>`\n"
+            "`!shopadmin toggle <item> <on|off>`\n"
+            "`!shopadmin resetprices`\n"
+            "`!shopadmin active [@user]`\n"
+            "`!shopadmin revoke <id_pembelian>`\n\n"
+            "Item keys: `custom_role`, `role_color`, `private_voice`, `private_text`, `custom_nickname`"
+        ),
+        color=ECON_COLOR_DARK
+    )
+    await ctx.send(embed=embed)
+
+
+@shopadmin.command(name="setprice")
+@is_admin_or_owner()
+async def shopadmin_setprice(ctx, item_key: str, durasi: int, harga: str):
+    """Ubah harga item shop untuk durasi tertentu."""
+    key = item_key.strip().casefold()
+    if key not in SHOP_ITEMS:
+        return await send_econ_error(ctx, "Item key tidak valid.")
+    if durasi not in SHOP_DURATIONS:
+        return await send_econ_error(ctx, "Durasi harus `1`, `3`, `7`, atau `30`.")
+
+    try:
+        new_price = parse_non_negative_int(harga)
+    except ValueError as err:
+        return await send_econ_error(ctx, str(err))
+
+    old_price = get_shop_price(ctx.guild.id, key, durasi)
+    set_shop_price(ctx.guild.id, key, durasi, new_price)
+
+    embed = make_econ_embed(
+        "🔐 SHOP • HARGA DIPERBARUI",
+        f"Harga **{SHOP_ITEMS[key]['name']} ({durasi} hari)** diperbarui.",
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(name="Sebelumnya", value=format_cash(old_price), inline=True)
+    embed.add_field(name="Sekarang", value=f"**{format_cash(new_price)}**", inline=True)
+    await ctx.send(embed=embed)
+
+
+@shopadmin.command(name="toggle")
+@is_admin_or_owner()
+async def shopadmin_toggle(ctx, item_key: str, mode: str):
+    """Aktifkan atau nonaktifkan item shop."""
+    key = item_key.strip().casefold()
+    if key not in SHOP_ITEMS:
+        return await send_econ_error(ctx, "Item key tidak valid.")
+
+    m = mode.strip().casefold()
+    if m not in {"on", "off"}:
+        return await send_econ_error(ctx, "Gunakan `on` atau `off`.")
+
+    enabled = m == "on"
+    set_shop_item_enabled(ctx.guild.id, key, enabled)
+    embed = make_econ_embed(
+        "🔐 SHOP • STATUS ITEM",
+        f"Item **{SHOP_ITEMS[key]['name']}** sekarang **{'AKTIF' if enabled else 'NONAKTIF'}**.",
+        color=ECON_COLOR_ACCENT if enabled else ECON_COLOR_DARK
+    )
+    await ctx.send(embed=embed)
+
+
+@shopadmin.command(name="resetprices")
+@is_admin_or_owner()
+async def shopadmin_resetprices(ctx):
+    """Kembalikan seluruh harga shop ke harga default."""
+    reset_shop_prices(ctx.guild.id)
+    embed = make_econ_embed(
+        "🔐 SHOP • HARGA DIRESET",
+        "Seluruh harga item shop di server ini dikembalikan ke pengaturan default.",
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=embed)
+
+
+@shopadmin.command(name="active")
+@is_admin_or_owner()
+async def shopadmin_active(ctx, member: discord.Member = None):
+    """Lihat daftar item shop aktif di server ini."""
+    with get_db() as db:
+        if member is not None:
+            rows = db.execute(
+                """SELECT * FROM shop_purchases
+                WHERE guild_id = ? AND user_id = ? AND active = 1
+                ORDER BY expires_at ASC LIMIT 15""",
+                (str(ctx.guild.id), str(member.id))
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """SELECT * FROM shop_purchases
+                WHERE guild_id = ? AND active = 1
+                ORDER BY expires_at ASC LIMIT 15""",
+                (str(ctx.guild.id),)
+            ).fetchall()
+
+    if not rows:
+        embed = make_econ_embed("🔐 SHOP • ACTIVE ITEMS", "Tidak ada item shop aktif.", color=ECON_COLOR_DARK)
+        return await ctx.send(embed=embed)
+
+    lines = []
+    for r in rows:
+        meta = SHOP_ITEMS.get(r["item_key"], {"name": r["item_key"], "emoji": "📦"})
+        exp_str = format_date(datetime.fromisoformat(r["expires_at"]))
+        lines.append(
+            f"`ID #{r['id']}` • {meta['emoji']} **{meta['name']}** — <@{r['user_id']}>\n"
+            f"　└ Kedaluwarsa: `{exp_str}`"
+        )
+
+    embed = make_econ_embed("🔐 SHOP • ACTIVE ITEMS", "\n".join(lines), color=ECON_COLOR_PRIMARY)
+    await ctx.send(embed=embed)
+
+
+@shopadmin.command(name="revoke")
+@is_admin_or_owner()
+async def shopadmin_revoke(ctx, purchase_id: int):
+    """Cabut dan hapus item shop aktif berdasarkan ID."""
+    with get_db() as db:
+        row = db.execute(
+            "SELECT * FROM shop_purchases WHERE id = ? AND guild_id = ? AND active = 1",
+            (int(purchase_id), str(ctx.guild.id))
+        ).fetchone()
+
+    if row is None:
+        return await send_econ_error(ctx, f"Item aktif dengan ID `#{purchase_id}` tidak ditemukan di server ini.")
+
+    await _cleanup_expired_discord_resource(ctx.guild, row)
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE shop_purchases SET active = 0, updated_at = ? WHERE id = ?",
+            (now_utc().isoformat(), int(purchase_id))
+        )
+
+    embed = make_econ_embed(
+        "🔐 SHOP • ITEM DICABUT",
+        f"Item `#{purchase_id}` ({SHOP_ITEMS.get(row['item_key'], {}).get('name', row['item_key'])}) milik <@{row['user_id']}> telah dicabut.",
+        color=ECON_COLOR_ACCENT
+    )
     await ctx.send(embed=embed)
 
 
@@ -3350,6 +4368,32 @@ async def developer_command_error(ctx, error):
         )
 
 
+@shopadmin.error
+@shopadmin_setprice.error
+@shopadmin_toggle.error
+@shopadmin_resetprices.error
+@shopadmin_active.error
+@shopadmin_revoke.error
+async def shopadmin_error(ctx, error):
+    if isinstance(error, commands.CheckFailure):
+        return await send_econ_error(
+            ctx,
+            "🔒 Hanya Administrator server atau Owner bot yang dapat mengelola Shop."
+        )
+    if isinstance(error, commands.MissingRequiredArgument):
+        return await send_econ_error(
+            ctx,
+            "Format perintah belum lengkap. Ketik `!shopadmin` untuk panduan."
+        )
+    if isinstance(error, commands.BadArgument):
+        return await send_econ_error(
+            ctx,
+            "Format input tidak valid. Periksa item key, durasi, atau angka."
+        )
+    logger.exception("ShopAdmin command error: %s", error)
+    await send_econ_error(ctx, "Terjadi kesalahan saat menjalankan perintah Shop Admin.")
+
+
 @updatechannel.error
 @updatechannel_set.error
 @updatechannel_off.error
@@ -3466,6 +4510,7 @@ if __name__ == "__main__":
     print("Voice Log : OK")
     print("Level     : OK (negative balance enabled)")
     print("Economy   : OK (AFTH Cash Global)")
+    print("Shop      : OK (5 Items + Auto Expiry)")
     print("Moderation: OK")
     print("AutoDetect: CONFIGURABLE")
     print("Developer : OWNER ID ONLY")
