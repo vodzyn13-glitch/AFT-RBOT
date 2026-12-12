@@ -370,6 +370,67 @@ def init_database():
         db.execute("""CREATE INDEX IF NOT EXISTS idx_tickets_guild_status
             ON tickets (guild_id, status, opener_id)""")
 
+        # Safe migration for ticket order form
+        try:
+            db.execute("ALTER TABLE ticket_configs ADD COLUMN form_enabled INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
+
+        # Giveaway tables
+        db.execute("""CREATE TABLE IF NOT EXISTS giveaways (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            message_id TEXT,
+            host_id TEXT NOT NULL,
+            prize TEXT NOT NULL,
+            winner_count INTEGER NOT NULL DEFAULT 1,
+            ends_at TEXT NOT NULL,
+            ended INTEGER NOT NULL DEFAULT 0,
+            winner_ids TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS giveaway_entries (
+            giveaway_id INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            joined_at TEXT NOT NULL,
+            PRIMARY KEY (giveaway_id, user_id)
+        )""")
+
+        # Temp Voice tables
+        db.execute("""CREATE TABLE IF NOT EXISTS tempvoice_settings (
+            guild_id TEXT PRIMARY KEY,
+            lobby_channel_id TEXT,
+            category_id TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS tempvoice_channels (
+            channel_id TEXT PRIMARY KEY,
+            guild_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+
+        # Self-Role Panel tables
+        db.execute("""CREATE TABLE IF NOT EXISTS role_panels (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS role_panel_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            panel_id INTEGER NOT NULL,
+            role_id TEXT NOT NULL,
+            label TEXT NOT NULL,
+            UNIQUE(panel_id, role_id)
+        )""")
+
 
 # =========================================
 # HELPERS
@@ -1772,12 +1833,13 @@ HELP_CATEGORIES = [
     ("shop", "🛍️ AFTH Shop", "Toko item eksklusif berjangka waktu dan manajemen inventaris.", [
         "shop", "buy", "inventory", "shopadmin"
     ]),
-    ("level_ticket", "📊 Profil, Level & Ticket", "Statistik voice, level reward, dan sistem ticket order/support.", [
-        "profile", "leaderboard", "voicetime", "levelreward", "ticket", "ticketadmin"
+    ("level_ticket", "📊 Profil, Level, Ticket & Giveaway", "Statistik voice, level reward, ticket order, dan giveaway.", [
+        "profile", "leaderboard", "voicetime", "levelreward", "ticket", "ticketadmin",
+        "gstart", "gend", "greroll", "glist"
     ]),
-    ("server", "👋 Welcome, Moderasi & Update", "Sambutan member, auto-detect toxic, dan channel update.", [
-        "welcome", "goodbye", "autodetect", "modstats", "strikes",
-        "modhistory", "resetstrike", "updatechannel"
+    ("server", "👋 Welcome, Voice, Role & Moderasi", "Sambutan member, temp voice, self-role, moderasi, dan update.", [
+        "welcome", "goodbye", "tempvoice", "rolepanel", "autodetect",
+        "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
     ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, dan konsol developer.", [
         "econadmin", "announceupdate", "dev", "settime", "addtime", "setlevel"
@@ -1934,7 +1996,7 @@ class AfterBot(commands.Bot):
         except Exception:
             logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
             raise
-        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton)
+        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, GiveawayJoinButton, SelfRoleButton)
         logger.info("Ticket Dynamic Items: REGISTERED")
 
 
@@ -2368,6 +2430,7 @@ async def reconcile_active_voice():
 async def on_ready():
     if not getattr(bot, "_reconciled", False):
         await reconcile_active_voice()
+        await reconcile_tempvoice()
         bot._reconciled = True
 
     if not check_levels.is_running():
@@ -2378,6 +2441,9 @@ async def on_ready():
 
     if not process_shop_expirations.is_running():
         process_shop_expirations.start()
+
+    if not process_giveaways.is_running():
+        process_giveaways.start()
 
     logger.info("================================")
     logger.info(
@@ -2537,6 +2603,8 @@ async def on_voice_state_update(member, before, after):
             )
 
         await send_voice_log(after.channel, member, "JOIN", now)
+
+    await handle_tempvoice_update(member, before, after)
 
 
 # =========================================
@@ -5416,7 +5484,6 @@ class TicketOpenButton(
         if interaction.guild is None:
             return
         guild = interaction.guild
-        member = interaction.user
         config = _get_ticket_config(self.config_id)
         if not config or int(config["guild_id"]) != guild.id:
             return await interaction.response.send_message(
@@ -5424,137 +5491,209 @@ class TicketOpenButton(
                 ephemeral=True
             )
 
+        if int(config.get("form_enabled", 0)) == 1:
+            return await interaction.response.send_modal(TicketOrderModal(config))
+
         await interaction.response.defer(ephemeral=True)
+        await _create_ticket_channel(interaction, config, order_details=None)
 
-        # Cek apakah user masih punya ticket open untuk config ini
-        with get_db() as db:
-            existing_rows = db.execute(
-                """SELECT id, channel_id FROM tickets
-                WHERE guild_id = ? AND config_id = ? AND opener_id = ? AND status = 'open'""",
-                (str(guild.id), self.config_id, str(member.id))
-            ).fetchall()
 
-        for er in existing_rows:
-            ch = guild.get_channel(int(er["channel_id"]))
-            if ch is not None:
-                return await interaction.followup.send(
-                    f"Kamu sudah memiliki ticket aktif untuk kategori ini: {ch.mention}",
-                    ephemeral=True
-                )
-            with get_db_immediate() as db:
-                db.execute("UPDATE tickets SET status = 'closed' WHERE id = ?", (er["id"],))
+class TicketOrderModal(discord.ui.Modal):
+    def __init__(self, config: dict):
+        super().__init__(title=f"Form Order • {config['label']}"[:45])
+        self.config = config
+        self.account_input = discord.ui.TextInput(
+            label="Username / Nama Akun",
+            placeholder="Contoh: @username_roblox (Display Name)",
+            required=True,
+            max_length=100
+        )
+        self.amount_input = discord.ui.TextInput(
+            label="Jumlah / Item yang Dipesan",
+            placeholder="Contoh: 500 Robux / Paket 1 Bulan",
+            required=True,
+            max_length=120
+        )
+        self.payment_input = discord.ui.TextInput(
+            label="Metode Pembayaran",
+            placeholder="Contoh: QRIS / DANA / GoPay / BCA",
+            required=True,
+            max_length=80
+        )
+        self.notes_input = discord.ui.TextInput(
+            label="Catatan Tambahan (Opsional)",
+            style=discord.TextStyle.paragraph,
+            placeholder="Tambahkan catatan jika ada...",
+            required=False,
+            max_length=400
+        )
+        self.add_item(self.account_input)
+        self.add_item(self.amount_input)
+        self.add_item(self.payment_input)
+        self.add_item(self.notes_input)
 
-        # Susun permission channel privat
-        overwrites = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            guild.me: discord.PermissionOverwrite(
-                view_channel=True, send_messages=True, manage_channels=True,
-                read_message_history=True, attach_files=True, embed_links=True
-            ),
-            member: discord.PermissionOverwrite(
-                view_channel=True, send_messages=True,
-                read_message_history=True, attach_files=True, embed_links=True
-            ),
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        details = {
+            "akun": self.account_input.value.strip(),
+            "jumlah": self.amount_input.value.strip(),
+            "metode": self.payment_input.value.strip(),
+            "catatan": self.notes_input.value.strip() or "-",
         }
+        await _create_ticket_channel(interaction, self.config, order_details=details)
 
-        for uid in _parse_id_csv(config.get("handler_user_ids", "")):
-            h_member = guild.get_member(uid)
-            if h_member:
-                overwrites[h_member] = discord.PermissionOverwrite(
-                    view_channel=True, send_messages=True,
-                    read_message_history=True, attach_files=True,
-                    embed_links=True, manage_messages=True
-                )
 
-        for rid in _parse_id_csv(config.get("handler_role_ids", "")):
-            h_role = guild.get_role(rid)
-            if h_role:
-                overwrites[h_role] = discord.PermissionOverwrite(
-                    view_channel=True, send_messages=True,
-                    read_message_history=True, attach_files=True,
-                    embed_links=True, manage_messages=True
-                )
+async def _create_ticket_channel(interaction: discord.Interaction, config: dict, order_details: dict | None = None):
+    guild = interaction.guild
+    member = interaction.user
+    config_id = int(config["id"])
 
-        category = None
-        if config.get("category_id"):
-            cat = guild.get_channel(int(config["category_id"]))
-            if isinstance(cat, discord.CategoryChannel):
-                category = cat
+    # Cek apakah user masih punya ticket open untuk config ini
+    with get_db() as db:
+        existing_rows = db.execute(
+            """SELECT id, channel_id FROM tickets
+            WHERE guild_id = ? AND config_id = ? AND opener_id = ? AND status = 'open'""",
+            (str(guild.id), config_id, str(member.id))
+        ).fetchall()
 
-        slug = re.sub(r"[^a-z0-9]+", "-", config["label"].casefold()).strip("-")[:18] or "ticket"
-        user_slug = re.sub(r"[^a-z0-9]+", "-", member.name.casefold()).strip("-")[:14] or "user"
-        ch_name = f"ticket-{slug}-{user_slug}"
-
-        try:
-            ticket_ch = await guild.create_text_channel(
-                name=ch_name,
-                category=category,
-                overwrites=overwrites,
-                reason=f"AFTΞRBOT Ticket ({config['label']}) oleh {member}"
-            )
-        except discord.HTTPException as err:
+    for er in existing_rows:
+        ch = guild.get_channel(int(er["channel_id"]))
+        if ch is not None:
             return await interaction.followup.send(
-                f"Gagal membuat channel ticket (pastikan bot punya izin Manage Channels): {err}",
+                f"Kamu sudah memiliki ticket aktif untuk kategori ini: {ch.mention}",
                 ephemeral=True
             )
-
-        now_iso = now_utc().isoformat()
         with get_db_immediate() as db:
-            cur = db.execute(
-                """INSERT INTO tickets
-                (guild_id, config_id, channel_id, opener_id, status, created_at)
-                VALUES (?, ?, ?, ?, 'open', ?)""",
-                (str(guild.id), self.config_id, str(ticket_ch.id), str(member.id), now_iso)
+            db.execute("UPDATE tickets SET status = 'closed' WHERE id = ?", (er["id"],))
+
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        guild.me: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, manage_channels=True,
+            read_message_history=True, attach_files=True, embed_links=True
+        ),
+        member: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True,
+            read_message_history=True, attach_files=True, embed_links=True
+        ),
+    }
+
+    for uid in _parse_id_csv(config.get("handler_user_ids", "")):
+        h_member = guild.get_member(uid)
+        if h_member:
+            overwrites[h_member] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True,
+                read_message_history=True, attach_files=True,
+                embed_links=True, manage_messages=True
             )
-            ticket_id = cur.lastrowid
 
-        handler_mentions = _format_handler_mentions(guild, config)
-        embed = make_econ_embed(
-            f"🎫 TICKET #{ticket_id} • {config['label'].upper()}",
-            (
-                f"Halo {member.mention}!\n\n"
-                f"{config['welcome_note']}\n\n"
-                f"**Petugas Terkait:** {handler_mentions}"
-            ),
-            color=ECON_COLOR_ACCENT
+    for rid in _parse_id_csv(config.get("handler_role_ids", "")):
+        h_role = guild.get_role(rid)
+        if h_role:
+            overwrites[h_role] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True,
+                read_message_history=True, attach_files=True,
+                embed_links=True, manage_messages=True
+            )
+
+    category = None
+    if config.get("category_id"):
+        cat = guild.get_channel(int(config["category_id"]))
+        if isinstance(cat, discord.CategoryChannel):
+            category = cat
+
+    slug = re.sub(r"[^a-z0-9]+", "-", config["label"].casefold()).strip("-")[:18] or "ticket"
+    user_slug = re.sub(r"[^a-z0-9]+", "-", member.name.casefold()).strip("-")[:14] or "user"
+    ch_name = f"ticket-{slug}-{user_slug}"
+
+    try:
+        ticket_ch = await guild.create_text_channel(
+            name=ch_name,
+            category=category,
+            overwrites=overwrites,
+            reason=f"AFTΞRBOT Ticket ({config['label']}) oleh {member}"
         )
-        embed.add_field(name="Pembuka Ticket", value=member.mention, inline=True)
-        embed.add_field(name="Kategori", value=config["label"], inline=True)
-        embed.set_footer(text="AFTΞRBOT • Ticket System")
-
-        ctrl_view = discord.ui.View(timeout=None)
-        ctrl_view.add_item(TicketClaimButton(ticket_id))
-        ctrl_view.add_item(TicketCloseButton(ticket_id))
-
-        await ticket_ch.send(
-            content=f"{member.mention} {handler_mentions}".strip(),
-            embed=embed,
-            view=ctrl_view,
-            allowed_mentions=discord.AllowedMentions(users=True, roles=True)
-        )
-
-        # Kirim notifikasi DM ke handler user yang ditunjuk (jika DM terbuka)
-        for uid in _parse_id_csv(config.get("handler_user_ids", "")):
-            h_member = guild.get_member(uid)
-            if h_member and not h_member.bot and h_member.id != member.id:
-                try:
-                    dm_embed = make_econ_embed(
-                        f"🔔 TICKET BARU #{ticket_id} • {config['label'].upper()}",
-                        (
-                            f"**Pembuka:** {member.mention} (`{member.display_name}`)\n"
-                            f"**Server:** {guild.name}\n"
-                            f"**Channel:** {ticket_ch.mention}"
-                        ),
-                        color=ECON_COLOR_ACCENT
-                    )
-                    await h_member.send(embed=dm_embed)
-                except (discord.Forbidden, discord.HTTPException):
-                    pass
-
-        await interaction.followup.send(
-            f"✅ Ticket kamu berhasil dibuat: {ticket_ch.mention}",
+    except discord.HTTPException as err:
+        return await interaction.followup.send(
+            f"Gagal membuat channel ticket (pastikan bot punya izin Manage Channels): {err}",
             ephemeral=True
         )
+
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        cur = db.execute(
+            """INSERT INTO tickets
+            (guild_id, config_id, channel_id, opener_id, status, created_at)
+            VALUES (?, ?, ?, ?, 'open', ?)""",
+            (str(guild.id), config_id, str(ticket_ch.id), str(member.id), now_iso)
+        )
+        ticket_id = cur.lastrowid
+
+    handler_mentions = _format_handler_mentions(guild, config)
+    embed = make_econ_embed(
+        f"🎫 TICKET #{ticket_id} • {config['label'].upper()}",
+        (
+            f"Halo {member.mention}!\n\n"
+            f"{config['welcome_note']}\n\n"
+            f"**Petugas Terkait:** {handler_mentions}"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(name="Pembuka Ticket", value=member.mention, inline=True)
+    embed.add_field(name="Kategori", value=config["label"], inline=True)
+
+    if order_details:
+        embed.add_field(
+            name="📋 Detail Form Order",
+            value=(
+                f"• **Username / Akun:** `{order_details['akun']}`\n"
+                f"• **Pesanan:** `{order_details['jumlah']}`\n"
+                f"• **Pembayaran:** `{order_details['metode']}`\n"
+                f"• **Catatan:** {order_details['catatan']}"
+            ),
+            inline=False
+        )
+
+    embed.set_footer(text="AFTΞRBOT • Ticket System")
+
+    ctrl_view = discord.ui.View(timeout=None)
+    ctrl_view.add_item(TicketClaimButton(ticket_id))
+    ctrl_view.add_item(TicketCloseButton(ticket_id))
+
+    await ticket_ch.send(
+        content=f"{member.mention} {handler_mentions}".strip(),
+        embed=embed,
+        view=ctrl_view,
+        allowed_mentions=discord.AllowedMentions(users=True, roles=True)
+    )
+
+    for uid in _parse_id_csv(config.get("handler_user_ids", "")):
+        h_member = guild.get_member(uid)
+        if h_member and not h_member.bot and h_member.id != member.id:
+            try:
+                dm_desc = (
+                    f"**Pembuka:** {member.mention} (`{member.display_name}`)\n"
+                    f"**Server:** {guild.name}\n"
+                    f"**Channel:** {ticket_ch.mention}"
+                )
+                if order_details:
+                    dm_desc += (
+                        f"\n**Akun:** `{order_details['akun']}`\n"
+                        f"**Pesanan:** `{order_details['jumlah']}` ({order_details['metode']})"
+                    )
+                dm_embed = make_econ_embed(
+                    f"🔔 TICKET BARU #{ticket_id} • {config['label'].upper()}",
+                    dm_desc,
+                    color=ECON_COLOR_ACCENT
+                )
+                await h_member.send(embed=dm_embed)
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+    await interaction.followup.send(
+        f"✅ Ticket kamu berhasil dibuat: {ticket_ch.mention}",
+        ephemeral=True
+    )
 
 
 @bot.group(name="ticketadmin", aliases=["tadmin"], invoke_without_command=True)
@@ -5865,6 +6004,35 @@ async def ticketadmin_announce(
         ))
 
 
+@ticketadmin.command(name="form")
+@commands.has_permissions(administrator=True)
+async def ticketadmin_form(ctx, config_id: int, mode: str = "toggle"):
+    """Aktifkan atau nonaktifkan Form Order Popup saat tombol ticket diklik."""
+    cfg = _get_ticket_config(config_id)
+    if not cfg or int(cfg["guild_id"]) != ctx.guild.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Ticket ID `{config_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+
+    m = mode.strip().casefold()
+    if m in {"on", "1", "aktif", "enable"}:
+        val = 1
+    elif m in {"off", "0", "nonaktif", "disable"}:
+        val = 0
+    else:
+        val = 0 if int(cfg.get("form_enabled", 0)) == 1 else 1
+
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE ticket_configs SET form_enabled = ?, updated_at = ? WHERE id = ?",
+            (val, now_utc().isoformat(), config_id)
+        )
+    status_txt = "**AKTIF** (muncul popup Form Order)" if val else "**NONAKTIF** (langsung buka channel)"
+    await ctx.send(embed=make_econ_embed(
+        "✅ FORM ORDER TICKET DIPERBARUI",
+        f"Form Order untuk **{cfg['label']}** (`ID {config_id}`) sekarang {status_txt}.",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
 @ticketadmin.command(name="delete", aliases=["hapus"])
 @commands.has_permissions(administrator=True)
 async def ticketadmin_delete(ctx, config_id: int):
@@ -5959,6 +6127,707 @@ async def ticket_remove(ctx, member: discord.Member):
 
 
 
+
+# =========================================
+# GIVEAWAY SYSTEM
+# =========================================
+
+def parse_duration_seconds(raw: str) -> int:
+    token = raw.strip().casefold()
+    match = re.fullmatch(r"(\d+)\s*([smhd]|detik|menit|jam|hari)", token)
+    if not match:
+        raise ValueError("Format durasi tidak valid. Contoh: `30s`, `10m`, `2h`, `1d`.")
+    val = int(match.group(1))
+    unit = match.group(2)
+    mult = {
+        "s": 1, "detik": 1,
+        "m": 60, "menit": 60,
+        "h": 3600, "jam": 3600,
+        "d": 86400, "hari": 86400,
+    }[unit]
+    total = val * mult
+    if total < 10 or total > 30 * 86400:
+        raise ValueError("Durasi giveaway harus antara `10 detik` sampai `30 hari`.")
+    return total
+
+
+def _build_giveaway_embed(
+    prize: str,
+    host_id: int,
+    winner_count: int,
+    ends_at: datetime,
+    entry_count: int,
+    ended: bool = False,
+    winner_ids: list[int] = None
+) -> discord.Embed:
+    ts_unix = int(ends_at.timestamp())
+    if not ended:
+        embed = make_econ_embed(
+            f"🎉 GIVEAWAY • {prize}",
+            (
+                f"Klik tombol **🎉 Ikut Giveaway** di bawah untuk berpartisipasi!\n\n"
+                f"• **Hadiah:** {prize}\n"
+                f"• **Jumlah Pemenang:** {winner_count} orang\n"
+                f"• **Host:** <@{host_id}>\n"
+                f"• **Berakhir:** <t:{ts_unix}:R> (<t:{ts_unix}:f>)\n"
+                f"• **Total Peserta:** **{entry_count}**"
+            ),
+            color=ECON_COLOR_ACCENT
+        )
+    else:
+        winners_txt = ", ".join(f"<@{w}>" for w in (winner_ids or [])) if winner_ids else "Tidak ada peserta"
+        embed = make_econ_embed(
+            f"🏁 GIVEAWAY SELESAI • {prize}",
+            (
+                f"• **Hadiah:** {prize}\n"
+                f"• **Pemenang:** {winners_txt}\n"
+                f"• **Host:** <@{host_id}>\n"
+                f"• **Total Peserta:** **{entry_count}**"
+            ),
+            color=ECON_COLOR_DARK
+        )
+    embed.set_footer(text="AFTΞRBOT • Giveaway System")
+    return embed
+
+
+class GiveawayJoinButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_giveaway:join:(?P<giveaway_id>\d+)"
+):
+    def __init__(self, giveaway_id: int):
+        super().__init__(
+            discord.ui.Button(
+                label="🎉 Ikut Giveaway",
+                style=discord.ButtonStyle.success,
+                custom_id=f"afterbot_giveaway:join:{giveaway_id}"
+            )
+        )
+        self.giveaway_id = giveaway_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("giveaway_id")))
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        with get_db() as db:
+            g_row = db.execute("SELECT * FROM giveaways WHERE id = ?", (self.giveaway_id,)).fetchone()
+        if not g_row:
+            return await interaction.response.send_message("Giveaway tidak ditemukan.", ephemeral=True)
+        if int(g_row["ended"]) == 1:
+            return await interaction.response.send_message("Giveaway ini sudah berakhir.", ephemeral=True)
+
+        now_iso = now_utc().isoformat()
+        uid = str(interaction.user.id)
+        with get_db_immediate() as db:
+            exists = db.execute(
+                "SELECT 1 FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?",
+                (self.giveaway_id, uid)
+            ).fetchone()
+            if exists:
+                db.execute(
+                    "DELETE FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?",
+                    (self.giveaway_id, uid)
+                )
+                joined = False
+            else:
+                db.execute(
+                    "INSERT INTO giveaway_entries (giveaway_id, user_id, joined_at) VALUES (?, ?, ?)",
+                    (self.giveaway_id, uid, now_iso)
+                )
+                joined = True
+            count_row = db.execute(
+                "SELECT COUNT(*) AS cnt FROM giveaway_entries WHERE giveaway_id = ?",
+                (self.giveaway_id,)
+            ).fetchone()
+            entry_count = int(count_row["cnt"])
+
+        ends_at = datetime.fromisoformat(g_row["ends_at"])
+        embed = _build_giveaway_embed(
+            g_row["prize"], int(g_row["host_id"]), int(g_row["winner_count"]),
+            ends_at, entry_count, ended=False
+        )
+        try:
+            await interaction.message.edit(embed=embed)
+        except discord.HTTPException:
+            pass
+
+        msg = "✅ Kamu berhasil terdaftar di giveaway ini!" if joined else "ℹ️ Kamu keluar dari giveaway ini."
+        await interaction.response.send_message(msg, ephemeral=True)
+
+
+async def _finalize_giveaway(g_row) -> list[int]:
+    gid_db = int(g_row["id"])
+    with get_db_immediate() as db:
+        fresh = db.execute("SELECT * FROM giveaways WHERE id = ?", (gid_db,)).fetchone()
+        if not fresh or int(fresh["ended"]) == 1:
+            return []
+        entries = db.execute(
+            "SELECT user_id FROM giveaway_entries WHERE giveaway_id = ?",
+            (gid_db,)
+        ).fetchall()
+        pool = [int(e["user_id"]) for e in entries]
+        w_count = min(int(fresh["winner_count"]), len(pool))
+        winners = SECURE_RNG.sample(pool, w_count) if w_count > 0 else []
+        winners_csv = ",".join(str(w) for w in winners)
+        db.execute(
+            "UPDATE giveaways SET ended = 1, winner_ids = ? WHERE id = ?",
+            (winners_csv, gid_db)
+        )
+
+    guild = bot.get_guild(int(g_row["guild_id"]))
+    if guild is None:
+        return winners
+    ch = guild.get_channel(int(g_row["channel_id"]))
+    if ch is None:
+        return winners
+
+    ends_at = datetime.fromisoformat(g_row["ends_at"])
+    embed = _build_giveaway_embed(
+        g_row["prize"], int(g_row["host_id"]), int(g_row["winner_count"]),
+        ends_at, len(pool), ended=True, winner_ids=winners
+    )
+
+    if g_row["message_id"]:
+        try:
+            msg = await ch.fetch_message(int(g_row["message_id"]))
+            view = discord.ui.View(timeout=None)
+            btn = discord.ui.Button(label="🎉 Giveaway Selesai", style=discord.ButtonStyle.secondary, disabled=True)
+            view.add_item(btn)
+            await msg.edit(embed=embed, view=view)
+        except discord.HTTPException:
+            pass
+
+    if winners:
+        mentions = ", ".join(f"<@{w}>" for w in winners)
+        await ch.send(
+            content=f"🎉 Selamat kepada {mentions}! Kamu memenangkan **{g_row['prize']}**!",
+            allowed_mentions=discord.AllowedMentions(users=True)
+        )
+    else:
+        await ch.send(f"🏁 Giveaway **{g_row['prize']}** berakhir tanpa peserta.")
+    return winners
+
+
+@tasks.loop(seconds=15)
+async def process_giveaways():
+    now_iso = now_utc().isoformat()
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT * FROM giveaways WHERE ended = 0 AND ends_at <= ?",
+            (now_iso,)
+        ).fetchall()
+    for row in rows:
+        try:
+            await _finalize_giveaway(row)
+        except Exception:
+            logger.exception("Error finalizing giveaway #%s", row["id"])
+
+
+@process_giveaways.before_loop
+async def before_process_giveaways():
+    await bot.wait_until_ready()
+
+
+@bot.command(name="gstart")
+@commands.has_permissions(manage_guild=True)
+async def gstart_command(ctx, durasi: str, pemenang: int, *, hadiah: str):
+    """Mulai giveaway baru. Contoh: !gstart 1h 1 5000 AFTH Cash"""
+    if ctx.guild is None:
+        return
+    try:
+        secs = parse_duration_seconds(durasi)
+    except ValueError as err:
+        return await ctx.send(embed=make_econ_embed("❌ DURASI TIDAK VALID", str(err), ECON_COLOR_ERROR))
+
+    if pemenang < 1 or pemenang > 20:
+        return await ctx.send(embed=make_econ_embed("❌ JUMLAH PEMENANG TIDAK VALID", "Jumlah pemenang harus `1` sampai `20`.", ECON_COLOR_ERROR))
+
+    prize = hadiah.strip()[:200]
+    if not prize:
+        return await ctx.send(embed=make_econ_embed("❌ HADIAH KOSONG", "Masukkan nama hadiah giveaway.", ECON_COLOR_ERROR))
+
+    now = now_utc()
+    ends_at = now + timedelta(seconds=secs)
+    with get_db_immediate() as db:
+        cur = db.execute(
+            """INSERT INTO giveaways
+            (guild_id, channel_id, host_id, prize, winner_count, ends_at, ended, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?)""",
+            (str(ctx.guild.id), str(ctx.channel.id), str(ctx.author.id), prize, pemenang, ends_at.isoformat(), now.isoformat())
+        )
+        gw_id = cur.lastrowid
+
+    embed = _build_giveaway_embed(prize, ctx.author.id, pemenang, ends_at, 0, ended=False)
+    view = discord.ui.View(timeout=None)
+    view.add_item(GiveawayJoinButton(gw_id))
+    msg = await ctx.send(embed=embed, view=view)
+
+    with get_db_immediate() as db:
+        db.execute("UPDATE giveaways SET message_id = ? WHERE id = ?", (str(msg.id), gw_id))
+
+
+def _find_giveaway_row(guild_id: int, ident: str):
+    with get_db() as db:
+        row = db.execute(
+            "SELECT * FROM giveaways WHERE guild_id = ? AND (id = ? OR message_id = ?) ORDER BY id DESC LIMIT 1",
+            (str(guild_id), int(ident) if ident.isdigit() else -1, ident)
+        ).fetchone()
+    return row
+
+
+@bot.command(name="gend")
+@commands.has_permissions(manage_guild=True)
+async def gend_command(ctx, giveaway_id: str):
+    """Akhiri giveaway lebih awal (pakai ID atau Message ID)."""
+    row = _find_giveaway_row(ctx.guild.id, giveaway_id)
+    if not row:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", "Giveaway tidak ditemukan.", ECON_COLOR_ERROR))
+    if int(row["ended"]) == 1:
+        return await ctx.send(embed=make_econ_embed("ℹ️ SUDAH SELESAI", "Giveaway ini sudah berakhir.", ECON_COLOR_DARK))
+    await _finalize_giveaway(row)
+
+
+@bot.command(name="greroll")
+@commands.has_permissions(manage_guild=True)
+async def greroll_command(ctx, giveaway_id: str):
+    """Acak ulang pemenang giveaway yang sudah selesai."""
+    row = _find_giveaway_row(ctx.guild.id, giveaway_id)
+    if not row:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", "Giveaway tidak ditemukan.", ECON_COLOR_ERROR))
+    if int(row["ended"]) == 0:
+        return await ctx.send(embed=make_econ_embed("⏳ BELUM SELESAI", "Giveaway belum berakhir. Gunakan `!gend` dulu jika ingin mengakhiri.", ECON_COLOR_DARK))
+
+    with get_db() as db:
+        entries = db.execute("SELECT user_id FROM giveaway_entries WHERE giveaway_id = ?", (int(row["id"]),)).fetchall()
+    pool = [int(e["user_id"]) for e in entries]
+    if not pool:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK ADA PESERTA", "Tidak ada peserta pada giveaway ini.", ECON_COLOR_ERROR))
+
+    w_count = min(int(row["winner_count"]), len(pool))
+    winners = SECURE_RNG.sample(pool, w_count)
+    mentions = ", ".join(f"<@{w}>" for w in winners)
+    await ctx.send(
+        content=f"🔄 **REROLL GIVEAWAY ({row['prize']})** — Pemenang baru: {mentions}!",
+        allowed_mentions=discord.AllowedMentions(users=True)
+    )
+
+
+@bot.command(name="glist")
+async def glist_command(ctx):
+    """Lihat daftar giveaway aktif di server ini."""
+    if ctx.guild is None:
+        return
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT * FROM giveaways WHERE guild_id = ? AND ended = 0 ORDER BY ends_at ASC LIMIT 10",
+            (str(ctx.guild.id),)
+        ).fetchall()
+    embed = make_econ_embed("🎉 GIVEAWAY AKTIF", None, color=ECON_COLOR_ACCENT)
+    if not rows:
+        embed.description = "Tidak ada giveaway yang sedang berlangsung saat ini."
+    else:
+        lines = []
+        for r in rows:
+            ts_u = int(datetime.fromisoformat(r["ends_at"]).timestamp())
+            lines.append(f"• **ID `{r['id']}`** — {r['prize']} ({r['winner_count']} pemenang) • Berakhir <t:{ts_u}:R> di <#{r['channel_id']}>")
+        embed.description = "\n".join(lines)
+    await ctx.send(embed=embed)
+
+
+# =========================================
+# TEMP VOICE SYSTEM (JOIN-TO-CREATE)
+# =========================================
+
+async def reconcile_tempvoice():
+    with get_db() as db:
+        rows = db.execute("SELECT channel_id, guild_id FROM tempvoice_channels").fetchall()
+    for r in rows:
+        guild = bot.get_guild(int(r["guild_id"]))
+        if guild is None:
+            continue
+        ch = guild.get_channel(int(r["channel_id"]))
+        if ch is None or len(ch.members) == 0:
+            if ch is not None:
+                try:
+                    await ch.delete(reason="AFTΞRBOT Temp Voice cleanup after restart")
+                except discord.HTTPException:
+                    pass
+            with get_db_immediate() as db:
+                db.execute("DELETE FROM tempvoice_channels WHERE channel_id = ?", (r["channel_id"],))
+
+
+async def handle_tempvoice_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
+    if member.bot or before.channel == after.channel:
+        return
+
+    guild = member.guild
+
+    # 1. Cek jika member meninggalkan temp voice channel yang kosong
+    if before.channel is not None:
+        with get_db() as db:
+            is_tv = db.execute(
+                "SELECT 1 FROM tempvoice_channels WHERE channel_id = ?",
+                (str(before.channel.id),)
+            ).fetchone()
+        if is_tv and len(before.channel.members) == 0:
+            try:
+                await before.channel.delete(reason="AFTΞRBOT Temp Voice kosong")
+            except discord.HTTPException:
+                pass
+            with get_db_immediate() as db:
+                db.execute("DELETE FROM tempvoice_channels WHERE channel_id = ?", (str(before.channel.id),))
+
+    # 2. Cek jika member masuk ke lobby Join-to-Create
+    if after.channel is not None:
+        with get_db() as db:
+            cfg = db.execute(
+                "SELECT lobby_channel_id, category_id, enabled FROM tempvoice_settings WHERE guild_id = ?",
+                (str(guild.id),)
+            ).fetchone()
+        if cfg and int(cfg["enabled"]) == 1 and cfg["lobby_channel_id"] == str(after.channel.id):
+            category = after.channel.category
+            if cfg["category_id"]:
+                cat = guild.get_channel(int(cfg["category_id"]))
+                if isinstance(cat, discord.CategoryChannel):
+                    category = cat
+
+            overwrites = dict(after.channel.overwrites)
+            overwrites[member] = discord.PermissionOverwrite(
+                view_channel=True, connect=True, speak=True,
+                manage_channels=True, move_members=True,
+                mute_members=True, deafen_members=True
+            )
+            try:
+                new_vc = await guild.create_voice_channel(
+                    name=f"🔊 {member.display_name[:25]}",
+                    category=category,
+                    overwrites=overwrites,
+                    reason=f"AFTΞRBOT Temp Voice untuk {member}"
+                )
+                with get_db_immediate() as db:
+                    db.execute(
+                        "INSERT OR REPLACE INTO tempvoice_channels (channel_id, guild_id, owner_id, created_at) VALUES (?, ?, ?, ?)",
+                        (str(new_vc.id), str(guild.id), str(member.id), now_utc().isoformat())
+                    )
+                await member.move_to(new_vc, reason="Masuk ke Temp Voice pribadi")
+            except discord.HTTPException:
+                pass
+
+
+def _get_owned_tempvoice(ctx) -> discord.VoiceChannel | None:
+    if not ctx.author.voice or not ctx.author.voice.channel:
+        return None
+    vc = ctx.author.voice.channel
+    with get_db() as db:
+        row = db.execute(
+            "SELECT owner_id FROM tempvoice_channels WHERE channel_id = ?",
+            (str(vc.id),)
+        ).fetchone()
+    if not row or int(row["owner_id"]) != ctx.author.id:
+        return None
+    return vc
+
+
+@bot.group(name="tempvoice", aliases=["tv"], invoke_without_command=True)
+async def tempvoice_cmd(ctx):
+    """Pengaturan dan kontrol Temp Voice (Join-to-Create)."""
+    if ctx.guild is None:
+        return
+    with get_db() as db:
+        cfg = db.execute("SELECT * FROM tempvoice_settings WHERE guild_id = ?", (str(ctx.guild.id),)).fetchone()
+    lobby_txt = f"<#{cfg['lobby_channel_id']}>" if (cfg and cfg["lobby_channel_id"] and int(cfg["enabled"]) == 1) else "Belum diatur / Nonaktif"
+    embed = make_econ_embed(
+        "🔊 TEMP VOICE SYSTEM",
+        f"**Lobby Join-to-Create:** {lobby_txt}",
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(
+        name="Kontrol Pemilik Room",
+        value=(
+            "`!tv name <nama>` — Ganti nama room voice kamu\n"
+            "`!tv limit <angka>` — Atur batas user (`0` = tanpa batas)\n"
+            "`!tv lock` / `!tv unlock` — Kunci / buka akses masuk room"
+        ),
+        inline=False
+    )
+    embed.add_field(
+        name="Setup Admin",
+        value=(
+            "`!tv setup <#voice_channel>` — Set channel lobby Join-to-Create\n"
+            "`!tv off` — Nonaktifkan Temp Voice"
+        ),
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@tempvoice_cmd.command(name="setup")
+@commands.has_permissions(administrator=True)
+async def tempvoice_setup(ctx, channel: discord.VoiceChannel):
+    """Set channel lobby Join-to-Create (Admin)."""
+    cat_id = str(channel.category.id) if channel.category else None
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO tempvoice_settings (guild_id, lobby_channel_id, category_id, enabled, updated_at)
+            VALUES (?, ?, ?, 1, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                lobby_channel_id = excluded.lobby_channel_id,
+                category_id = excluded.category_id,
+                enabled = 1,
+                updated_at = excluded.updated_at""",
+            (str(ctx.guild.id), str(channel.id), cat_id, now_utc().isoformat())
+        )
+    await ctx.send(embed=make_econ_embed(
+        "✅ TEMP VOICE AKTIF",
+        f"Member yang masuk ke {channel.mention} akan otomatis dibuatkan room voice pribadi.",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@tempvoice_cmd.command(name="off")
+@commands.has_permissions(administrator=True)
+async def tempvoice_off(ctx):
+    """Nonaktifkan Temp Voice di server ini (Admin)."""
+    with get_db_immediate() as db:
+        db.execute(
+            "UPDATE tempvoice_settings SET enabled = 0, updated_at = ? WHERE guild_id = ?",
+            (now_utc().isoformat(), str(ctx.guild.id))
+        )
+    await ctx.send(embed=make_econ_embed("✅ TEMP VOICE NONAKTIF", "Fitur Temp Voice dimatikan.", color=ECON_COLOR_DARK))
+
+
+@tempvoice_cmd.command(name="name", aliases=["rename"])
+async def tempvoice_name(ctx, *, nama: str):
+    """Ganti nama Temp Voice milikmu."""
+    vc = _get_owned_tempvoice(ctx)
+    if not vc:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN PEMILIK", "Kamu harus berada di dalam Temp Voice milikmu sendiri.", ECON_COLOR_ERROR))
+    clean_name = nama.strip()[:40]
+    await vc.edit(name=clean_name)
+    await ctx.send(embed=make_econ_embed("✅ NAMA DIUBAH", f"Nama room diubah menjadi **{clean_name}**.", color=ECON_COLOR_ACCENT))
+
+
+@tempvoice_cmd.command(name="limit")
+async def tempvoice_limit(ctx, jumlah: int):
+    """Atur batas user di Temp Voice milikmu (0-99)."""
+    vc = _get_owned_tempvoice(ctx)
+    if not vc:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN PEMILIK", "Kamu harus berada di dalam Temp Voice milikmu sendiri.", ECON_COLOR_ERROR))
+    if jumlah < 0 or jumlah > 99:
+        return await ctx.send(embed=make_econ_embed("❌ BATAS TIDAK VALID", "Masukkan angka `0` sampai `99`.", ECON_COLOR_ERROR))
+    await vc.edit(user_limit=jumlah)
+    txt = "Tanpa batas" if jumlah == 0 else f"**{jumlah} orang**"
+    await ctx.send(embed=make_econ_embed("✅ LIMIT DIATUR", f"Batas anggota room diatur menjadi {txt}.", color=ECON_COLOR_ACCENT))
+
+
+@tempvoice_cmd.command(name="lock")
+async def tempvoice_lock(ctx):
+    """Kunci Temp Voice milikmu agar orang lain tidak bisa masuk."""
+    vc = _get_owned_tempvoice(ctx)
+    if not vc:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN PEMILIK", "Kamu harus berada di dalam Temp Voice milikmu sendiri.", ECON_COLOR_ERROR))
+    await vc.set_permissions(ctx.guild.default_role, connect=False)
+    await ctx.send(embed=make_econ_embed("🔒 ROOM DIKUNCI", "Room voice kamu sekarang dikunci untuk member lain.", color=ECON_COLOR_ACCENT))
+
+
+@tempvoice_cmd.command(name="unlock")
+async def tempvoice_unlock(ctx):
+    """Buka kunci Temp Voice milikmu."""
+    vc = _get_owned_tempvoice(ctx)
+    if not vc:
+        return await ctx.send(embed=make_econ_embed("❌ BUKAN PEMILIK", "Kamu harus berada di dalam Temp Voice milikmu sendiri.", ECON_COLOR_ERROR))
+    await vc.set_permissions(ctx.guild.default_role, connect=True)
+    await ctx.send(embed=make_econ_embed("🔓 ROOM DIBUKA", "Room voice kamu sekarang terbuka kembali.", color=ECON_COLOR_ACCENT))
+
+
+# =========================================
+# SELF-ROLE PANEL SYSTEM
+# =========================================
+
+class SelfRoleButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_selfrole:toggle:(?P<role_id>\d+)"
+):
+    def __init__(self, role_id: int, label: str = "Role"):
+        super().__init__(
+            discord.ui.Button(
+                label=label[:80],
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"afterbot_selfrole:toggle:{role_id}"
+            )
+        )
+        self.role_id = role_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("role_id")), label=item.label or "Role")
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        guild = interaction.guild
+        member = interaction.user
+        role = guild.get_role(self.role_id)
+        if role is None:
+            return await interaction.response.send_message("Role ini sudah tidak tersedia.", ephemeral=True)
+
+        me = guild.me
+        if not me or not me.guild_permissions.manage_roles or role >= me.top_role:
+            return await interaction.response.send_message(
+                "Bot tidak memiliki izin Manage Roles atau posisi role bot berada di bawah role ini.",
+                ephemeral=True
+            )
+
+        try:
+            if role in member.roles:
+                await member.remove_roles(role, reason="AFTΞRBOT Self-Role Panel")
+                await interaction.response.send_message(f"➖ Role {role.mention} dilepas.", ephemeral=True)
+            else:
+                await member.add_roles(role, reason="AFTΞRBOT Self-Role Panel")
+                await interaction.response.send_message(f"➕ Role {role.mention} ditambahkan!", ephemeral=True)
+        except discord.HTTPException as err:
+            await interaction.response.send_message(f"Gagal mengubah role: {err}", ephemeral=True)
+
+
+@bot.group(name="rolepanel", aliases=["rp"], invoke_without_command=True)
+@commands.has_permissions(administrator=True)
+async def rolepanel_cmd(ctx):
+    """Kelola panel Self-Role dengan tombol (Admin)."""
+    if ctx.guild is None:
+        return
+    with get_db() as db:
+        panels = db.execute(
+            "SELECT * FROM role_panels WHERE guild_id = ? ORDER BY id ASC",
+            (str(ctx.guild.id),)
+        ).fetchall()
+    embed = make_econ_embed(
+        "🎭 SELF-ROLE PANEL",
+        "Buat panel tombol agar member bisa memilih role sendiri (misal notifikasi Update Robux atau role Game).",
+        color=ECON_COLOR_PRIMARY
+    )
+    if panels:
+        for p in panels:
+            with get_db() as db:
+                items = db.execute("SELECT role_id, label FROM role_panel_items WHERE panel_id = ?", (p["id"],)).fetchall()
+            roles_txt = ", ".join(f"<@&{it['role_id']}>" for it in items) if items else "Belum ada role"
+            embed.add_field(name=f"ID `{p['id']}` — {p['title']}", value=roles_txt, inline=False)
+    else:
+        embed.add_field(name="Belum Ada Panel", value="Buat dulu dengan `!rolepanel create <judul>`", inline=False)
+
+    embed.add_field(
+        name="Cara Setup",
+        value=(
+            "1. `!rolepanel create <judul>` — Buat panel baru\n"
+            "2. `!rolepanel add <id> <@role> [label]` — Tambah tombol role\n"
+            "3. `!rolepanel send <id> [#channel]` — Kirim panel ke channel\n"
+            "• Lainnya: `!rolepanel remove <id> <@role>`, `!rolepanel delete <id>`"
+        ),
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@rolepanel_cmd.command(name="create")
+@commands.has_permissions(administrator=True)
+async def rolepanel_create(ctx, *, judul: str):
+    """Buat panel Self-Role baru."""
+    title = judul.strip()[:100]
+    with get_db_immediate() as db:
+        cur = db.execute(
+            "INSERT INTO role_panels (guild_id, title, description, created_at) VALUES (?, ?, ?, ?)",
+            (str(ctx.guild.id), title, "Klik tombol di bawah untuk mengambil atau melepas role:", now_utc().isoformat())
+        )
+        pid = cur.lastrowid
+    await ctx.send(embed=make_econ_embed(
+        "✅ PANEL ROLE DIBUAT",
+        f"ID: **`{pid}`** | Judul: **{title}**\nTambahkan role dengan `!rolepanel add {pid} @Role`.",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@rolepanel_cmd.command(name="add")
+@commands.has_permissions(administrator=True)
+async def rolepanel_add(ctx, panel_id: int, role: discord.Role, *, label: str = None):
+    """Tambahkan tombol role ke panel."""
+    with get_db() as db:
+        p = db.execute("SELECT * FROM role_panels WHERE id = ? AND guild_id = ?", (panel_id, str(ctx.guild.id))).fetchone()
+        cnt = db.execute("SELECT COUNT(*) AS c FROM role_panel_items WHERE panel_id = ?", (panel_id,)).fetchone()
+    if not p:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Panel ID `{panel_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+    if role.is_default() or role.managed:
+        return await ctx.send(embed=make_econ_embed("❌ ROLE TIDAK VALID", "Pilih role biasa yang dapat dikelola bot.", ECON_COLOR_ERROR))
+    if cnt and int(cnt["c"]) >= 25:
+        return await ctx.send(embed=make_econ_embed("❌ PENUH", "Maksimal 25 tombol role per panel.", ECON_COLOR_ERROR))
+
+    btn_label = (label or role.name).strip()[:80]
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO role_panel_items (panel_id, role_id, label)
+            VALUES (?, ?, ?)
+            ON CONFLICT(panel_id, role_id) DO UPDATE SET label = excluded.label""",
+            (panel_id, str(role.id), btn_label)
+        )
+    await ctx.send(embed=make_econ_embed("✅ ROLE DITAMBAHKAN", f"Tombol **{btn_label}** ({role.mention}) ditambahkan ke Panel `{panel_id}`.", color=ECON_COLOR_ACCENT))
+
+
+@rolepanel_cmd.command(name="remove")
+@commands.has_permissions(administrator=True)
+async def rolepanel_remove(ctx, panel_id: int, role: discord.Role):
+    """Hapus role dari panel."""
+    with get_db_immediate() as db:
+        cur = db.execute(
+            "DELETE FROM role_panel_items WHERE panel_id = ? AND role_id = ?",
+            (panel_id, str(role.id))
+        )
+    if cur.rowcount == 0:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", "Role tidak ada di panel tersebut.", ECON_COLOR_ERROR))
+    await ctx.send(embed=make_econ_embed("✅ ROLE DIHAPUS", f"{role.mention} dihapus dari Panel `{panel_id}`.", color=ECON_COLOR_ACCENT))
+
+
+@rolepanel_cmd.command(name="send")
+@commands.has_permissions(administrator=True)
+async def rolepanel_send(ctx, panel_id: int, channel: discord.TextChannel = None):
+    """Kirim panel Self-Role ke channel."""
+    target_ch = channel or ctx.channel
+    with get_db() as db:
+        p = db.execute("SELECT * FROM role_panels WHERE id = ? AND guild_id = ?", (panel_id, str(ctx.guild.id))).fetchone()
+        items = db.execute("SELECT * FROM role_panel_items WHERE panel_id = ? ORDER BY id ASC", (panel_id,)).fetchall()
+    if not p:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Panel ID `{panel_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+    if not items:
+        return await ctx.send(embed=make_econ_embed("❌ PANEL KOSONG", f"Tambahkan role dulu dengan `!rolepanel add {panel_id} @Role`.", ECON_COLOR_ERROR))
+
+    view = discord.ui.View(timeout=None)
+    desc_lines = [p["description"], ""]
+    for it in items[:25]:
+        desc_lines.append(f"• <@&{it['role_id']}> — **{it['label']}**")
+        view.add_item(SelfRoleButton(int(it["role_id"]), it["label"]))
+
+    embed = make_econ_embed(f"🎭 {p['title']}", "\n".join(desc_lines), color=ECON_COLOR_ACCENT)
+    if ctx.guild.icon:
+        embed.set_thumbnail(url=ctx.guild.icon.url)
+    embed.set_footer(text="AFTΞRBOT • Self-Role System")
+    await target_ch.send(embed=embed, view=view)
+    if target_ch.id != ctx.channel.id:
+        await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", f"Panel role dikirim ke {target_ch.mention}.", color=ECON_COLOR_ACCENT))
+
+
+@rolepanel_cmd.command(name="delete", aliases=["hapus"])
+@commands.has_permissions(administrator=True)
+async def rolepanel_delete(ctx, panel_id: int):
+    """Hapus panel Self-Role."""
+    with get_db_immediate() as db:
+        cur = db.execute("DELETE FROM role_panels WHERE id = ? AND guild_id = ?", (panel_id, str(ctx.guild.id)))
+        if cur.rowcount > 0:
+            db.execute("DELETE FROM role_panel_items WHERE panel_id = ?", (panel_id,))
+    if cur.rowcount == 0:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Panel ID `{panel_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+    await ctx.send(embed=make_econ_embed("✅ PANEL DIHAPUS", f"Panel ID `{panel_id}` telah dihapus.", color=ECON_COLOR_ACCENT))
+
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
@@ -6004,7 +6873,7 @@ if __name__ == "__main__":
     print("Level     : OK (negative balance enabled)")
     print("Economy   : OK (AFTH Cash Global)")
     print("Shop      : OK (5 Items + Auto Expiry)")
-    print("Extras    : OK (Quest, Duel, LevelReward, Ticket)")
+    print("Extras    : OK (Quest, Duel, LevelReward, Ticket+Form, Giveaway, TempVoice, RolePanel)")
     print("Moderation: OK")
     print("AutoDetect: CONFIGURABLE")
     print("Developer : OWNER ID ONLY")
