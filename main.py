@@ -617,6 +617,15 @@ def init_database():
             married_at TEXT NOT NULL,
             ring_key TEXT NOT NULL DEFAULT 'silver'
         )""")
+
+        # Server Blacklist table
+        db.execute("""CREATE TABLE IF NOT EXISTS blacklisted_servers (
+            guild_id TEXT PRIMARY KEY,
+            guild_name TEXT,
+            reason TEXT NOT NULL DEFAULT 'Melanggar ketentuan penggunaan AFTΞRBOT',
+            blacklisted_by TEXT NOT NULL,
+            blacklisted_at TEXT NOT NULL
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -822,6 +831,121 @@ def is_admin_or_owner():
 
 async def developer_denied(ctx):
     await ctx.send("🔒 Akses ditolak. Perintah ini khusus Developer AFTΞRBOT.")
+
+
+# =========================================
+# SERVER BLACKLIST SYSTEM (OWNER ONLY)
+# =========================================
+
+_BLACKLISTED_GUILDS_CACHE: dict[int, dict] = {}
+_BLACKLIST_WARN_COOLDOWN: dict[int, float] = {}
+
+
+def load_blacklisted_guilds_cache():
+    global _BLACKLISTED_GUILDS_CACHE
+    try:
+        with get_db() as db:
+            rows = db.execute("SELECT guild_id, guild_name, reason, blacklisted_by, blacklisted_at FROM blacklisted_servers").fetchall()
+        _BLACKLISTED_GUILDS_CACHE = {
+            int(r["guild_id"]): {
+                "guild_id": str(r["guild_id"]),
+                "guild_name": r["guild_name"] or "Unknown Server",
+                "reason": r["reason"] or "Melanggar ketentuan penggunaan AFTΞRBOT",
+                "blacklisted_by": r["blacklisted_by"],
+                "blacklisted_at": r["blacklisted_at"],
+            }
+            for r in rows if str(r["guild_id"]).isdigit()
+        }
+    except Exception:
+        _BLACKLISTED_GUILDS_CACHE = {}
+
+
+def is_server_blacklisted(guild_id) -> bool:
+    if guild_id is None:
+        return False
+    try:
+        gid = int(guild_id)
+    except (TypeError, ValueError):
+        return False
+    return gid in _BLACKLISTED_GUILDS_CACHE
+
+
+def get_server_blacklist_info(guild_id) -> dict | None:
+    if guild_id is None:
+        return None
+    try:
+        gid = int(guild_id)
+    except (TypeError, ValueError):
+        return None
+    return _BLACKLISTED_GUILDS_CACHE.get(gid)
+
+
+def make_blacklist_warning_embed(info: dict | None = None) -> discord.Embed:
+    reason = (info or {}).get("reason") or "Melanggar ketentuan penggunaan AFTΞRBOT."
+    embed = discord.Embed(
+        title="🚫 AKSES DITOLAK • SERVER DIBLACKLIST",
+        description=(
+            "Server ini telah masuk ke dalam **Daftar Blacklist Sistem AFTΞRBOT**.\n"
+            "Seluruh perintah, tombol interaksi, sistem level, voice reward, dan fitur otomatis **dihentikan & diblokir** di server ini.\n\n"
+            f"**Alasan:** {reason}"
+        ),
+        color=discord.Color.from_rgb(200, 35, 65)
+    )
+    embed.set_footer(text=f"AFTΞRBOT Security System • Hubungi Developer (@{OWNER_USERNAME}) jika diperlukan")
+    return embed
+
+
+@bot.check
+async def global_server_blacklist_check(ctx):
+    if ctx.guild is None:
+        return True
+    if not is_server_blacklisted(ctx.guild.id):
+        return True
+    # Izinkan hanya Developer/Owner menjalankan unblacklist/cek daftar di server yang diblacklist
+    if ctx.author.id == int(OWNER_USER_ID) and ctx.command and ctx.command.name in {
+        "unblacklistserver", "blacklistlist", "blacklistserver"
+    }:
+        return True
+    raise commands.CheckFailure("SERVER_BLACKLISTED")
+
+
+def _install_ui_blacklist_guard():
+    if not getattr(discord.ui.View._scheduled_task, "_afterbot_bl_wrapped", False):
+        _orig_view_task = discord.ui.View._scheduled_task
+
+        async def _guarded_view_task(self, item, interaction: discord.Interaction):
+            if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
+                info = get_server_blacklist_info(interaction.guild_id)
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return
+            return await _orig_view_task(self, item, interaction)
+
+        _guarded_view_task._afterbot_bl_wrapped = True
+        discord.ui.View._scheduled_task = _guarded_view_task
+
+    if not getattr(discord.ui.Modal._scheduled_task, "_afterbot_bl_wrapped", False):
+        _orig_modal_task = discord.ui.Modal._scheduled_task
+
+        async def _guarded_modal_task(self, interaction: discord.Interaction):
+            if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
+                info = get_server_blacklist_info(interaction.guild_id)
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return
+            return await _orig_modal_task(self, interaction)
+
+        _guarded_modal_task._afterbot_bl_wrapped = True
+        discord.ui.Modal._scheduled_task = _guarded_modal_task
+
+
+_install_ui_blacklist_guard()
 
 
 # =========================================
@@ -2143,8 +2267,9 @@ HELP_CATEGORIES = [
         "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
         "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
-    ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, dan konsol developer.", [
-        "econadmin", "announceupdate", "dev", "settime", "addtime", "setlevel"
+    ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, blacklist & remote control server.", [
+        "econadmin", "announceupdate", "dev", "settime", "addtime", "setlevel",
+        "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots"
     ]),
 ]
 
@@ -2272,6 +2397,16 @@ HELP_COMMAND_INPUTS = {
     "war": [
         ("lawan", "Lawan War (@username atau User ID)", "Contoh: @teman", True, 60),
         ("taruhan", "Taruhan (0 untuk duel gratis)", "0", False, 30),
+    ],
+    "blacklistserver": [
+        ("guild_id", "Server ID (kosongkan untuk server ini)", "Contoh: 123456789012345678", False, 30),
+        ("alasan", "Alasan Blacklist", "Melanggar ketentuan penggunaan AFTΞRBOT", False, 150),
+    ],
+    "unblacklistserver": [
+        ("guild_id", "Server ID yang akan dibuka blokirnya", "Contoh: 123456789012345678", False, 30),
+    ],
+    "remotebots": [
+        ("guild_id", "Server ID (kosongkan untuk pilih dari menu)", "Contoh: 123456789012345678", False, 30),
     ],
     "buy": [
         ("item_key", "Kode Item Shop", "custom_role / voice_booster / lucky_charm / vip_role", True, 40),
@@ -2714,7 +2849,7 @@ async def check_levels():
 
     for row in rows:
         guild = bot.get_guild(int(row["guild_id"]))
-        if guild is None:
+        if guild is None or is_server_blacklisted(guild.id):
             continue
 
         member = guild.get_member(int(row["user_id"]))
@@ -2824,6 +2959,8 @@ async def process_voice_rewards():
     eligible_members: dict[int, int] = {}
 
     for guild in bot.guilds:
+        if is_server_blacklisted(guild.id):
+            continue
         afk_channel_id = guild.afk_channel.id if guild.afk_channel else None
 
         for channel in guild.voice_channels:
@@ -2965,7 +3102,7 @@ async def reconcile_active_voice():
 
     for row in rows:
         guild = bot.get_guild(int(row["guild_id"]))
-        if guild is None:
+        if guild is None or is_server_blacklisted(guild.id):
             continue
 
         member = guild.get_member(int(row["user_id"]))
@@ -3035,6 +3172,7 @@ async def reconcile_active_voice():
 
 @bot.event
 async def on_ready():
+    load_blacklisted_guilds_cache()
     if not getattr(bot, "_reconciled", False):
         await reconcile_active_voice()
         await reconcile_tempvoice()
@@ -3070,6 +3208,30 @@ async def on_ready():
 async def on_message(message):
     if message.author.bot or message.guild is None:
         await bot.process_commands(message)
+        return
+
+    if is_server_blacklisted(message.guild.id):
+        content_stripped = (message.content or "").strip()
+        is_cmd_attempt = content_stripped.startswith("!") or (
+            bot.user is not None and (
+                content_stripped.startswith(f"<@{bot.user.id}>")
+                or content_stripped.startswith(f"<@!{bot.user.id}>")
+            )
+        )
+        if is_cmd_attempt:
+            if message.author.id == int(OWNER_USER_ID):
+                lower_cmd = content_stripped.lower()
+                if any(lower_cmd.startswith(p) for p in ("!unblacklistserver", "!unblserver", "!serverunbl", "!blacklistlist", "!bllist", "!serverbllist")):
+                    await bot.process_commands(message)
+                    return
+            now_ts = time.monotonic()
+            last_warn = _BLACKLIST_WARN_COOLDOWN.get(message.channel.id, 0.0)
+            if now_ts - last_warn >= 4.0:
+                _BLACKLIST_WARN_COOLDOWN[message.channel.id] = now_ts
+                try:
+                    await message.channel.send(embed=make_blacklist_warning_embed(get_server_blacklist_info(message.guild.id)))
+                except discord.HTTPException:
+                    pass
         return
 
     # Auto Detect OFF: commands tetap berjalan normal.
@@ -3143,6 +3305,8 @@ async def autodetect(ctx, mode: str = "status"):
 @bot.event
 async def on_voice_state_update(member, before, after):
     if member.bot or before.channel == after.channel:
+        return
+    if member.guild and is_server_blacklisted(member.guild.id):
         return
 
     now = now_utc()
@@ -5404,6 +5568,8 @@ async def setlevel(ctx, level: int):
 @resetstrike.error
 async def developer_command_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
+        if str(error) == 'SERVER_BLACKLISTED':
+            return
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
@@ -7191,6 +7357,8 @@ async def process_giveaways():
             (now_iso,)
         ).fetchall()
     for row in rows:
+        if is_server_blacklisted(row["guild_id"]):
+            continue
         try:
             await _finalize_giveaway(row)
         except Exception:
@@ -8155,7 +8323,7 @@ async def process_birthdays():
 
         for gcfg in guild_cfgs:
             guild = bot.get_guild(int(gcfg["guild_id"]))
-            if guild is None:
+            if guild is None or is_server_blacklisted(guild.id):
                 continue
             member = guild.get_member(uid_int)
             if member is None or member.bot:
@@ -10298,6 +10466,482 @@ async def war_command(ctx, lawan: discord.Member, taruhan: str = "0"):
 
 
 
+
+
+# =========================================
+# SERVER BLACKLIST COMMANDS (OWNER ONLY)
+# =========================================
+
+@bot.command(name="blacklistserver", aliases=["blserver", "serverbl"])
+@is_developer()
+async def blacklist_server_command(ctx, guild_id: str = None, *, alasan: str = "Melanggar ketentuan penggunaan AFTΞRBOT"):
+    """[Owner] Blacklist server agar bot tidak bisa digunakan & semua sistem berhenti di server tersebut."""
+    target_gid = None
+    if guild_id is not None and guild_id.isdigit():
+        target_gid = int(guild_id)
+    elif guild_id is not None:
+        # Jika argumen pertama bukan angka dan dijalankan di dalam server, anggap sebagai alasan untuk server ini
+        if ctx.guild is None:
+            return await ctx.send(embed=make_econ_embed("❌ ID TIDAK VALID", "Masukkan Server ID numerik yang valid.", ECON_COLOR_ERROR))
+        target_gid = ctx.guild.id
+        alasan = f"{guild_id} {alasan}".strip() if alasan != "Melanggar ketentuan penggunaan AFTΞRBOT" else guild_id
+    elif ctx.guild is not None:
+        target_gid = ctx.guild.id
+    else:
+        return await ctx.send(embed=make_econ_embed("❌ ID DIPERLUKAN", "Gunakan `!blacklistserver <guild_id> [alasan]`.", ECON_COLOR_ERROR))
+
+    guild_obj = bot.get_guild(target_gid)
+    g_name = guild_obj.name if guild_obj else f"Server ({target_gid})"
+    now_iso = now_utc().isoformat()
+
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO blacklisted_servers (guild_id, guild_name, reason, blacklisted_by, blacklisted_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                guild_name = excluded.guild_name,
+                reason = excluded.reason,
+                blacklisted_by = excluded.blacklisted_by,
+                blacklisted_at = excluded.blacklisted_at""",
+            (str(target_gid), g_name, alasan.strip(), str(ctx.author.id), now_iso)
+        )
+        # Hentikan sesi active_voice yang sedang berjalan di server tersebut
+        db.execute("DELETE FROM active_voice WHERE guild_id = ?", (str(target_gid),))
+
+    load_blacklisted_guilds_cache()
+
+    embed = make_econ_embed(
+        "🚫 SERVER BERHASIL DIBLACKLIST",
+        (
+            f"**Server:** `{g_name}` (`{target_gid}`)\n"
+            f"**Alasan:** {alasan.strip()}\n\n"
+            "Semua perintah, interaksi tombol/menu, sistem level, voice reward, dan fitur otomatis di server tersebut kini **dihentikan total**."
+        ),
+        color=discord.Color.from_rgb(200, 35, 65)
+    )
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="unblacklistserver", aliases=["unblserver", "serverunbl"])
+@is_developer()
+async def unblacklist_server_command(ctx, guild_id: str = None):
+    """[Owner] Hapus server dari daftar blacklist agar bot bisa digunakan kembali."""
+    if guild_id is not None and guild_id.isdigit():
+        target_gid = int(guild_id)
+    elif guild_id is None and ctx.guild is not None:
+        target_gid = ctx.guild.id
+    else:
+        return await ctx.send(embed=make_econ_embed("❌ ID TIDAK VALID", "Gunakan `!unblacklistserver <guild_id>`.", ECON_COLOR_ERROR))
+
+    with get_db_immediate() as db:
+        cur = db.execute("DELETE FROM blacklisted_servers WHERE guild_id = ?", (str(target_gid),))
+    load_blacklisted_guilds_cache()
+
+    if cur.rowcount == 0:
+        return await ctx.send(embed=make_econ_embed("ℹ️ TIDAK DITEMUKAN", f"Server `{target_gid}` tidak ada di dalam daftar blacklist.", ECON_COLOR_DARK))
+
+    guild_obj = bot.get_guild(target_gid)
+    g_name = guild_obj.name if guild_obj else f"Server ({target_gid})"
+    await ctx.send(embed=make_econ_embed(
+        "✅ BLACKLIST DIBUKA",
+        f"Server **{g_name}** (`{target_gid}`) telah dihapus dari blacklist. Semua fitur AFTΞRBOT aktif kembali.",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@bot.command(name="blacklistlist", aliases=["bllist", "serverbllist"])
+@is_developer()
+async def blacklist_list_command(ctx):
+    """[Owner] Lihat daftar seluruh server yang sedang diblacklist."""
+    load_blacklisted_guilds_cache()
+    if not _BLACKLISTED_GUILDS_CACHE:
+        return await ctx.send(embed=make_econ_embed("📋 DAFTAR BLACKLIST SERVER", "Belum ada server yang diblacklist.", ECON_COLOR_DARK))
+
+    lines = []
+    for gid, info in _BLACKLISTED_GUILDS_CACHE.items():
+        lines.append(f"• **{info['guild_name']}** (`{gid}`)\n  Alasan: {info['reason']}")
+
+    await ctx.send(embed=make_econ_embed(
+        f"🚫 DAFTAR BLACKLIST SERVER ({len(lines)})",
+        "\n".join(lines[:20]),
+        color=discord.Color.from_rgb(200, 35, 65)
+    ))
+
+
+
+
+# =========================================
+# REMOTE SERVER & BOT CONTROL (DM / OWNER)
+# =========================================
+
+def _can_kick_target(guild: discord.Guild, target: discord.Member) -> tuple[bool, str]:
+    me = guild.me
+    if me is None:
+        return False, "Bot tidak ditemukan di server"
+    if target.id == me.id:
+        return False, "Diri sendiri (AFTΞRBOT)"
+    if target.id == int(OWNER_USER_ID):
+        return False, "Owner Bot"
+    if target.id == guild.owner_id:
+        return False, "Owner Server"
+    if not me.guild_permissions.kick_members and not me.guild_permissions.administrator:
+        return False, "Tanpa izin Kick Members"
+    if me.top_role <= target.top_role:
+        return False, f"Role setara/lebih tinggi ({target.top_role.name})"
+    return True, "Siap di-kick"
+
+
+class RemoteTargetSelect(discord.ui.Select):
+    def __init__(self, guild: discord.Guild, page_items: list[discord.Member], selected_ids: set[int]):
+        options = []
+        for m in page_items[:25]:
+            ok, reason = _can_kick_target(guild, m)
+            tag = "🤖" if m.bot else "👤"
+            status = "✅ Siap Kick" if ok else f"🔒 {reason[:40]}"
+            label = f"{tag} {m.display_name}"[:95]
+            desc = f"@{m.name} • ID:{m.id} • {status}"[:100]
+            options.append(discord.SelectOption(
+                label=label,
+                value=str(m.id),
+                description=desc,
+                default=(m.id in selected_ids),
+            ))
+        if not options:
+            options = [discord.SelectOption(label="Tidak ada anggota di halaman ini", value="none", default=False)]
+            disabled = True
+            max_vals = 1
+        else:
+            disabled = False
+            max_vals = min(len(options), 10)
+
+        super().__init__(
+            placeholder="Pilih 1 atau beberapa bot/anggota untuk di-kick...",
+            min_values=1,
+            max_values=max_vals,
+            options=options,
+            disabled=disabled,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        view: RemoteBotControlView = self.view
+        chosen = {int(v) for v in self.values if v.isdigit()}
+        view.selected_ids = chosen
+        view._refresh_components()
+        await interaction.response.edit_message(embed=view.build_embed(), view=view)
+
+
+class RemoteConfirmLeaveView(discord.ui.View):
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=45)
+        self.guild = guild
+
+    @discord.ui.button(label="✅ Ya, Keluarkan AFTΞRBOT", style=discord.ButtonStyle.danger)
+    async def confirm_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        g_name = self.guild.name
+        g_id = self.guild.id
+        for c in self.children:
+            c.disabled = True
+        try:
+            await self.guild.leave()
+            msg = f"🚪 **AFTΞRBOT** berhasil keluar dari server **{g_name}** (`{g_id}`)."
+            col = ECON_COLOR_ACCENT
+        except Exception as err:
+            msg = f"❌ Gagal keluar dari **{g_name}** (`{g_id}`): `{err}`"
+            col = ECON_COLOR_ERROR
+        await interaction.response.edit_message(embed=make_econ_embed("🚪 STATUS KELUAR SERVER", msg, col), view=self)
+
+    @discord.ui.button(label="✖️ Batal", style=discord.ButtonStyle.secondary)
+    async def cancel_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(embed=make_econ_embed("ℹ️ DIBATALKAN", "AFTΞRBOT tetap berada di server.", ECON_COLOR_DARK), view=self)
+
+
+class RemoteBotControlView(discord.ui.View):
+    def __init__(self, guild: discord.Guild, bots_only: bool = True, page: int = 0):
+        super().__init__(timeout=180)
+        self.guild = guild
+        self.bots_only = bots_only
+        self.page = page
+        self.per_page = 10
+        self.selected_ids: set[int] = set()
+        self.last_action_note: str = ""
+        self._refresh_components()
+
+    def _get_filtered_members(self) -> list[discord.Member]:
+        me_id = bot.user.id if bot.user else 0
+        items = []
+        for m in self.guild.members:
+            if m.id == me_id:
+                continue
+            if self.bots_only and not m.bot:
+                continue
+            items.append(m)
+        items.sort(key=lambda m: (not m.bot, m.display_name.lower()))
+        return items
+
+    def _get_page_slice(self) -> tuple[list[discord.Member], int, int]:
+        items = self._get_filtered_members()
+        total_pages = max(1, (len(items) + self.per_page - 1) // self.per_page)
+        self.page = max(0, min(self.page, total_pages - 1))
+        start = self.page * self.per_page
+        return items[start:start + self.per_page], total_pages, len(items)
+
+    def _refresh_components(self):
+        self.clear_items()
+        page_items, total_pages, _ = self._get_page_slice()
+        self.add_item(RemoteTargetSelect(self.guild, page_items, self.selected_ids))
+
+        # Row 1: Kick, Prev, Next, Filter
+        kick_btn = discord.ui.Button(
+            label=f"👢 Kick Terpilih ({len(self.selected_ids)})",
+            style=discord.ButtonStyle.danger,
+            disabled=(len(self.selected_ids) == 0),
+            row=1,
+        )
+        kick_btn.callback = self._on_kick_selected
+        self.add_item(kick_btn)
+
+        prev_btn = discord.ui.Button(label="◀️ Prev", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=1)
+        prev_btn.callback = self._on_prev
+        self.add_item(prev_btn)
+
+        next_btn = discord.ui.Button(label="▶️ Next", style=discord.ButtonStyle.secondary, disabled=(self.page >= total_pages - 1), row=1)
+        next_btn.callback = self._on_next
+        self.add_item(next_btn)
+
+        mode_label = "🤖 Filter: Bot Saja" if self.bots_only else "👥 Filter: Semua Member"
+        mode_btn = discord.ui.Button(label=mode_label, style=discord.ButtonStyle.primary, row=1)
+        mode_btn.callback = self._on_toggle_mode
+        self.add_item(mode_btn)
+
+        # Row 2: Blacklist Toggle, Leave Server, Refresh
+        bl_active = is_server_blacklisted(self.guild.id)
+        bl_btn = discord.ui.Button(
+            label="✅ Buka Blacklist" if bl_active else "🚫 Blacklist Server",
+            style=discord.ButtonStyle.success if bl_active else discord.ButtonStyle.secondary,
+            row=2,
+        )
+        bl_btn.callback = self._on_toggle_blacklist
+        self.add_item(bl_btn)
+
+        leave_btn = discord.ui.Button(label="🚪 Keluarkan AFTΞRBOT", style=discord.ButtonStyle.danger, row=2)
+        leave_btn.callback = self._on_leave_prompt
+        self.add_item(leave_btn)
+
+        refresh_btn = discord.ui.Button(label="🔄 Refresh", style=discord.ButtonStyle.secondary, row=2)
+        refresh_btn.callback = self._on_refresh
+        self.add_item(refresh_btn)
+
+    def build_embed(self) -> discord.Embed:
+        page_items, total_pages, total_count = self._get_page_slice()
+        me = self.guild.me
+        has_kick = bool(me and (me.guild_permissions.kick_members or me.guild_permissions.administrator))
+        bl_status = "🚫 DIBLACKLIST" if is_server_blacklisted(self.guild.id) else "🟢 AKTIF"
+        perm_txt = "✅ Punya Izin Kick" if has_kick else "❌ Tidak Punya Izin Kick"
+
+        lines = []
+        start_idx = self.page * self.per_page
+        for idx, m in enumerate(page_items, start_idx + 1):
+            ok, reason = _can_kick_target(self.guild, m)
+            icon = "🤖" if m.bot else "👤"
+            mark = "✅" if ok else "🔒"
+            sel = " **[DIPILIH]**" if m.id in self.selected_ids else ""
+            lines.append(f"`{idx}.` {icon} **{m.display_name}** (`@{m.name}` • `{m.id}`) — {mark} {reason}{sel}")
+
+        body = "\n".join(lines) if lines else "_Tidak ada bot/anggota yang cocok dengan filter ini._"
+        note = f"\n\n**Hasil Aksi Terakhir:**\n{self.last_action_note}" if self.last_action_note else ""
+
+        embed = make_econ_embed(
+            f"🎛️ REMOTE CONTROL • {self.guild.name}",
+            (
+                f"**Server ID:** `{self.guild.id}` • **Status:** {bl_status}\n"
+                f"**Izin AFTΞRBOT:** {perm_txt} • **Total ({'Bot' if self.bots_only else 'Member'}):** `{total_count}`\n\n"
+                f"**Daftar 1-per-1 (Hal {self.page + 1}/{total_pages}):**\n{body}{note}"
+            ),
+            color=ECON_COLOR_PRIMARY,
+        )
+        embed.set_footer(text="Pilih nama lewat dropdown di bawah, lalu tekan Kick Terpilih")
+        return embed
+
+    async def _on_prev(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        self.page = max(0, self.page - 1)
+        self.selected_ids.clear()
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_next(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        self.page += 1
+        self.selected_ids.clear()
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_mode(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        self.bots_only = not self.bots_only
+        self.page = 0
+        self.selected_ids.clear()
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_refresh(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        self.last_action_note = ""
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_blacklist(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        gid_str = str(self.guild.id)
+        now_iso = now_utc().isoformat()
+        if is_server_blacklisted(self.guild.id):
+            with get_db_immediate() as db:
+                db.execute("DELETE FROM blacklisted_servers WHERE guild_id = ?", (gid_str,))
+            self.last_action_note = "✅ Server dihapus dari Blacklist."
+        else:
+            with get_db_immediate() as db:
+                db.execute(
+                    """INSERT INTO blacklisted_servers (guild_id, guild_name, reason, blacklisted_by, blacklisted_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(guild_id) DO UPDATE SET guild_name = excluded.guild_name, blacklisted_at = excluded.blacklisted_at""",
+                    (gid_str, self.guild.name, "Diblacklist via Remote DM Control", str(OWNER_USER_ID), now_iso)
+                )
+                db.execute("DELETE FROM active_voice WHERE guild_id = ?", (gid_str,))
+            self.last_action_note = "🚫 Server dimasukkan ke Blacklist (semua sistem & perintah dihentikan)."
+        load_blacklisted_guilds_cache()
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_leave_prompt(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "⚠️ KONFIRMASI KELUAR SERVER",
+                f"Yakin ingin mengeluarkan **AFTΞRBOT** dari server **{self.guild.name}** (`{self.guild.id}`)?",
+                ECON_COLOR_ERROR
+            ),
+            view=RemoteConfirmLeaveView(self.guild),
+            ephemeral=True,
+        )
+
+    async def _on_kick_selected(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        if not self.selected_ids:
+            return await interaction.response.send_message("Pilih minimal 1 target di dropdown.", ephemeral=True)
+
+        await interaction.response.defer()
+        results = []
+        for tid in list(self.selected_ids):
+            target = self.guild.get_member(tid)
+            if target is None:
+                results.append(f"• `{tid}`: sudah tidak ada di server")
+                continue
+            ok, reason = _can_kick_target(self.guild, target)
+            if not ok:
+                results.append(f"• **{target.display_name}**: gagal ({reason})")
+                continue
+            try:
+                await target.kick(reason=f"Remote Kick by Owner (@{OWNER_USERNAME})")
+                results.append(f"• **{target.display_name}**: ✅ berhasil di-kick")
+            except discord.HTTPException as err:
+                results.append(f"• **{target.display_name}**: ❌ gagal (`{err}`)")
+
+        self.selected_ids.clear()
+        self.last_action_note = "\n".join(results)
+        self._refresh_components()
+        await interaction.edit_original_response(embed=self.build_embed(), view=self)
+
+
+class RemoteServerSelect(discord.ui.Select):
+    def __init__(self, guilds: list[discord.Guild]):
+        options = []
+        for g in guilds[:25]:
+            me = g.me
+            kick_ok = bool(me and (me.guild_permissions.kick_members or me.guild_permissions.administrator))
+            bl = "🚫 BL" if is_server_blacklisted(g.id) else "🟢"
+            bot_cnt = sum(1 for m in g.members if m.bot and (bot.user is None or m.id != bot.user.id))
+            options.append(discord.SelectOption(
+                label=f"{g.name}"[:100],
+                value=str(g.id),
+                description=f"{bl} • ID:{g.id} • {bot_cnt} bot • {'Kick OK' if kick_ok else 'No Kick'}"[:100],
+            ))
+        super().__init__(placeholder="Pilih server yang ingin dikendalikan dari DM...", min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+        gid = int(self.values[0])
+        guild = bot.get_guild(gid)
+        if guild is None:
+            return await interaction.response.send_message("❌ Bot sudah tidak berada di server tersebut.", ephemeral=True)
+        if not guild.chunked:
+            try:
+                await guild.chunk(cache=True)
+            except Exception:
+                pass
+        view = RemoteBotControlView(guild, bots_only=True, page=0)
+        await interaction.response.edit_message(embed=view.build_embed(), view=view)
+
+
+class RemoteServerSelectView(discord.ui.View):
+    def __init__(self, guilds: list[discord.Guild]):
+        super().__init__(timeout=120)
+        self.add_item(RemoteServerSelect(guilds))
+
+
+@bot.command(name="remotebots", aliases=["dmcontrol", "servercontrol", "kickbot"])
+@is_developer()
+async def remote_bots_command(ctx, guild_id: str = None):
+    """[Owner] Panel interaktif via DM/Server untuk memilih & meng-kick bot/member satu per satu di server target."""
+    target_guild = None
+    if guild_id is not None:
+        if not guild_id.isdigit():
+            return await ctx.send(embed=make_econ_embed("❌ ID TIDAK VALID", "Masukkan Server ID numerik yang valid, atau kosongkan untuk memilih dari daftar.", ECON_COLOR_ERROR))
+        target_guild = bot.get_guild(int(guild_id))
+        if target_guild is None:
+            return await ctx.send(embed=make_econ_embed("❌ SERVER TIDAK DITEMUKAN", f"AFTΞRBOT tidak berada di server `{guild_id}`.", ECON_COLOR_ERROR))
+    elif ctx.guild is not None:
+        target_guild = ctx.guild
+
+    if target_guild is None:
+        guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
+        if not guilds:
+            return await ctx.send(embed=make_econ_embed("ℹ️ TIDAK ADA SERVER", "AFTΞRBOT belum tergabung di server mana pun.", ECON_COLOR_DARK))
+        embed = make_econ_embed(
+            "🎛️ REMOTE DM SERVER CONTROL",
+            (
+                f"Bot saat ini berada di **{len(guilds)} server**.\n"
+                "Pilih server dari dropdown di bawah untuk melihat daftar bot/anggota **1 per 1** dan memilih mana yang ingin di-kick."
+            ),
+            color=ECON_COLOR_ACCENT,
+        )
+        return await ctx.send(embed=embed, view=RemoteServerSelectView(guilds))
+
+    if not target_guild.chunked:
+        try:
+            await target_guild.chunk(cache=True)
+        except Exception:
+            pass
+    view = RemoteBotControlView(target_guild, bots_only=True, page=0)
+    await ctx.send(embed=view.build_embed(), view=view)
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
@@ -10334,6 +10978,7 @@ async def on_command_error(ctx, error):
 
 if __name__ == "__main__":
     init_database()
+    load_blacklisted_guilds_cache()
 
     print("================================")
     print("       AFTΞRBOT SYSTEM READY")
