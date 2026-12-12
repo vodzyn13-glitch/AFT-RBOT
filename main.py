@@ -1,4 +1,5 @@
 import os
+import json
 import re
 import random
 import asyncio
@@ -62,6 +63,7 @@ SHOP_ITEMS = {
         "description": "Role eksklusif pribadi dengan nama kustom di server ini.",
         "input_label": "Nama Role (maks 50 karakter)",
         "input_placeholder": "Contoh: Cyber Phantom",
+        "requires_input": True,
     },
     "role_color": {
         "name": "Role Color",
@@ -69,6 +71,7 @@ SHOP_ITEMS = {
         "description": "Role warna hex kustom (#RRGGBB) untuk tampilan nama Anda.",
         "input_label": "Kode Warna Hex (#RRGGBB)",
         "input_placeholder": "Contoh: #7C3AED",
+        "requires_input": True,
     },
     "private_voice": {
         "name": "Private Voice Channel",
@@ -76,6 +79,7 @@ SHOP_ITEMS = {
         "description": "Voice channel pribadi khusus Anda & Admin server.",
         "input_label": "Nama Voice Channel (maks 50 karakter)",
         "input_placeholder": "Contoh: VIP Lounge",
+        "requires_input": True,
     },
     "private_text": {
         "name": "Private Text Channel",
@@ -83,6 +87,7 @@ SHOP_ITEMS = {
         "description": "Text channel pribadi khusus Anda & Admin server.",
         "input_label": "Nama Text Channel (maks 50 karakter)",
         "input_placeholder": "Contoh: cyber-vault",
+        "requires_input": True,
     },
     "custom_nickname": {
         "name": "Custom Nickname",
@@ -90,6 +95,39 @@ SHOP_ITEMS = {
         "description": "Ubah nickname Anda di server ini selama masa aktif.",
         "input_label": "Nickname Baru (maks 32 karakter)",
         "input_placeholder": "Contoh: ⚡ CyberAce",
+        "requires_input": True,
+    },
+    "voice_booster": {
+        "name": "Voice Cash Booster 2x",
+        "emoji": "⚡",
+        "description": "Pendapatan Voice Reward jadi 2x lipat (200 AFTH / 30 menit).",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+    },
+    "profile_title": {
+        "name": "Custom Profile Title",
+        "emoji": "🏷️",
+        "description": "Pasang gelar/status custom yang tampil di kartu !profile.",
+        "input_label": "Gelar Profile (maks 40 karakter)",
+        "input_placeholder": "Contoh: Sultan AFTH",
+        "requires_input": True,
+    },
+    "lucky_charm": {
+        "name": "Lucky Charm (+5% Game)",
+        "emoji": "🍀",
+        "description": "Tambah +5% peluang menang di semua mini games selama aktif.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+    },
+    "vip_role": {
+        "name": "Role VIP / Priority",
+        "emoji": "🎟️",
+        "description": "Dapatkan Role VIP eksklusif server selama masa aktif.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
     },
 }
 
@@ -99,6 +137,10 @@ DEFAULT_SHOP_PRICES = {
     "private_voice": {1: 15000, 3: 37500, 7: 75000, 30: 225000},
     "private_text": {1: 10000, 3: 25000, 7: 50000, 30: 150000},
     "custom_nickname": {1: 2000, 3: 5000, 7: 10000, 30: 30000},
+    "voice_booster": {1: 3000, 3: 7500, 7: 15000, 30: 45000},
+    "profile_title": {1: 1500, 3: 4000, 7: 8000, 30: 25000},
+    "lucky_charm": {1: 4000, 3: 10000, 7: 20000, 30: 60000},
+    "vip_role": {1: 6000, 3: 15000, 7: 30000, 30: 90000},
 }
 
 # Cyber Royal Purple Theme
@@ -489,6 +531,55 @@ def init_database():
             PRIMARY KEY (suggestion_id, user_id)
         )""")
 
+        # Birthday System tables
+        db.execute("""CREATE TABLE IF NOT EXISTS birthday_settings (
+            guild_id TEXT PRIMARY KEY,
+            channel_id TEXT,
+            reward_cash INTEGER NOT NULL DEFAULT 500,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS birthdays (
+            user_id TEXT PRIMARY KEY,
+            day INTEGER NOT NULL,
+            month INTEGER NOT NULL,
+            last_celebrated_year INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS birthday_guild_logs (
+            guild_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            year INTEGER NOT NULL,
+            PRIMARY KEY (guild_id, user_id, year)
+        )""")
+
+        # Poll System tables
+        db.execute("""CREATE TABLE IF NOT EXISTS polls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            message_id TEXT,
+            author_id TEXT NOT NULL,
+            question TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            closed INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS poll_votes (
+            poll_id INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            option_idx INTEGER NOT NULL,
+            PRIMARY KEY (poll_id, user_id)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS shop_guild_settings (
+            guild_id TEXT PRIMARY KEY,
+            vip_role_id TEXT,
+            updated_at TEXT NOT NULL
+        )""")
+
 
 # =========================================
 # HELPERS
@@ -786,12 +877,30 @@ def parse_non_negative_int(raw: str) -> int:
     return int(token)
 
 
-def get_bet_tier_info(bet: int) -> tuple[float, str, str]:
+def _has_active_perk(guild_id: int | None, user_id: int | None, item_key: str) -> bool:
+    if not guild_id or not user_id:
+        return False
+    row = get_active_shop_item(guild_id, user_id, item_key)
+    if not row:
+        return False
+    try:
+        return datetime.fromisoformat(row["expires_at"]) > now_utc()
+    except Exception:
+        return False
+
+
+def get_bet_tier_info(bet: int, user_id: int = None, guild_id: int = None) -> tuple[float, str, str]:
     if bet < 3000:
-        return 0.40, "Tier 1 (< 3.000)", "40% Menang • 60% Kalah"
-    if bet < 10000:
-        return 0.25, "Tier 2 (3.000 - 9.999)", "25% Menang • 75% Kalah"
-    return 0.05, "Tier 3 (≥ 10.000)", "5% Menang • 95% Kalah"
+        prob, tier, desc = 0.40, "Tier 1 (< 3.000)", "40% Menang • 60% Kalah"
+    elif bet < 10000:
+        prob, tier, desc = 0.25, "Tier 2 (3.000 - 9.999)", "25% Menang • 75% Kalah"
+    else:
+        prob, tier, desc = 0.05, "Tier 3 (≥ 10.000)", "5% Menang • 95% Kalah"
+
+    if _has_active_perk(guild_id, user_id, "lucky_charm"):
+        prob = min(0.95, prob + 0.05)
+        desc = f"{desc} (+5% 🍀 Lucky Charm)"
+    return prob, tier, desc
 
 
 def atomic_place_bet(user_id: int, bet: int, game_name: str, guild_id: int = None) -> tuple[bool, int, int, str]:
@@ -1063,6 +1172,12 @@ async def _cleanup_expired_discord_resource(guild: discord.Guild, row) -> None:
                 restore_nick = previous_value if previous_value not in (None, "") else None
                 if member.nick != restore_nick:
                     await member.edit(nick=restore_nick, reason="AFTΞRBOT Shop: Masa aktif nickname habis")
+
+        elif item_key == "vip_role" and resource_id:
+            member = guild.get_member(user_id)
+            role = guild.get_role(int(resource_id))
+            if member is not None and role is not None and role in member.roles:
+                await member.remove_roles(role, reason="AFTΞRBOT Shop: Masa aktif VIP habis")
     except (discord.Forbidden, discord.NotFound, discord.HTTPException) as err:
         logger.warning(
             "Shop expiry cleanup partial/failed (guild=%s, purchase_id=%s, item=%s): %s",
@@ -1119,8 +1234,11 @@ async def execute_shop_purchase(
                     elif item_key in {"private_voice", "private_text"} and existing["resource_id"]:
                         existing_resource_obj = guild.get_channel(int(existing["resource_id"]))
                         existing_valid = existing_resource_obj is not None
-                    elif item_key == "custom_nickname":
+                    elif item_key in {"custom_nickname", "voice_booster", "profile_title", "lucky_charm"}:
                         existing_valid = True
+                    elif item_key == "vip_role" and existing["resource_id"]:
+                        existing_resource_obj = guild.get_role(int(existing["resource_id"]))
+                        existing_valid = existing_resource_obj is not None
 
             created_resource = None  # Untuk rollback jika DB gagal
             resource_id = existing["resource_id"] if existing_valid else None
@@ -1277,6 +1395,42 @@ async def execute_shop_purchase(
                     await member.edit(nick=new_nick, reason=f"AFTΞRBOT Shop: Custom Nickname ({duration_days} hari)")
                 except (discord.Forbidden, discord.HTTPException) as err:
                     return False, f"Gagal mengubah nickname: `{err}`", None
+
+            elif item_key == "voice_booster":
+                final_custom_value = "2x Voice Reward"
+
+            elif item_key == "lucky_charm":
+                final_custom_value = "+5% Win Rate"
+
+            elif item_key == "profile_title":
+                title_val = (final_custom_value or (existing["custom_value"] if existing_valid else "")).strip()[:40]
+                if not title_val:
+                    return False, "Masukkan gelar/title profile Anda (maks 40 karakter).", None
+                final_custom_value = title_val
+
+            elif item_key == "vip_role":
+                if not me.guild_permissions.manage_roles:
+                    return False, "Bot tidak memiliki izin **Manage Roles** di server ini.", None
+                with get_db() as db:
+                    s_cfg = db.execute(
+                        "SELECT vip_role_id FROM shop_guild_settings WHERE guild_id = ?",
+                        (str(guild.id),)
+                    ).fetchone()
+                vip_rid = s_cfg["vip_role_id"] if s_cfg else None
+                if not vip_rid:
+                    return False, "Role VIP belum diatur oleh Admin server (`!shopadmin setvip @Role`).", None
+                vip_role_obj = guild.get_role(int(vip_rid))
+                if vip_role_obj is None:
+                    return False, "Role VIP yang diatur Admin sudah tidak ditemukan di server.", None
+                if vip_role_obj >= me.top_role:
+                    return False, "Posisi role bot harus berada **di atas** Role VIP agar dapat memberikannya.", None
+                if vip_role_obj not in member.roles:
+                    try:
+                        await member.add_roles(vip_role_obj, reason=f"AFTΞRBOT Shop: Role VIP ({duration_days} hari)")
+                    except (discord.Forbidden, discord.HTTPException) as err:
+                        return False, f"Gagal memberikan Role VIP: `{err}`", None
+                resource_id = str(vip_role_obj.id)
+                final_custom_value = vip_role_obj.name
 
             # Potong saldo & simpan ke SQLite secara atomik
             uid = str(member.id)
@@ -1548,6 +1702,14 @@ class ShopCatalogView(discord.ui.View):
                 f"⚠️ Item **{SHOP_ITEMS[self.selected_item]['name']}** sedang dinonaktifkan oleh Admin.",
                 ephemeral=True
             )
+        if not SHOP_ITEMS[self.selected_item].get("requires_input", True):
+            confirm_embed = build_confirm_embed(
+                interaction.guild, interaction.user, self.selected_item, self.selected_duration, None
+            )
+            confirm_view = ShopConfirmView(
+                self.author_id, self.guild_id, self.selected_item, self.selected_duration, None
+            )
+            return await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
         modal = ShopInputModal(self.author_id, self.guild_id, self.selected_item, self.selected_duration)
         await interaction.response.send_modal(modal)
 
@@ -1895,10 +2057,10 @@ HELP_CATEGORIES = [
         "profile", "leaderboard", "voicetime", "levelreward", "ticket", "ticketadmin",
         "gstart", "gend", "greroll", "glist"
     ]),
-    ("server", "👋 Welcome, Voice, Role, AFK & Saran", "Sambutan member, temp voice, self-role, AFK, saran, stats & moderasi.", [
-        "welcome", "goodbye", "tempvoice", "rolepanel", "afk", "suggest",
-        "suggestadmin", "serverstats", "autodetect", "modstats", "strikes",
-        "modhistory", "resetstrike", "updatechannel"
+    ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, temp voice, self-role, AFK, poll, birthday, saran, stats & moderasi.", [
+        "welcome", "goodbye", "tempvoice", "rolepanel", "afk", "birthday",
+        "poll", "pollclose", "suggest", "suggestadmin", "serverstats",
+        "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
     ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, dan konsol developer.", [
         "econadmin", "announceupdate", "dev", "settime", "addtime", "setlevel"
@@ -1977,34 +2139,303 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> 
     return embed
 
 
+# Konfigurasi input Modal untuk command yang membutuhkan argumen
+HELP_COMMAND_INPUTS = {
+    "deposit": [
+        ("jumlah", "Jumlah AFTH Cash (atau 'all')", "Contoh: 1000 atau all", True, 30),
+    ],
+    "withdraw": [
+        ("jumlah", "Jumlah AFTH Cash (atau 'all')", "Contoh: 1000 atau all", True, 30),
+    ],
+    "send": [
+        ("penerima", "Penerima (@username atau User ID)", "Contoh: @vodzyn atau 123456789", True, 60),
+        ("jumlah", "Jumlah AFTH Cash", "Contoh: 500", True, 30),
+    ],
+    "coinflip": [
+        ("pilihan", "Pilih Sisi (heads atau tails)", "heads / tails", True, 10),
+        ("taruhan", "Jumlah Taruhan", "Contoh: 100", True, 30),
+    ],
+    "dice": [
+        ("tebakan", "Tebak Angka Dadu (1 sampai 6)", "1 - 6", True, 5),
+        ("taruhan", "Jumlah Taruhan", "Contoh: 100", True, 30),
+    ],
+    "roulette": [
+        ("pilihan", "Pilihan (red/black/green/even/odd)", "red / black / green / even / odd", True, 15),
+        ("taruhan", "Jumlah Taruhan", "Contoh: 100", True, 30),
+    ],
+    "slot": [
+        ("taruhan", "Jumlah Taruhan", "Contoh: 100", True, 30),
+    ],
+    "blackjack": [
+        ("taruhan", "Jumlah Taruhan", "Contoh: 100", True, 30),
+    ],
+    "duel": [
+        ("lawan", "Lawan Duel (@username atau User ID)", "Contoh: @teman", True, 60),
+        ("taruhan", "Jumlah Taruhan", "Contoh: 500", True, 30),
+        ("mode", "Mode (coinflip atau dice)", "coinflip", False, 15),
+    ],
+    "buy": [
+        ("item_key", "Kode Item Shop", "custom_role / voice_booster / lucky_charm / vip_role", True, 40),
+        ("durasi", "Durasi Hari (1, 3, 7, atau 30)", "1 / 3 / 7 / 30", True, 5),
+        ("nilai", "Nama/Warna/Title (jika item butuh input)", "Opsional untuk booster/charm/vip", False, 50),
+    ],
+    "gstart": [
+        ("durasi", "Durasi (contoh: 10m, 1h, 2d)", "1h", True, 15),
+        ("pemenang", "Jumlah Pemenang (1 - 20)", "1", True, 5),
+        ("hadiah", "Hadiah Giveaway", "Contoh: 5.000 AFTH Cash", True, 150),
+    ],
+    "gend": [
+        ("giveaway_id", "ID Giveaway atau Message ID", "Contoh: 1", True, 30),
+    ],
+    "greroll": [
+        ("giveaway_id", "ID Giveaway atau Message ID", "Contoh: 1", True, 30),
+    ],
+    "afk": [
+        ("alasan", "Alasan AFK (Opsional)", "Sedang AFK", False, 150),
+    ],
+    "poll": [
+        ("pertanyaan", "Pertanyaan Voting", "Contoh: Jam mabar malam ini?", True, 180),
+        ("opsi", "Pilihan Jawaban (pisahkan dengan | )", "Contoh: 19.00 | 20.00 | 21.00", True, 300),
+    ],
+    "pollclose": [
+        ("poll_id", "ID Poll", "Contoh: 1", True, 15),
+    ],
+    "suggest": [
+        ("saran", "Isi Saran untuk Server", "Tulis ide atau saran Anda...", True, 500),
+    ],
+    "resetstrike": [
+        ("member", "Target Member (@username atau User ID)", "Contoh: @user", True, 60),
+    ],
+    "announceupdate": [
+        ("judul", "Judul Pengumuman Update", "Contoh: AFTΞRBOT v2.5 Update", True, 150),
+        ("isi", "Isi Pengumuman Update", "Tulis detail pembaruan...", True, 1500),
+    ],
+    "settime": [
+        ("hours", "Total Jam Voice (angka/desimal)", "Contoh: 2.5", True, 15),
+    ],
+    "addtime": [
+        ("hours", "Tambahan Jam Voice (angka/desimal)", "Contoh: 1.5", True, 15),
+    ],
+    "setlevel": [
+        ("level", "Level Baru", "Contoh: 5", True, 10),
+    ],
+}
+
+
+async def _execute_help_command(
+    interaction: discord.Interaction,
+    orig_ctx: commands.Context,
+    cmd_name: str,
+    inputs: dict[str, str] | None = None
+):
+    cmd = orig_ctx.bot.get_command(cmd_name)
+    if cmd is None:
+        return await interaction.response.send_message(
+            f"❌ Command `!{cmd_name}` tidak ditemukan.",
+            ephemeral=True
+        )
+
+    try:
+        can_run = await cmd.can_run(orig_ctx)
+    except commands.CommandError as err:
+        return await interaction.response.send_message(
+            f"⛔ Kamu tidak memiliki izin untuk menjalankan `!{cmd_name}` ({err}).",
+            ephemeral=True
+        )
+    if not can_run:
+        return await interaction.response.send_message(
+            f"⛔ Kamu tidak memiliki izin untuk menjalankan `!{cmd_name}`.",
+            ephemeral=True
+        )
+
+    inputs = inputs or {}
+    args = []
+    kwargs = {}
+
+    try:
+        if cmd_name in {"deposit", "withdraw"}:
+            args = [inputs["jumlah"]]
+        elif cmd_name == "send":
+            target = await commands.UserConverter().convert(orig_ctx, inputs["penerima"])
+            args = [target, inputs["jumlah"]]
+        elif cmd_name == "coinflip":
+            args = [inputs["pilihan"], inputs["taruhan"]]
+        elif cmd_name == "dice":
+            args = [int(inputs["tebakan"]), inputs["taruhan"]]
+        elif cmd_name == "roulette":
+            args = [inputs["pilihan"], inputs["taruhan"]]
+        elif cmd_name in {"slot", "blackjack"}:
+            args = [inputs["taruhan"]]
+        elif cmd_name == "duel":
+            opp = await commands.MemberConverter().convert(orig_ctx, inputs["lawan"])
+            mode = (inputs.get("mode") or "coinflip").strip() or "coinflip"
+            args = [opp, inputs["taruhan"], mode]
+        elif cmd_name == "buy":
+            dur = int(inputs["durasi"])
+            val = (inputs.get("nilai") or "").strip()
+            args = [inputs["item_key"], dur]
+            if val:
+                kwargs["nilai_kustom"] = val
+        elif cmd_name == "gstart":
+            args = [inputs["durasi"], int(inputs["pemenang"])]
+            kwargs["hadiah"] = inputs["hadiah"]
+        elif cmd_name in {"gend", "greroll"}:
+            args = [inputs["giveaway_id"]]
+        elif cmd_name == "afk":
+            alasan = (inputs.get("alasan") or "").strip() or "Sedang AFK"
+            kwargs["alasan"] = alasan
+        elif cmd_name == "poll":
+            konten = f"{inputs['pertanyaan'].strip()} | {inputs['opsi'].strip()}"
+            kwargs["konten"] = konten
+        elif cmd_name == "pollclose":
+            args = [int(inputs["poll_id"])]
+        elif cmd_name == "suggest":
+            kwargs["saran"] = inputs["saran"]
+        elif cmd_name == "resetstrike":
+            member = await commands.MemberConverter().convert(orig_ctx, inputs["member"])
+            args = [member]
+        elif cmd_name == "announceupdate":
+            kwargs["pesan"] = f"{inputs['judul'].strip()} | {inputs['isi'].strip()}"
+        elif cmd_name in {"settime", "addtime"}:
+            args = [float(inputs["hours"].replace(",", "."))]
+        elif cmd_name == "setlevel":
+            args = [int(inputs["level"])]
+    except ValueError:
+        return await interaction.response.send_message(
+            "❌ Format angka pada input tidak valid. Silakan coba lagi.",
+            ephemeral=True
+        )
+    except commands.BadArgument as err:
+        return await interaction.response.send_message(
+            f"❌ Input tidak ditemukan atau tidak valid: {err}",
+            ephemeral=True
+        )
+
+    await interaction.response.send_message(
+        f"⚡ Menjalankan `!{cmd_name}`...",
+        ephemeral=True
+    )
+    try:
+        await orig_ctx.invoke(cmd, *args, **kwargs)
+    except commands.CommandError as err:
+        await orig_ctx.send(f"⚠️ Gagal menjalankan `!{cmd_name}`: {err}")
+    except Exception as err:
+        logger.exception("Error executing help command %s", cmd_name)
+        await orig_ctx.send(f"⚠️ Terjadi kesalahan saat menjalankan `!{cmd_name}`: {err}")
+
+
+class HelpCommandModal(discord.ui.Modal):
+    def __init__(self, orig_ctx: commands.Context, cmd_name: str, field_defs: list[tuple]):
+        super().__init__(title=f"Jalankan !{cmd_name}"[:45])
+        self.orig_ctx = orig_ctx
+        self.cmd_name = cmd_name
+        self.field_inputs: dict[str, discord.ui.TextInput] = {}
+
+        for key, label, placeholder, required, max_len in field_defs[:5]:
+            style = discord.TextStyle.paragraph if max_len > 200 else discord.TextStyle.short
+            ti = discord.ui.TextInput(
+                label=label[:45],
+                placeholder=placeholder[:100],
+                required=required,
+                max_length=max_len,
+                style=style,
+            )
+            self.field_inputs[key] = ti
+            self.add_item(ti)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        values = {k: ti.value for k, ti in self.field_inputs.items()}
+        await _execute_help_command(interaction, self.orig_ctx, self.cmd_name, values)
+
+
 class HelpCategorySelect(discord.ui.Select):
-    def __init__(self, bot_instance: commands.Bot):
+    def __init__(self, bot_instance: commands.Bot, current_cat: str = "overview"):
         self.bot_instance = bot_instance
         options = [
             discord.SelectOption(
                 label=label,
                 value=key,
-                description=desc[:100]
+                description=desc[:100],
+                default=(key == current_cat)
             )
             for key, label, desc, _ in HELP_CATEGORIES
         ]
         super().__init__(
-            placeholder="Pilih kategori command AFTΞRBOT...",
+            placeholder="1. Pilih kategori command AFTΞRBOT...",
             min_values=1,
             max_values=1,
-            options=options
+            options=options,
+            row=0
         )
 
     async def callback(self, interaction: discord.Interaction):
-        embed = build_help_category_embed(self.bot_instance, self.values[0])
-        await interaction.response.edit_message(embed=embed, view=self.view)
+        cat_key = self.values[0]
+        embed = build_help_category_embed(self.bot_instance, cat_key)
+        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, cat_key)
+        await interaction.response.edit_message(embed=embed, view=new_view)
+
+
+class HelpCommandSelect(discord.ui.Select):
+    def __init__(self, bot_instance: commands.Bot, category_key: str):
+        self.bot_instance = bot_instance
+        selected = next((c for c in HELP_CATEGORIES if c[0] == category_key), None)
+        names = selected[3] if selected else []
+
+        options = []
+        for name in names[:25]:
+            cmd = bot_instance.get_command(name)
+            if cmd is None or cmd.hidden:
+                continue
+            needs_input = name in HELP_COMMAND_INPUTS
+            emoji = "📝" if needs_input else "⚡"
+            desc = (cmd.short_doc or f"Jalankan !{name}")[:95]
+            options.append(
+                discord.SelectOption(
+                    label=f"!{name}",
+                    value=name,
+                    emoji=emoji,
+                    description=desc
+                )
+            )
+
+        if not options:
+            options = [
+                discord.SelectOption(
+                    label="Pilih kategori di atas terlebih dahulu",
+                    value="__none__",
+                    emoji="📌",
+                    description="Daftar perintah akan muncul sesuai kategori yang dipilih."
+                )
+            ]
+
+        super().__init__(
+            placeholder="2. Klik perintah untuk langsung dijalankan...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=(len(names) == 0),
+            row=1
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        cmd_name = self.values[0]
+        if cmd_name == "__none__":
+            return await interaction.response.defer()
+
+        if cmd_name in HELP_COMMAND_INPUTS:
+            modal = HelpCommandModal(self.view.orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
+            return await interaction.response.send_modal(modal)
+
+        await _execute_help_command(interaction, self.view.orig_ctx, cmd_name, None)
 
 
 class HelpCategoryView(discord.ui.View):
-    def __init__(self, bot_instance: commands.Bot, author_id: int):
-        super().__init__(timeout=120)
-        self.author_id = author_id
-        self.add_item(HelpCategorySelect(bot_instance))
+    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "overview"):
+        super().__init__(timeout=180)
+        self.orig_ctx = orig_ctx
+        self.author_id = orig_ctx.author.id
+        self.add_item(HelpCategorySelect(bot_instance, current_cat))
+        self.add_item(HelpCommandSelect(bot_instance, current_cat))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -2021,7 +2452,7 @@ class AFTΞRHelp(commands.HelpCommand):
 
     async def send_bot_help(self, mapping):
         embed = build_help_category_embed(self.context.bot, "overview")
-        view = HelpCategoryView(self.context.bot, self.context.author.id)
+        view = HelpCategoryView(self.context.bot, self.context, "overview")
         await self.get_destination().send(embed=embed, view=view)
 
     async def send_command_help(self, command):
@@ -2055,7 +2486,7 @@ class AfterBot(commands.Bot):
         except Exception:
             logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
             raise
-        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton)
+        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton)
         logger.info("Ticket Dynamic Items: REGISTERED")
 
 
@@ -2357,8 +2788,11 @@ async def process_voice_rewards():
                 if accumulated >= VOICE_REWARD_INTERVAL_SECONDS:
                     chunks = accumulated // VOICE_REWARD_INTERVAL_SECONDS
                     accumulated = accumulated % VOICE_REWARD_INTERVAL_SECONDS
-                    potential = chunks * VOICE_REWARD_AMOUNT
-                    remaining_cap = max(0, VOICE_DAILY_CAP - daily_earned)
+                    has_booster = _has_active_perk(int(gid), int(uid), "voice_booster")
+                    mult = 2 if has_booster else 1
+                    potential = chunks * VOICE_REWARD_AMOUNT * mult
+                    effective_cap = VOICE_DAILY_CAP * mult
+                    remaining_cap = max(0, effective_cap - daily_earned)
                     reward_given = min(potential, remaining_cap)
 
                 if reward_given > 0:
@@ -2506,6 +2940,9 @@ async def on_ready():
 
     if not process_server_stats.is_running():
         process_server_stats.start()
+
+    if not process_birthdays.is_running():
+        process_birthdays.start()
 
     logger.info("================================")
     logger.info(
@@ -2686,10 +3123,19 @@ async def profile(ctx, member: discord.Member = None):
     total = get_voice_total(member.id, ctx.guild.id)
     level = calculate_level(total)
 
+    title_item = get_active_shop_item(ctx.guild.id, member.id, "profile_title")
+    title_line = ""
+    if title_item and title_item["custom_value"]:
+        try:
+            if datetime.fromisoformat(title_item["expires_at"]) > now_utc():
+                title_line = f"\n🏷️ Title: **{discord.utils.escape_markdown(title_item['custom_value'])}**"
+        except Exception:
+            pass
+
     embed = discord.Embed(
         title="✦ AFTΞRBOT PROFILE",
         description=(
-            f"Member: **{discord.utils.escape_markdown(member.display_name)}**"
+            f"Member: **{discord.utils.escape_markdown(member.display_name)}**{title_line}"
         ),
         color=discord.Color.blurple()
     )
@@ -3590,6 +4036,29 @@ async def shopadmin_active(ctx, member: discord.Member = None):
     await ctx.send(embed=embed)
 
 
+@shopadmin.command(name="setvip")
+@commands.has_permissions(administrator=True)
+async def shopadmin_setvip(ctx, role: discord.Role):
+    """Atur Role VIP yang diberikan saat member membeli item vip_role (Admin)."""
+    if role.is_default() or role.managed:
+        return await ctx.send(embed=make_econ_embed("❌ ROLE TIDAK VALID", "Pilih role biasa yang dapat dikelola bot.", ECON_COLOR_ERROR))
+
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO shop_guild_settings (guild_id, vip_role_id, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                vip_role_id = excluded.vip_role_id,
+                updated_at = excluded.updated_at""",
+            (str(ctx.guild.id), str(role.id), now_utc().isoformat())
+        )
+    await ctx.send(embed=make_econ_embed(
+        "✅ ROLE VIP DIATUR",
+        f"Pembeli item **Role VIP (`vip_role`)** sekarang akan otomatis mendapatkan role {role.mention}.",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
 @shopadmin.command(name="revoke")
 @is_admin_or_owner()
 async def shopadmin_revoke(ctx, purchase_id: int):
@@ -3655,7 +4124,7 @@ async def coinflip(ctx, pilihan: str, taruhan: str):
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
-    win_prob, tier_label, odds_text = get_bet_tier_info(bet)
+    win_prob, tier_label, odds_text = get_bet_tier_info(bet, ctx.author.id, ctx.guild.id if ctx.guild else None)
     gid = ctx.guild.id if ctx.guild else None
 
     async with get_user_lock(ctx.author.id):
@@ -3700,7 +4169,7 @@ async def dice(ctx, angka: int, taruhan: str):
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
-    win_prob, tier_label, odds_text = get_bet_tier_info(bet)
+    win_prob, tier_label, odds_text = get_bet_tier_info(bet, ctx.author.id, ctx.guild.id if ctx.guild else None)
     gid = ctx.guild.id if ctx.guild else None
 
     async with get_user_lock(ctx.author.id):
@@ -3755,7 +4224,7 @@ async def roulette(ctx, warna: str, taruhan: str):
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
-    win_prob, tier_label, odds_text = get_bet_tier_info(bet)
+    win_prob, tier_label, odds_text = get_bet_tier_info(bet, ctx.author.id, ctx.guild.id if ctx.guild else None)
     gid = ctx.guild.id if ctx.guild else None
 
     async with get_user_lock(ctx.author.id):
@@ -3819,7 +4288,7 @@ async def slot(ctx, taruhan: str):
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
-    win_prob, tier_label, odds_text = get_bet_tier_info(bet)
+    win_prob, tier_label, odds_text = get_bet_tier_info(bet, ctx.author.id, ctx.guild.id if ctx.guild else None)
     gid = ctx.guild.id if ctx.guild else None
 
     async with get_user_lock(ctx.author.id):
@@ -4103,7 +4572,7 @@ async def blackjack(ctx, taruhan: str):
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
-    win_prob, tier_label, odds_text = get_bet_tier_info(bet)
+    win_prob, tier_label, odds_text = get_bet_tier_info(bet, ctx.author.id, ctx.guild.id if ctx.guild else None)
     gid = ctx.guild.id if ctx.guild else None
 
     async with get_user_lock(ctx.author.id):
@@ -7478,6 +7947,369 @@ async def suggestadmin_reject(ctx, suggestion_id: int, *, catatan: str = None):
 
 
 
+
+# =========================================
+# BIRTHDAY SYSTEM
+# =========================================
+
+MONTH_NAMES_ID = {
+    1: "Januari", 2: "Februari", 3: "Maret", 4: "April",
+    5: "Mei", 6: "Juni", 7: "Juli", 8: "Agustus",
+    9: "September", 10: "Oktober", 11: "November", 12: "Desember",
+}
+BIRTHDAY_DEFAULT_CASH = 500
+
+
+@tasks.loop(minutes=15)
+async def process_birthdays():
+    now_jkt = now_utc().astimezone(JAKARTA)
+    day = now_jkt.day
+    month = now_jkt.month
+    year = now_jkt.year
+    now_iso = now_utc().isoformat()
+
+    with get_db() as db:
+        bday_rows = db.execute(
+            "SELECT user_id, last_celebrated_year FROM birthdays WHERE day = ? AND month = ?",
+            (day, month)
+        ).fetchall()
+        guild_cfgs = db.execute(
+            "SELECT guild_id, channel_id, reward_cash FROM birthday_settings WHERE channel_id IS NOT NULL"
+        ).fetchall()
+
+    if not bday_rows:
+        return
+
+    for b_row in bday_rows:
+        uid_int = int(b_row["user_id"])
+        uid = str(uid_int)
+        reward_granted = False
+
+        if int(b_row["last_celebrated_year"]) < year:
+            async with get_user_lock(uid_int):
+                with get_db_immediate() as db:
+                    fresh = db.execute(
+                        "SELECT last_celebrated_year FROM birthdays WHERE user_id = ?",
+                        (uid,)
+                    ).fetchone()
+                    if fresh and int(fresh["last_celebrated_year"]) < year:
+                        _ensure_econ_account_tx(db, uid, now_iso)
+                        db.execute(
+                            "UPDATE birthdays SET last_celebrated_year = ?, updated_at = ? WHERE user_id = ?",
+                            (year, now_iso, uid)
+                        )
+                        db.execute(
+                            "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                            (BIRTHDAY_DEFAULT_CASH, now_iso, uid)
+                        )
+                        acc_row = db.execute(
+                            "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                            (uid,)
+                        ).fetchone()
+                        _log_econ_tx(
+                            db, uid, "birthday_reward", BIRTHDAY_DEFAULT_CASH,
+                            int(acc_row["wallet"]), int(acc_row["bank"]),
+                            f"Hadiah ulang tahun ({day:02d}-{month:02d}-{year})",
+                            timestamp=now_iso
+                        )
+                        reward_granted = True
+
+        for gcfg in guild_cfgs:
+            guild = bot.get_guild(int(gcfg["guild_id"]))
+            if guild is None:
+                continue
+            member = guild.get_member(uid_int)
+            if member is None or member.bot:
+                continue
+            ch = guild.get_channel(int(gcfg["channel_id"]))
+            if ch is None:
+                continue
+
+            with get_db_immediate() as db:
+                cur = db.execute(
+                    "INSERT OR IGNORE INTO birthday_guild_logs (guild_id, user_id, year) VALUES (?, ?, ?)",
+                    (str(guild.id), uid, year)
+                )
+                if cur.rowcount == 0:
+                    continue
+
+            embed = make_econ_embed(
+                "🎂 SELAMAT ULANG TAHUN!",
+                (
+                    f"Hari ini adalah hari spesial untuk {member.mention}!\n\n"
+                    f"Semoga panjang umur, sehat selalu, dan makin betah di **{guild.name}**!\n"
+                    + (f"🎁 Hadiah Ulang Tahun: **+{format_cash(BIRTHDAY_DEFAULT_CASH)}** telah masuk ke Wallet!" if reward_granted else "")
+                ),
+                color=ECON_COLOR_ACCENT
+            )
+            embed.set_thumbnail(url=member.display_avatar.url)
+            embed.set_footer(text="AFTΞRBOT • Birthday System")
+            try:
+                await ch.send(
+                    content=member.mention,
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions(users=True)
+                )
+            except discord.HTTPException:
+                pass
+
+
+@process_birthdays.before_loop
+async def before_process_birthdays():
+    await bot.wait_until_ready()
+
+
+@bot.group(name="birthday", aliases=["bday", "ultah"], invoke_without_command=True)
+async def birthday_cmd(ctx):
+    """Lihat daftar ulang tahun member di server ini."""
+    if ctx.guild is None:
+        return
+    with get_db() as db:
+        mine = db.execute("SELECT day, month FROM birthdays WHERE user_id = ?", (str(ctx.author.id),)).fetchone()
+        all_rows = db.execute("SELECT user_id, day, month FROM birthdays ORDER BY month ASC, day ASC").fetchall()
+        cfg = db.execute("SELECT channel_id FROM birthday_settings WHERE guild_id = ?", (str(ctx.guild.id),)).fetchone()
+
+    my_txt = f"**{mine['day']:02d} {MONTH_NAMES_ID[mine['month']]}**" if mine else "Belum diatur (`!birthday set DD-MM`)"
+    ch_txt = f"<#{cfg['channel_id']}>" if (cfg and cfg["channel_id"]) else "Belum diatur Admin"
+
+    server_bdays = []
+    for r in all_rows:
+        m = ctx.guild.get_member(int(r["user_id"]))
+        if m and not m.bot:
+            server_bdays.append(f"• **{r['day']:02d} {MONTH_NAMES_ID[r['month']]}** — {m.display_name}")
+
+    embed = make_econ_embed(
+        "🎂 BIRTHDAY SYSTEM",
+        (
+            f"**Ulang Tahun Kamu:** {my_txt}\n"
+            f"**Channel Ucapan:** {ch_txt}\n"
+            f"**Hadiah Otomatis:** {format_cash(BIRTHDAY_DEFAULT_CASH)}"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(
+        name="Daftar Ulang Tahun Server",
+        value="\n".join(server_bdays[:15]) if server_bdays else "Belum ada member yang mendaftarkan ulang tahun.",
+        inline=False
+    )
+    embed.add_field(
+        name="Command",
+        value=(
+            "`!birthday set DD-MM` — Simpan tanggal lahirmu (contoh: `!birthday set 15-08`)\n"
+            "`!birthday remove` — Hapus data ulang tahunmu\n"
+            "`!birthday channel #channel` — Atur channel ucapan (Admin)"
+        ),
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@birthday_cmd.command(name="set")
+async def birthday_set(ctx, tanggal: str):
+    """Simpan tanggal ulang tahunmu dengan format DD-MM (contoh: 15-08)."""
+    clean = tanggal.strip().replace("/", "-")
+    match = re.fullmatch(r"(\d{1,2})-(\d{1,2})", clean)
+    if not match:
+        return await ctx.send(embed=make_econ_embed("❌ FORMAT SALAH", "Gunakan format `DD-MM`.\nContoh: `!birthday set 15-08`", ECON_COLOR_ERROR))
+
+    day, month = int(match.group(1)), int(match.group(2))
+    try:
+        datetime(2024, month, day)  # 2024 kabisat agar 29-02 valid
+    except ValueError:
+        return await ctx.send(embed=make_econ_embed("❌ TANGGAL TIDAK VALID", "Tanggal atau bulan tidak valid.", ECON_COLOR_ERROR))
+
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO birthdays (user_id, day, month, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                day = excluded.day,
+                month = excluded.month,
+                updated_at = excluded.updated_at""",
+            (str(ctx.author.id), day, month, now_utc().isoformat())
+        )
+    await ctx.send(embed=make_econ_embed(
+        "🎂 TANGGAL LAHIR DISIMPAN",
+        f"Ulang tahunmu disimpan pada **{day:02d} {MONTH_NAMES_ID[month]}**!",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@birthday_cmd.command(name="remove", aliases=["hapus"])
+async def birthday_remove(ctx):
+    """Hapus tanggal ulang tahunmu dari bot."""
+    with get_db_immediate() as db:
+        cur = db.execute("DELETE FROM birthdays WHERE user_id = ?", (str(ctx.author.id),))
+    if cur.rowcount == 0:
+        return await ctx.send(embed=make_econ_embed("ℹ️ TIDAK ADA DATA", "Kamu belum menyimpan tanggal ulang tahun.", ECON_COLOR_DARK))
+    await ctx.send(embed=make_econ_embed("✅ DATA DIHAPUS", "Tanggal ulang tahunmu telah dihapus.", color=ECON_COLOR_ACCENT))
+
+
+@birthday_cmd.command(name="channel")
+@commands.has_permissions(administrator=True)
+async def birthday_channel(ctx, channel: discord.TextChannel | None = None):
+    """Atur channel ucapan ulang tahun (Admin)."""
+    ch_id = str(channel.id) if channel else None
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO birthday_settings (guild_id, channel_id, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET channel_id = excluded.channel_id, updated_at = excluded.updated_at""",
+            (str(ctx.guild.id), ch_id, now_utc().isoformat())
+        )
+    msg = f"Ucapan ulang tahun otomatis dikirim ke {channel.mention}." if channel else "Channel ucapan ulang tahun dinonaktifkan."
+    await ctx.send(embed=make_econ_embed("✅ BIRTHDAY CHANNEL", msg, color=ECON_COLOR_ACCENT))
+
+
+# =========================================
+# POLL / VOTING SYSTEM
+# =========================================
+
+def _build_poll_embed(poll_row: dict, vote_counts: dict[int, int]) -> discord.Embed:
+    options = json.loads(poll_row["options_json"])
+    total_votes = sum(vote_counts.values())
+    is_closed = int(poll_row["closed"]) == 1
+
+    lines = []
+    for idx, opt in enumerate(options):
+        cnt = vote_counts.get(idx, 0)
+        pct = (cnt / total_votes * 100) if total_votes > 0 else 0.0
+        filled = int(round((pct / 100) * 10))
+        bar = "█" * filled + "░" * (10 - filled)
+        lines.append(f"**{idx + 1}. {opt}**\n`[{bar}]` **{pct:.0f}%** ({cnt} suara)")
+
+    status_txt = "🔒 Voting Ditutup" if is_closed else "🟢 Voting Terbuka"
+    embed = make_econ_embed(
+        f"📊 POLL #{poll_row['id']} • {poll_row['question']}",
+        "\n\n".join(lines),
+        color=ECON_COLOR_DARK if is_closed else ECON_COLOR_ACCENT
+    )
+    embed.add_field(name="Total Pemilih", value=f"**{total_votes}** orang", inline=True)
+    embed.add_field(name="Status", value=status_txt, inline=True)
+    embed.add_field(name="Pembuat", value=f"<@{poll_row['author_id']}>", inline=True)
+    embed.set_footer(text="AFTΞRBOT • Poll System (Klik tombol di bawah untuk memilih)")
+    return embed
+
+
+class PollOptionButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_poll:vote:(?P<poll_id>\d+):(?P<option_idx>\d+)"
+):
+    def __init__(self, poll_id: int, option_idx: int, label: str = "Opsi"):
+        super().__init__(
+            discord.ui.Button(
+                label=f"{option_idx + 1}. {label}"[:80],
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"afterbot_poll:vote:{poll_id}:{option_idx}"
+            )
+        )
+        self.poll_id = poll_id
+        self.option_idx = option_idx
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("poll_id")), int(match.group("option_idx")), label=item.label or "Opsi")
+
+    async def callback(self, interaction: discord.Interaction):
+        uid = str(interaction.user.id)
+        with get_db_immediate() as db:
+            p_row = db.execute("SELECT * FROM polls WHERE id = ?", (self.poll_id,)).fetchone()
+            if not p_row:
+                return await interaction.response.send_message("Polling tidak ditemukan.", ephemeral=True)
+            if int(p_row["closed"]) == 1:
+                return await interaction.response.send_message("Polling ini sudah ditutup.", ephemeral=True)
+
+            existing = db.execute(
+                "SELECT option_idx FROM poll_votes WHERE poll_id = ? AND user_id = ?",
+                (self.poll_id, uid)
+            ).fetchone()
+            if existing and int(existing["option_idx"]) == self.option_idx:
+                db.execute(
+                    "DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?",
+                    (self.poll_id, uid)
+                )
+            else:
+                db.execute(
+                    """INSERT INTO poll_votes (poll_id, user_id, option_idx)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(poll_id, user_id) DO UPDATE SET option_idx = excluded.option_idx""",
+                    (self.poll_id, uid, self.option_idx)
+                )
+
+            rows = db.execute(
+                "SELECT option_idx, COUNT(*) AS c FROM poll_votes WHERE poll_id = ? GROUP BY option_idx",
+                (self.poll_id,)
+            ).fetchall()
+            counts = {int(r["option_idx"]): int(r["c"]) for r in rows}
+
+        embed = _build_poll_embed(dict(p_row), counts)
+        await interaction.response.edit_message(embed=embed)
+
+
+@bot.command(name="poll")
+async def poll_command(ctx, *, konten: str):
+    """Buat voting cepat. Format: !poll Pertanyaan | Opsi 1 | Opsi 2 ..."""
+    if ctx.guild is None:
+        return
+    parts = [p.strip() for p in konten.split("|") if p.strip()]
+    if len(parts) < 3:
+        return await ctx.send(embed=make_econ_embed(
+            "❌ FORMAT POLL SALAH",
+            "Minimal masukkan **pertanyaan** dan **2 pilihan** dipisah tanda `|`.\nContoh: `!poll Jam mabar? | 19.00 | 20.00 | 21.00`",
+            ECON_COLOR_ERROR
+        ))
+
+    question = parts[0][:200]
+    options = [o[:70] for o in parts[1:9]]
+
+    with get_db_immediate() as db:
+        cur = db.execute(
+            """INSERT INTO polls (guild_id, channel_id, author_id, question, options_json, closed, created_at)
+            VALUES (?, ?, ?, ?, ?, 0, ?)""",
+            (str(ctx.guild.id), str(ctx.channel.id), str(ctx.author.id), question, json.dumps(options), now_utc().isoformat())
+        )
+        pid = cur.lastrowid
+        p_row = dict(db.execute("SELECT * FROM polls WHERE id = ?", (pid,)).fetchone())
+
+    embed = _build_poll_embed(p_row, {})
+    view = discord.ui.View(timeout=None)
+    for idx, opt in enumerate(options):
+        view.add_item(PollOptionButton(pid, idx, opt))
+
+    msg = await ctx.send(embed=embed, view=view)
+    with get_db_immediate() as db:
+        db.execute("UPDATE polls SET message_id = ? WHERE id = ?", (str(msg.id), pid))
+
+
+@bot.command(name="pollclose")
+async def pollclose_command(ctx, poll_id: int):
+    """Tutup polling berdasarkan ID (Pembuat poll atau Admin)."""
+    with get_db_immediate() as db:
+        p_row = db.execute("SELECT * FROM polls WHERE id = ? AND guild_id = ?", (poll_id, str(ctx.guild.id))).fetchone()
+        if not p_row:
+            return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Poll `#{poll_id}` tidak ditemukan.", ECON_COLOR_ERROR))
+        if int(p_row["author_id"]) != ctx.author.id and not ctx.author.guild_permissions.administrator:
+            return await ctx.send(embed=make_econ_embed("⛔ AKSES DITOLAK", "Hanya pembuat poll atau Admin yang bisa menutup poll ini.", ECON_COLOR_ERROR))
+        db.execute("UPDATE polls SET closed = 1 WHERE id = ?", (poll_id,))
+        updated = dict(db.execute("SELECT * FROM polls WHERE id = ?", (poll_id,)).fetchone())
+        rows = db.execute(
+            "SELECT option_idx, COUNT(*) AS c FROM poll_votes WHERE poll_id = ? GROUP BY option_idx",
+            (poll_id,)
+        ).fetchall()
+        counts = {int(r["option_idx"]): int(r["c"]) for r in rows}
+
+    ch = ctx.guild.get_channel(int(updated["channel_id"]))
+    if ch and updated["message_id"]:
+        try:
+            msg = await ch.fetch_message(int(updated["message_id"]))
+            embed = _build_poll_embed(updated, counts)
+            await msg.edit(embed=embed, view=None)
+        except discord.HTTPException:
+            pass
+    await ctx.send(embed=make_econ_embed("🔒 POLL DITUTUP", f"Poll `#{poll_id}` telah ditutup.", color=ECON_COLOR_DARK))
+
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
@@ -7523,7 +8355,7 @@ if __name__ == "__main__":
     print("Level     : OK (negative balance enabled)")
     print("Economy   : OK (AFTH Cash Global)")
     print("Shop      : OK (5 Items + Auto Expiry)")
-    print("Extras    : OK (Quest, Duel, LevelReward, Ticket+Transcript, Giveaway, TempVoice, RolePanel, AFK, Stats, Suggest)")
+    print("Extras    : OK (Quest, Duel, LevelReward, Ticket+Transcript, Giveaway, TempVoice, RolePanel, AFK, Stats, Suggest, Birthday, Poll)")
     print("Moderation: OK")
     print("AutoDetect: CONFIGURABLE")
     print("Developer : OWNER ID ONLY")
