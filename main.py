@@ -589,6 +589,71 @@ def init_database():
             PRIMARY KEY (guild_id, channel_id)
         )""")
 
+        # Cash Drop tables
+        db.execute("""CREATE TABLE IF NOT EXISTS cash_drops (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            sender_id TEXT NOT NULL,
+            total_amount INTEGER NOT NULL,
+            max_claims INTEGER NOT NULL,
+            claimed_count INTEGER NOT NULL DEFAULT 0,
+            remaining_amount INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS cash_drop_claims (
+            drop_id INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            claimed_at TEXT NOT NULL,
+            PRIMARY KEY (drop_id, user_id)
+        )""")
+
+        # Marriage / Couple table
+        db.execute("""CREATE TABLE IF NOT EXISTS marriages (
+            user_id TEXT PRIMARY KEY,
+            partner_id TEXT NOT NULL,
+            married_at TEXT NOT NULL,
+            ring_key TEXT NOT NULL DEFAULT 'silver'
+        )""")
+        try:
+            db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
+        except sqlite3.OperationalError:
+            pass
+
+        # RPG, Weapon, Item & Pet tables
+        db.execute("""CREATE TABLE IF NOT EXISTS rpg_profiles (
+            user_id TEXT PRIMARY KEY,
+            rpg_level INTEGER NOT NULL DEFAULT 1,
+            xp INTEGER NOT NULL DEFAULT 0,
+            equipped_weapon TEXT,
+            equipped_armor TEXT,
+            equipped_pet TEXT,
+            wins INTEGER NOT NULL DEFAULT 0,
+            losses INTEGER NOT NULL DEFAULT 0,
+            monsters_slain INTEGER NOT NULL DEFAULT 0,
+            last_battle_at TEXT,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS rpg_inventory (
+            user_id TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (user_id, item_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS rpg_pets (
+            user_id TEXT NOT NULL,
+            pet_key TEXT NOT NULL,
+            pet_name TEXT NOT NULL,
+            pet_level INTEGER NOT NULL DEFAULT 1,
+            pet_xp INTEGER NOT NULL DEFAULT 0,
+            hunger INTEGER NOT NULL DEFAULT 100,
+            PRIMARY KEY (user_id, pet_key)
+        )""")
+
 
 # =========================================
 # HELPERS
@@ -909,6 +974,12 @@ def get_bet_tier_info(bet: int, user_id: int = None, guild_id: int = None) -> tu
     if _has_active_perk(guild_id, user_id, "lucky_charm"):
         prob = min(0.95, prob + 0.05)
         desc = f"{desc} (+5% 🍀 Lucky Charm)"
+    if user_id is not None:
+        _m_ring = _get_marriage_ring(user_id)
+        if _m_ring and _m_ring.get("game_win_pct", 0) > 0:
+            _gpct = int(_m_ring["game_win_pct"])
+            prob = min(0.95, prob + (_gpct / 100.0))
+            desc = f"{desc} (+{_gpct}% {_m_ring['emoji']} Ring)"
     return prob, tier, desc
 
 
@@ -2056,15 +2127,16 @@ HELP_CATEGORIES = [
         "deposit", "withdraw", "send", "richest",
         "gamestats", "transactions"
     ]),
-    ("games", "🎮 Mini Games & Duel", "Mini games taruhan AFTH Cash dan duel PvP antar member.", [
-        "coinflip", "dice", "roulette", "slot", "blackjack", "duel"
+    ("games", "🎮 Mini Games, RPG & War", "Mini games, trivia, cash drop, pet, battle monster & PvP war.", [
+        "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+        "trivia", "drop", "rpg", "pet", "battle", "war"
     ]),
     ("shop", "🛍️ AFTH Shop", "Toko item eksklusif berjangka waktu dan manajemen inventaris.", [
         "shop", "buy", "inventory", "shopadmin"
     ]),
-    ("level_ticket", "📊 Profil, Level, Ticket & Giveaway", "Statistik voice, level reward, ticket order, dan giveaway.", [
-        "profile", "leaderboard", "voicetime", "levelreward", "ticket", "ticketadmin",
-        "gstart", "gend", "greroll", "glist"
+    ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, cincin nikah, level reward, ticket, dan giveaway.", [
+        "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce",
+        "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist"
     ]),
     ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, temp voice, self-role, AFK, poll, birthday, saran, stats & moderasi.", [
         "welcome", "goodbye", "tempvoice", "rolepanel", "afk", "birthday",
@@ -2183,6 +2255,24 @@ HELP_COMMAND_INPUTS = {
         ("taruhan", "Jumlah Taruhan", "Contoh: 500", True, 30),
         ("mode", "Mode (coinflip atau dice)", "coinflip", False, 15),
     ],
+    "drop": [
+        ("jumlah", "Total AFTH Cash yang Dijatuhkan", "Contoh: 5000", True, 30),
+        ("kuota", "Jumlah Penerima Tercepat (1 - 20)", "5", False, 5),
+    ],
+    "marry": [
+        ("pasangan", "Target Pasangan (@username atau User ID)", "Contoh: @pasangan", True, 60),
+        ("kode_cincin", "Kode Cincin (opsional: silver/amethyst/obsidian/celestial/eternal)", "Kosongkan untuk pilih lewat menu", False, 30),
+    ],
+    "upgradering": [
+        ("kode_cincin", "Kode Cincin Baru (amethyst/obsidian/celestial/eternal)", "Contoh: obsidian", True, 30),
+    ],
+    "battle": [
+        ("kesulitan", "Tingkat (easy / medium / hard / boss)", "easy", False, 15),
+    ],
+    "war": [
+        ("lawan", "Lawan War (@username atau User ID)", "Contoh: @teman", True, 60),
+        ("taruhan", "Taruhan (0 untuk duel gratis)", "0", False, 30),
+    ],
     "buy": [
         ("item_key", "Kode Item Shop", "custom_role / voice_booster / lucky_charm / vip_role", True, 40),
         ("durasi", "Durasi Hari (1, 3, 7, atau 30)", "1 / 3 / 7 / 30", True, 5),
@@ -2279,6 +2369,19 @@ async def _execute_help_command(
             opp = await commands.MemberConverter().convert(orig_ctx, inputs["lawan"])
             mode = (inputs.get("mode") or "coinflip").strip() or "coinflip"
             args = [opp, inputs["taruhan"], mode]
+        elif cmd_name == "drop":
+            kuota = int((inputs.get("kuota") or "1").strip() or "1")
+            args = [inputs["jumlah"], kuota]
+        elif cmd_name == "marry":
+            target = await commands.MemberConverter().convert(orig_ctx, inputs["pasangan"])
+            args = [target]
+        elif cmd_name == "battle":
+            diff = (inputs.get("kesulitan") or "easy").strip() or "easy"
+            args = [diff]
+        elif cmd_name == "war":
+            opp = await commands.MemberConverter().convert(orig_ctx, inputs["lawan"])
+            bet_raw = (inputs.get("taruhan") or "0").strip() or "0"
+            args = [opp, bet_raw]
         elif cmd_name == "buy":
             dur = int(inputs["durasi"])
             val = (inputs.get("nilai") or "").strip()
@@ -2495,7 +2598,7 @@ class AfterBot(commands.Bot):
         except Exception:
             logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
             raise
-        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton)
+        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton, CashDropButton)
         logger.info("Ticket Dynamic Items: REGISTERED")
 
 
@@ -2799,8 +2902,10 @@ async def process_voice_rewards():
                     accumulated = accumulated % VOICE_REWARD_INTERVAL_SECONDS
                     has_booster = _has_active_perk(int(gid), int(uid), "voice_booster")
                     mult = 2 if has_booster else 1
-                    potential = chunks * VOICE_REWARD_AMOUNT * mult
-                    effective_cap = VOICE_DAILY_CAP * mult
+                    ring_info = _get_marriage_ring(int(uid), db=db)
+                    ring_voice_mult = 1.0 + (ring_info.get("voice_pct", 0) / 100.0 if ring_info else 0.0)
+                    potential = int(chunks * VOICE_REWARD_AMOUNT * mult * ring_voice_mult)
+                    effective_cap = int(VOICE_DAILY_CAP * mult * ring_voice_mult)
                     remaining_cap = max(0, effective_cap - daily_earned)
                     reward_given = min(potential, remaining_cap)
 
@@ -3150,7 +3255,22 @@ async def profile(ctx, member: discord.Member = None):
     )
 
     embed.set_thumbnail(url=member.display_avatar.url)
+    with get_db() as db:
+        mar_row = db.execute("SELECT partner_id, married_at, ring_key FROM marriages WHERE user_id = ?", (str(member.id),)).fetchone()
+        rpg_row = db.execute("SELECT rpg_level, equipped_weapon, equipped_pet FROM rpg_profiles WHERE user_id = ?", (str(member.id),)).fetchone()
+
     embed.add_field(name="🏆 Level", value=f"**{level}**", inline=True)
+    if mar_row:
+        r_key = mar_row["ring_key"] if "ring_key" in mar_row.keys() and mar_row["ring_key"] in MARRIAGE_RINGS else "silver"
+        r_obj = MARRIAGE_RINGS[r_key]
+        embed.add_field(
+            name="💍 Pasangan",
+            value=f"<@{mar_row['partner_id']}>\n{r_obj['emoji']} **{r_obj['name']}** (`{r_obj['shape']}`)",
+            inline=True
+        )
+    if rpg_row:
+        pet_txt = RPG_PETS[rpg_row["equipped_pet"]]["name"] if rpg_row["equipped_pet"] in RPG_PETS else "-"
+        embed.add_field(name="⚔️ RPG", value=f"Lv.{rpg_row['rpg_level']} • {pet_txt}", inline=True)
     embed.add_field(
         name="🎧 Total Voice",
         value=format_time(total),
@@ -3365,7 +3485,10 @@ async def daily(ctx):
                 streak = 1
 
             bonus = min(DAILY_STREAK_MAX_BONUS, max(0, streak - 1) * DAILY_STREAK_BONUS)
-            reward = DAILY_BASE_REWARD + bonus
+            base_daily = DAILY_BASE_REWARD + bonus
+            ring_info = _get_marriage_ring(ctx.author.id, db=db)
+            ring_bonus = int(base_daily * (ring_info.get("daily_work_pct", 0) / 100.0)) if ring_info else 0
+            reward = base_daily + ring_bonus
             next_available = (now + timedelta(hours=DAILY_COOLDOWN_HOURS)).isoformat()
 
             db.execute(
@@ -3405,6 +3528,8 @@ async def daily(ctx):
     )
     embed.add_field(name="🎁 Bonus Dasar", value=format_cash(DAILY_BASE_REWARD), inline=True)
     embed.add_field(name="⚡ Streak Bonus", value=f"+{format_cash(bonus)} (Hari #{streak})", inline=True)
+    if ring_bonus > 0 and ring_info:
+        embed.add_field(name=f"{ring_info['emoji']} Efek Cincin (+{ring_info['daily_work_pct']}%)", value=f"+{format_cash(ring_bonus)}", inline=True)
     embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=False)
     await ctx.send(embed=embed)
 
@@ -3449,7 +3574,10 @@ async def work(ctx):
                     return await ctx.send(embed=embed)
 
             job_title, job_desc = SECURE_RNG.choice(WORK_JOBS)
-            reward = SECURE_RNG.randint(WORK_MIN_REWARD, WORK_MAX_REWARD)
+            base_work = SECURE_RNG.randint(WORK_MIN_REWARD, WORK_MAX_REWARD)
+            ring_info = _get_marriage_ring(ctx.author.id, db=db)
+            ring_work_bonus = int(base_work * (ring_info.get("daily_work_pct", 0) / 100.0)) if ring_info else 0
+            reward = base_work + ring_work_bonus
             next_available = (now + timedelta(minutes=WORK_COOLDOWN_MINUTES)).isoformat()
 
             db.execute(
@@ -3484,6 +3612,8 @@ async def work(ctx):
         f"Sebagai **{job_title}**, Anda {job_desc} dan memperoleh **{format_cash(reward)}**.",
         color=ECON_COLOR_ACCENT
     )
+    if ring_work_bonus > 0 and ring_info:
+        embed.add_field(name=f"{ring_info['emoji']} Efek Cincin (+{ring_info['daily_work_pct']}%)", value=f"+{format_cash(ring_work_bonus)}", inline=True)
     embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=True)
     embed.add_field(name="⏱️ Cooldown", value=f"{WORK_COOLDOWN_MINUTES} menit", inline=True)
     await ctx.send(embed=embed)
@@ -8901,6 +9031,1273 @@ async def stylechannels_undo(ctx):
     ))
 
 
+
+# =========================================
+# CASH DROP (AMPLOP REBUTAN)
+# =========================================
+
+class CashDropButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"afterbot_drop:claim:(?P<drop_id>\d+)"
+):
+    def __init__(self, drop_id: int):
+        super().__init__(
+            discord.ui.Button(
+                label="💰 Rebut Cepat!",
+                style=discord.ButtonStyle.success,
+                custom_id=f"afterbot_drop:claim:{drop_id}"
+            )
+        )
+        self.drop_id = drop_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match.group("drop_id")))
+
+    async def callback(self, interaction: discord.Interaction):
+        uid = str(interaction.user.id)
+        now_iso = now_utc().isoformat()
+
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                d_row = db.execute("SELECT * FROM cash_drops WHERE id = ?", (self.drop_id,)).fetchone()
+                if not d_row:
+                    return await interaction.response.send_message("Drop ini tidak ditemukan.", ephemeral=True)
+                if int(d_row["sender_id"]) == interaction.user.id:
+                    return await interaction.response.send_message("Kamu tidak bisa merebut drop milikmu sendiri!", ephemeral=True)
+                if int(d_row["claimed_count"]) >= int(d_row["max_claims"]) or int(d_row["remaining_amount"]) <= 0:
+                    return await interaction.response.send_message("Yah, amplop ini sudah habis direbut orang lain!", ephemeral=True)
+
+                already = db.execute(
+                    "SELECT 1 FROM cash_drop_claims WHERE drop_id = ? AND user_id = ?",
+                    (self.drop_id, uid)
+                ).fetchone()
+                if already:
+                    return await interaction.response.send_message("Kamu sudah mengambil bagian dari amplop ini!", ephemeral=True)
+
+                slots_left = int(d_row["max_claims"]) - int(d_row["claimed_count"])
+                rem = int(d_row["remaining_amount"])
+                if slots_left <= 1:
+                    share = rem
+                else:
+                    avg = rem // slots_left
+                    low = max(1, int(avg * 0.6))
+                    high = max(low, min(rem - (slots_left - 1), int(avg * 1.4)))
+                    share = SECURE_RNG.randint(low, high)
+
+                _ensure_econ_account_tx(db, uid, now_iso)
+                db.execute(
+                    "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                    (share, now_iso, uid)
+                )
+                acc_row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "cash_drop_claim", share,
+                    int(acc_row["wallet"]), int(acc_row["bank"]),
+                    f"Rebut Cash Drop #{self.drop_id}",
+                    related_user_id=d_row["sender_id"], guild_id=d_row["guild_id"], timestamp=now_iso
+                )
+                db.execute(
+                    "INSERT INTO cash_drop_claims (drop_id, user_id, amount, claimed_at) VALUES (?, ?, ?, ?)",
+                    (self.drop_id, uid, share, now_iso)
+                )
+                new_claimed = int(d_row["claimed_count"]) + 1
+                new_rem = rem - share
+                db.execute(
+                    "UPDATE cash_drops SET claimed_count = ?, remaining_amount = ? WHERE id = ?",
+                    (new_claimed, new_rem, self.drop_id)
+                )
+                claims = db.execute(
+                    "SELECT user_id, amount FROM cash_drop_claims WHERE drop_id = ?",
+                    (self.drop_id,)
+                ).fetchall()
+
+        finished = new_claimed >= int(d_row["max_claims"]) or new_rem <= 0
+        winners_lines = [f"• <@{c['user_id']}>: **+{format_cash(int(c['amount']))}**" for c in claims]
+        embed = make_econ_embed(
+            "🧧 AMPLOP REBUTAN HABIS!" if finished else "🧧 CASH DROP • REBUT CEPAT!",
+            (
+                f"Dari: <@{d_row['sender_id']}>\n"
+                f"Total Hadiah: **{format_cash(int(d_row['total_amount']))}** ({new_claimed}/{d_row['max_claims']} penerima)\n\n"
+                + "\n".join(winners_lines)
+            ),
+            color=ECON_COLOR_DARK if finished else ECON_COLOR_ACCENT
+        )
+        if finished:
+            view = discord.ui.View(timeout=None)
+            view.add_item(discord.ui.Button(label="🧧 Amplop Habis", style=discord.ButtonStyle.secondary, disabled=True))
+            await interaction.response.edit_message(embed=embed, view=view)
+        else:
+            await interaction.response.edit_message(embed=embed)
+        await interaction.followup.send(f"💰 Kamu berhasil merebut **{format_cash(share)}**!", ephemeral=True)
+
+
+@bot.command(name="drop")
+async def drop_command(ctx, jumlah: str, kuota: int = 1):
+    """Jatuhkan amplop AFTH Cash di chat untuk direbut cepat. Contoh: !drop 5000 5"""
+    if ctx.guild is None:
+        return
+    if kuota < 1 or kuota > 20:
+        return await ctx.send(embed=make_econ_embed("❌ KUOTA TIDAK VALID", "Kuota penerima harus `1` sampai `20` orang.", ECON_COLOR_ERROR))
+
+    acc = get_econ_account(ctx.author.id)
+    try:
+        amount = parse_amount(jumlah, acc["wallet"])
+    except ValueError as err:
+        return await ctx.send(embed=make_econ_embed("❌ INPUT TIDAK VALID", str(err), ECON_COLOR_ERROR))
+
+    if amount < max(100, kuota * 10):
+        return await ctx.send(embed=make_econ_embed("❌ JUMLAH TERLALU KECIL", f"Minimal drop adalah **{format_cash(max(100, kuota * 10))}**.", ECON_COLOR_ERROR))
+
+    now_iso = now_utc().isoformat()
+    uid = str(ctx.author.id)
+    gid = str(ctx.guild.id)
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            _ensure_econ_account_tx(db, uid, now_iso)
+            cur = db.execute(
+                "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+                (amount, now_iso, uid, amount)
+            )
+            if cur.rowcount == 0:
+                return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Wallet kamu tidak cukup untuk drop **{format_cash(amount)}**.", ECON_COLOR_ERROR))
+            acc_after = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "cash_drop_send", -amount,
+                int(acc_after["wallet"]), int(acc_after["bank"]),
+                f"Drop {amount} AFTH Cash untuk {kuota} orang",
+                guild_id=gid, timestamp=now_iso
+            )
+            cur_drop = db.execute(
+                """INSERT INTO cash_drops
+                (guild_id, channel_id, sender_id, total_amount, max_claims, claimed_count, remaining_amount, created_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?)""",
+                (gid, str(ctx.channel.id), uid, amount, kuota, amount, now_iso)
+            )
+            drop_id = cur_drop.lastrowid
+
+    embed = make_econ_embed(
+        "🧧 CASH DROP • REBUT CEPAT!",
+        (
+            f"{ctx.author.mention} menjatuhkan **{format_cash(amount)}**!\n"
+            f"Klik tombol di bawah untuk merebutnya (**{kuota} orang tercepat**)."
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    view = discord.ui.View(timeout=None)
+    view.add_item(CashDropButton(drop_id))
+    await ctx.send(embed=embed, view=view)
+
+
+# =========================================
+# TRIVIA BERHADIAH
+# =========================================
+
+TRIVIA_QUESTIONS = [
+    ("Apa planet terbesar di tata surya kita?", ["Jupiter", "Saturnus", "Neptunus", "Mars"], 0),
+    ("Mata uang resmi negara Jepang adalah...", ["Yuan", "Won", "Yen", "Baht"], 2),
+    ("Dalam game Roblox, mata uang premiumnya disebut...", ["V-Bucks", "Robux", "Diamonds", "Coins"], 1),
+    ("Berapa jumlah provinsi di Indonesia saat ini?", ["34", "36", "38", "40"], 2),
+    ("Siapa pencipta karakter Mario Bros?", ["Hideo Kojima", "Shigeru Miyamoto", "Gabe Newell", "Notch"], 1),
+    ("Gunung tertinggi di Indonesia adalah...", ["Semeru", "Rinjani", "Puncak Jaya", "Kerinci"], 2),
+    ("Bahasa pemrograman utama yang digunakan oleh AFTΞRBOT adalah...", ["Java", "Python", "C++", "Ruby"], 1),
+    ("Berapa hasil dari 15 × 12?", ["160", "170", "180", "190"], 2),
+    ("Apa kepanjangan dari CPU?", ["Central Processing Unit", "Computer Personal Unit", "Central Power Unit", "Core Program Unit"], 0),
+    ("Negara dengan julukan Negeri Tirai Bambu adalah...", ["Jepang", "Korea Selatan", "Tiongkok", "Thailand"], 2),
+    ("Game Minecraft awalnya dibuat oleh...", ["Notch", "Roblox Corp", "Valve", "Epic Games"], 0),
+    ("Samudra terluas di dunia adalah...", ["Atlantik", "Hindia", "Pasifik", "Arktik"], 2),
+    ("Berapa hari dalam tahun kabisat?", ["364", "365", "366", "367"], 2),
+    ("Simbol kimia untuk emas adalah...", ["Ag", "Au", "Fe", "Cu"], 1),
+    ("Ibukota negara Australia adalah...", ["Sydney", "Melbourne", "Canberra", "Perth"], 2),
+]
+
+_ACTIVE_TRIVIA_CHANNELS: set[int] = set()
+
+
+class TriviaView(discord.ui.View):
+    def __init__(self, channel_id: int, guild_id: int, question: str, options: list[str], correct_idx: int, reward: int):
+        super().__init__(timeout=25)
+        self.channel_id = channel_id
+        self.guild_id = guild_id
+        self.question = question
+        self.options = options
+        self.correct_idx = correct_idx
+        self.reward = reward
+        self.answered_users: set[int] = set()
+        self.solved = False
+        self.message: discord.Message | None = None
+
+        labels = ["A", "B", "C", "D"]
+        for i, opt in enumerate(options):
+            btn = discord.ui.Button(label=f"{labels[i]}. {opt}"[:80], style=discord.ButtonStyle.secondary, custom_id=f"trivia_opt_{i}")
+            btn.callback = self._make_callback(i)
+            self.add_item(btn)
+
+    def _make_callback(self, idx: int):
+        async def cb(interaction: discord.Interaction):
+            if self.solved:
+                return await interaction.response.send_message("Pertanyaan ini sudah terjawab!", ephemeral=True)
+            if interaction.user.id in self.answered_users:
+                return await interaction.response.send_message("Kamu sudah mencoba menjawab pertanyaan ini!", ephemeral=True)
+
+            self.answered_users.add(interaction.user.id)
+            if idx != self.correct_idx:
+                return await interaction.response.send_message("❌ Jawaban salah! Coba lagi lain kali.", ephemeral=True)
+
+            self.solved = True
+            _ACTIVE_TRIVIA_CHANNELS.discard(self.channel_id)
+            for child in self.children:
+                child.disabled = True
+
+            now_iso = now_utc().isoformat()
+            uid = str(interaction.user.id)
+            async with get_user_lock(interaction.user.id):
+                with get_db_immediate() as db:
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    db.execute(
+                        "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                        (self.reward, now_iso, uid)
+                    )
+                    acc_row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                    _log_econ_tx(
+                        db, uid, "trivia_win", self.reward,
+                        int(acc_row["wallet"]), int(acc_row["bank"]),
+                        "Menang Trivia Berhadiah",
+                        guild_id=str(self.guild_id), timestamp=now_iso
+                    )
+
+            embed = make_econ_embed(
+                "🧠 TRIVIA TERJAWAB!",
+                (
+                    f"**Pertanyaan:** {self.question}\n"
+                    f"**Jawaban Benar:** `{self.options[self.correct_idx]}`\n\n"
+                    f"🏆 Pemenang: {interaction.user.mention} (**+{format_cash(self.reward)}**)"
+                ),
+                color=ECON_COLOR_ACCENT
+            )
+            await interaction.response.edit_message(embed=embed, view=self)
+        return cb
+
+    async def on_timeout(self):
+        _ACTIVE_TRIVIA_CHANNELS.discard(self.channel_id)
+        if self.solved:
+            return
+        self.solved = True
+        for child in self.children:
+            child.disabled = True
+        if self.message:
+            try:
+                embed = make_econ_embed(
+                    "⏳ WAKTU TRIVIA HABIS",
+                    f"**Pertanyaan:** {self.question}\n**Jawaban Benar:** `{self.options[self.correct_idx]}`",
+                    color=ECON_COLOR_DARK
+                )
+                await self.message.edit(embed=embed, view=self)
+            except discord.HTTPException:
+                pass
+
+
+@bot.command(name="trivia", aliases=["tebak"])
+async def trivia_command(ctx):
+    """Mainkan trivia berhadiah AFTH Cash di channel ini."""
+    if ctx.guild is None:
+        return
+    if ctx.channel.id in _ACTIVE_TRIVIA_CHANNELS:
+        return await ctx.send(embed=make_econ_embed("⏳ TRIVIA AKTIF", "Masih ada pertanyaan trivia yang belum selesai di channel ini.", ECON_COLOR_DARK))
+
+    q, opts, ans_idx = SECURE_RNG.choice(TRIVIA_QUESTIONS)
+    reward = SECURE_RNG.randint(300, 650)
+    _ACTIVE_TRIVIA_CHANNELS.add(ctx.channel.id)
+
+    embed = make_econ_embed(
+        "🧠 TRIVIA BERHADIAH",
+        f"**{q}**\n\n🎁 Hadiah Tercepat: **{format_cash(reward)}**\n⏳ Waktu: **25 detik**",
+        color=ECON_COLOR_PRIMARY
+    )
+    view = TriviaView(ctx.channel.id, ctx.guild.id, q, opts, ans_idx, reward)
+    msg = await ctx.send(embed=embed, view=view)
+    view.message = msg
+
+
+# =========================================
+# COUPLE / MARRIAGE SYSTEM (RING TIERS)
+# =========================================
+
+MARRIAGE_RINGS = {
+    "silver": {
+        "name": "Silver Promise Ring",
+        "emoji": "💍",
+        "price": 100000,
+        "shape": "◯ Silvery Cyber Band",
+        "art": "╭──( ◯ )──╮  Cincin Perak Berukir Neon",
+        "daily_work_pct": 10,
+        "voice_pct": 0,
+        "game_win_pct": 0,
+        "rpg_atk": 5,
+        "rpg_def": 5,
+        "rpg_hp": 0,
+        "rpg_crit": 0,
+    },
+    "amethyst": {
+        "name": "Amethyst Cyber Ring",
+        "emoji": "🔮",
+        "price": 250000,
+        "shape": "◈ Amethyst Hex Cut",
+        "art": "╭──( ◈ )──╮  Permata Hex Ungu Bercahaya",
+        "daily_work_pct": 20,
+        "voice_pct": 10,
+        "game_win_pct": 0,
+        "rpg_atk": 12,
+        "rpg_def": 10,
+        "rpg_hp": 0,
+        "rpg_crit": 0,
+    },
+    "obsidian": {
+        "name": "Obsidian Eclipse Ring",
+        "emoji": "🖤",
+        "price": 500000,
+        "shape": "❖ Twin-Gem Obsidian",
+        "art": "╭─◈( ❖ )◈─╮  Cincin Hitam Berlian Ganda",
+        "daily_work_pct": 35,
+        "voice_pct": 20,
+        "game_win_pct": 3,
+        "rpg_atk": 22,
+        "rpg_def": 18,
+        "rpg_hp": 40,
+        "rpg_crit": 0,
+    },
+    "celestial": {
+        "name": "Celestial Starlight Ring",
+        "emoji": "✨",
+        "price": 750000,
+        "shape": "✦ Crown Starlight Halo",
+        "art": "╭✧─( ✦ )─✧╮  Cincin Bintang Bertahta Safir",
+        "daily_work_pct": 50,
+        "voice_pct": 35,
+        "game_win_pct": 5,
+        "rpg_atk": 35,
+        "rpg_def": 28,
+        "rpg_hp": 80,
+        "rpg_crit": 5,
+    },
+    "eternal": {
+        "name": "Eternal Royal Crown Ring",
+        "emoji": "👑",
+        "price": 1000000,
+        "shape": "♛ Royal Sovereign Crown",
+        "art": "══✦( ♛ )✦══  Mahkota Berlian Abadi AFTERHOURS",
+        "daily_work_pct": 75,
+        "voice_pct": 50,
+        "game_win_pct": 8,
+        "rpg_atk": 55,
+        "rpg_def": 45,
+        "rpg_hp": 150,
+        "rpg_crit": 10,
+    },
+}
+
+MARRIAGE_RING_ORDER = ["silver", "amethyst", "obsidian", "celestial", "eternal"]
+
+
+def _get_marriage_ring(user_id: int, db=None) -> dict | None:
+    if user_id is None:
+        return None
+    uid = str(user_id)
+    if db is not None:
+        row = db.execute("SELECT ring_key FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+    else:
+        with get_db() as _db:
+            row = _db.execute("SELECT ring_key FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+    if not row:
+        return None
+    r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+    return {"key": r_key, **MARRIAGE_RINGS[r_key]}
+
+
+def _format_ring_effects(ring: dict) -> str:
+    parts = [f"+{ring['daily_work_pct']}% Daily & Work"]
+    if ring.get("voice_pct", 0) > 0:
+        parts.append(f"+{ring['voice_pct']}% Voice Cash")
+    if ring.get("game_win_pct", 0) > 0:
+        parts.append(f"+{ring['game_win_pct']}% Peluang Game")
+    rpg_bits = []
+    if ring.get("rpg_atk", 0):
+        rpg_bits.append(f"+{ring['rpg_atk']} ATK")
+    if ring.get("rpg_def", 0):
+        rpg_bits.append(f"+{ring['rpg_def']} DEF")
+    if ring.get("rpg_hp", 0):
+        rpg_bits.append(f"+{ring['rpg_hp']} HP")
+    if ring.get("rpg_crit", 0):
+        rpg_bits.append(f"+{ring['rpg_crit']}% CRIT")
+    if rpg_bits:
+        parts.append("RPG: " + ", ".join(rpg_bits))
+    return " • ".join(parts)
+
+
+class MarryView(discord.ui.View):
+    def __init__(self, proposer: discord.Member, target: discord.Member, guild_id: int, ring_key: str):
+        super().__init__(timeout=90)
+        self.proposer = proposer
+        self.target = target
+        self.guild_id = guild_id
+        self.ring_key = ring_key if ring_key in MARRIAGE_RINGS else "silver"
+        self.done = False
+
+    @discord.ui.button(label="💍 Terima Lamaran", style=discord.ButtonStyle.success)
+    async def accept_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.target.id:
+            return await interaction.response.send_message(f"Hanya {self.target.mention} yang bisa menjawab.", ephemeral=True)
+        if self.done:
+            return
+        self.done = True
+        for c in self.children:
+            c.disabled = True
+
+        ring = MARRIAGE_RINGS[self.ring_key]
+        price = ring["price"]
+        first_id, second_id = sorted([self.proposer.id, self.target.id])
+        now_iso = now_utc().isoformat()
+        async with get_user_lock(first_id):
+            async with get_user_lock(second_id):
+                with get_db_immediate() as db:
+                    p_uid = str(self.proposer.id)
+                    t_uid = str(self.target.id)
+                    if db.execute("SELECT 1 FROM marriages WHERE user_id IN (?, ?)", (p_uid, t_uid)).fetchone():
+                        return await interaction.response.edit_message(
+                            embed=make_econ_embed("❌ GAGAL", "Salah satu dari kalian sudah memiliki pasangan.", ECON_COLOR_ERROR),
+                            view=self
+                        )
+                    _ensure_econ_account_tx(db, p_uid, now_iso)
+                    cur = db.execute(
+                        "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+                        (price, now_iso, p_uid, price)
+                    )
+                    if cur.rowcount == 0:
+                        return await interaction.response.edit_message(
+                            embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Wallet {self.proposer.mention} tidak cukup untuk membeli **{ring['emoji']} {ring['name']}** ({format_cash(price)}).", ECON_COLOR_ERROR),
+                            view=self
+                        )
+                    acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (p_uid,)).fetchone()
+                    _log_econ_tx(
+                        db, p_uid, "marriage_fee", -price,
+                        int(acc["wallet"]), int(acc["bank"]),
+                        f"Menikah dengan {self.target.display_name} ({ring['name']})",
+                        related_user_id=t_uid, guild_id=str(self.guild_id), timestamp=now_iso
+                    )
+                    db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (p_uid, t_uid, now_iso, self.ring_key))
+                    db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (t_uid, p_uid, now_iso, self.ring_key))
+
+        embed = make_econ_embed(
+            f"{ring['emoji']} SELAMAT MENEMPUH HIDUP BARU!",
+            (
+                f"{self.proposer.mention} ❤️ {self.target.mention} kini resmi berpasangan!\n\n"
+                f"**Cincin:** {ring['emoji']} **{ring['name']}**\n"
+                f"**Bentuk:** `{ring['art']}`\n"
+                f"**Efek Aktif (Untuk Berdua):** {_format_ring_effects(ring)}\n\n"
+                f"Status pasangan & cincin sekarang tampil di `!profile`."
+            ),
+            color=ECON_COLOR_ACCENT
+        )
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="💔 Tolak", style=discord.ButtonStyle.danger)
+    async def decline_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (self.proposer.id, self.target.id):
+            return await interaction.response.send_message("Tidak dapat menekan tombol ini.", ephemeral=True)
+        self.done = True
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(
+            embed=make_econ_embed("💔 LAMARAN DITOLAK", f"{interaction.user.mention} menolak/membatalkan lamaran.", ECON_COLOR_DARK),
+            view=self
+        )
+
+
+class MarryRingSelect(discord.ui.Select):
+    def __init__(self, selected_key: str):
+        options = []
+        for k in MARRIAGE_RING_ORDER:
+            r = MARRIAGE_RINGS[k]
+            options.append(discord.SelectOption(
+                label=f"{r['name']} ({format_cash(r['price'])})",
+                value=k,
+                description=f"{r['shape']} • +{r['daily_work_pct']}% Daily/Work, +{r['rpg_atk']} ATK",
+                emoji=r["emoji"],
+                default=(k == selected_key),
+            ))
+        super().__init__(placeholder="Pilih cincin pernikahan (100.000 - 1.000.000)...", min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        view: MarryRingPickerView = self.view
+        if interaction.user.id != view.proposer.id:
+            return await interaction.response.send_message("Hanya pengirim lamaran yang dapat memilih cincin.", ephemeral=True)
+        view.ring_key = self.values[0]
+        for opt in self.options:
+            opt.default = (opt.value == view.ring_key)
+        await interaction.response.edit_message(embed=view.build_embed(), view=view)
+
+
+class MarryRingPickerView(discord.ui.View):
+    def __init__(self, proposer: discord.Member, target: discord.Member, guild_id: int, ring_key: str = "silver"):
+        super().__init__(timeout=90)
+        self.proposer = proposer
+        self.target = target
+        self.guild_id = guild_id
+        self.ring_key = ring_key
+        self.add_item(MarryRingSelect(ring_key))
+
+    def build_embed(self) -> discord.Embed:
+        r = MARRIAGE_RINGS[self.ring_key]
+        acc = get_econ_account(self.proposer.id)
+        saldo_ok = "✅ Saldo Wallet Cukup" if acc["wallet"] >= r["price"] else f"❌ Saldo kurang ({format_cash(acc['wallet'])})"
+        return make_econ_embed(
+            "💍 PILIH CINCIN LAMARAN",
+            (
+                f"Melamar: {self.target.mention}\n\n"
+                f"**Cincin Dipilih:** {r['emoji']} **{r['name']}**\n"
+                f"**Bentuk:** `{r['art']}`\n"
+                f"**Harga:** **{format_cash(r['price'])}** ({saldo_ok})\n"
+                f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
+                f"Pilih tier cincin lewat dropdown di bawah lalu tekan **Kirim Lamaran**."
+            ),
+            color=ECON_COLOR_PRIMARY
+        )
+
+    @discord.ui.button(label="💌 Kirim Lamaran", style=discord.ButtonStyle.success, row=1)
+    async def send_proposal_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.proposer.id:
+            return await interaction.response.send_message("Hanya pengirim lamaran yang dapat menekan tombol ini.", ephemeral=True)
+        r = MARRIAGE_RINGS[self.ring_key]
+        acc = get_econ_account(self.proposer.id)
+        if acc["wallet"] < r["price"]:
+            return await interaction.response.send_message(
+                f"❌ Wallet tidak cukup! Butuh **{format_cash(r['price'])}** untuk {r['emoji']} **{r['name']}**.",
+                ephemeral=True
+            )
+        for c in self.children:
+            c.disabled = True
+        proposal_embed = make_econ_embed(
+            f"{r['emoji']} LAMARAN PERNIKAHAN",
+            (
+                f"{self.proposer.mention} melamar {self.target.mention}!\n\n"
+                f"**Cincin:** {r['emoji']} **{r['name']}** (**{format_cash(r['price'])}**)\n"
+                f"**Bentuk:** `{r['art']}`\n"
+                f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
+                f"{self.target.mention}, apakah kamu menerimanya?"
+            ),
+            color=ECON_COLOR_ACCENT
+        )
+        await interaction.response.edit_message(content=self.target.mention, embed=proposal_embed, view=MarryView(self.proposer, self.target, self.guild_id, self.ring_key))
+
+    @discord.ui.button(label="✖️ Batal", style=discord.ButtonStyle.secondary, row=1)
+    async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.proposer.id:
+            return await interaction.response.send_message("Hanya pengirim lamaran yang dapat membatalkan.", ephemeral=True)
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(
+            embed=make_econ_embed("ℹ️ DIBATALKAN", "Pemilihan cincin lamaran dibatalkan.", ECON_COLOR_DARK),
+            view=self
+        )
+
+
+@bot.command(name="rings", aliases=["cincin"])
+async def rings_command(ctx):
+    """Lihat katalog cincin pernikahan (100.000 - 1.000.000) beserta bentuk & efek spesialnya."""
+    embed = make_econ_embed(
+        "💍 KATALOG CINCIN PERNIKAHAN AFTERHOURS",
+        "Setiap cincin memiliki **bentuk unik** & **efek spesial aktif untuk kedua pasangan** selama menikah.\nGunakan `!marry @pasangan [kode]` atau `!upgradering <kode>`.",
+        color=ECON_COLOR_ACCENT
+    )
+    for k in MARRIAGE_RING_ORDER:
+        r = MARRIAGE_RINGS[k]
+        embed.add_field(
+            name=f"{r['emoji']} {r['name']} (`{k}`) — {format_cash(r['price'])}",
+            value=f"`{r['art']}`\n**Efek:** {_format_ring_effects(r)}",
+            inline=False
+        )
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="marry", aliases=["couple"])
+async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
+    """Lamar member lain dengan pilihan cincin (100.000 - 1.000.000 AFTH Cash)."""
+    if ctx.guild is None:
+        return
+    if pasangan.bot or pasangan.id == ctx.author.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK VALID", "Pilih member manusia lain untuk dilamar.", ECON_COLOR_ERROR))
+
+    with get_db() as db:
+        if db.execute("SELECT 1 FROM marriages WHERE user_id = ?", (str(ctx.author.id),)).fetchone():
+            return await ctx.send(embed=make_econ_embed("❌ SUDAH BERPASANGAN", "Kamu sudah punya pasangan. Gunakan `!upgradering` untuk upgrade cincin atau `!divorce` untuk berpisah.", ECON_COLOR_ERROR))
+        if db.execute("SELECT 1 FROM marriages WHERE user_id = ?", (str(pasangan.id),)).fetchone():
+            return await ctx.send(embed=make_econ_embed("❌ SUDAH BERPASANGAN", f"{pasangan.display_name} sudah memiliki pasangan.", ECON_COLOR_ERROR))
+
+    if kode_cincin is None:
+        picker = MarryRingPickerView(ctx.author, pasangan, ctx.guild.id, "silver")
+        return await ctx.send(embed=picker.build_embed(), view=picker)
+
+    r_key = kode_cincin.lower().strip()
+    if r_key not in MARRIAGE_RINGS:
+        return await ctx.send(embed=make_econ_embed("❌ CINCIN TIDAK DITEMUKAN", "Kode cincin: `silver`, `amethyst`, `obsidian`, `celestial`, `eternal`. Ketik `!rings` untuk melihat detail.", ECON_COLOR_ERROR))
+
+    r = MARRIAGE_RINGS[r_key]
+    acc = get_econ_account(ctx.author.id)
+    if acc["wallet"] < r["price"]:
+        return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Harga {r['emoji']} **{r['name']}** adalah **{format_cash(r['price'])}**.", ECON_COLOR_ERROR))
+
+    embed = make_econ_embed(
+        f"{r['emoji']} LAMARAN PERNIKAHAN",
+        (
+            f"{ctx.author.mention} melamar {pasangan.mention}!\n\n"
+            f"**Cincin:** {r['emoji']} **{r['name']}** (**{format_cash(r['price'])}**)\n"
+            f"**Bentuk:** `{r['art']}`\n"
+            f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
+            f"{pasangan.mention}, apakah kamu menerimanya?"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(content=pasangan.mention, embed=embed, view=MarryView(ctx.author, pasangan, ctx.guild.id, r_key))
+
+
+@bot.command(name="upgradering", aliases=["upgradecincin"])
+async def upgrade_ring_command(ctx, kode_cincin: str):
+    """Upgrade cincin pernikahanmu ke tier lebih tinggi dengan membayar selisih harga."""
+    if ctx.guild is None:
+        return
+    new_key = kode_cincin.lower().strip()
+    if new_key not in MARRIAGE_RINGS:
+        return await ctx.send(embed=make_econ_embed("❌ CINCIN TIDAK DITEMUKAN", "Kode valid: `amethyst`, `obsidian`, `celestial`, `eternal`. Ketik `!rings` untuk katalog.", ECON_COLOR_ERROR))
+
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            row = db.execute("SELECT partner_id, ring_key FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+            if not row:
+                return await ctx.send(embed=make_econ_embed("❌ BELUM BERPASANGAN", "Kamu belum menikah. Gunakan `!marry @pasangan` dulu.", ECON_COLOR_ERROR))
+            old_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+            old_ring = MARRIAGE_RINGS[old_key]
+            new_ring = MARRIAGE_RINGS[new_key]
+            diff = new_ring["price"] - old_ring["price"]
+            if diff <= 0:
+                return await ctx.send(embed=make_econ_embed("❌ TIDAK BISA DOWNGRADE", f"Cincin saat ini ({old_ring['emoji']} **{old_ring['name']}**) sudah setara atau lebih tinggi.", ECON_COLOR_ERROR))
+
+            _ensure_econ_account_tx(db, uid, now_iso)
+            cur = db.execute(
+                "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+                (diff, now_iso, uid, diff)
+            )
+            if cur.rowcount == 0:
+                return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Biaya upgrade selisih adalah **{format_cash(diff)}**.", ECON_COLOR_ERROR))
+
+            pid = row["partner_id"]
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "ring_upgrade", -diff,
+                int(acc["wallet"]), int(acc["bank"]),
+                f"Upgrade cincin nikah ke {new_ring['name']}",
+                related_user_id=pid, guild_id=str(ctx.guild.id), timestamp=now_iso
+            )
+            db.execute("UPDATE marriages SET ring_key = ? WHERE user_id IN (?, ?)", (new_key, uid, pid))
+
+    embed = make_econ_embed(
+        f"{new_ring['emoji']} CINCIN DI-UPGRADE!",
+        (
+            f"{ctx.author.mention} meng-upgrade cincin pasangan dengan <@{pid}>!\n\n"
+            f"**Cincin Baru:** {new_ring['emoji']} **{new_ring['name']}**\n"
+            f"**Bentuk:** `{new_ring['art']}`\n"
+            f"**Biaya Selisih:** **{format_cash(diff)}**\n"
+            f"**Efek Baru (Berdua):** {_format_ring_effects(new_ring)}"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="divorce")
+async def divorce_command(ctx):
+    """Berpisah dari pasangan saat ini."""
+    uid = str(ctx.author.id)
+    with get_db_immediate() as db:
+        row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+        if not row:
+            return await ctx.send(embed=make_econ_embed("ℹ️ BELUM BERPASANGAN", "Kamu belum memiliki pasangan.", ECON_COLOR_DARK))
+        pid = row["partner_id"]
+        db.execute("DELETE FROM marriages WHERE user_id IN (?, ?)", (uid, pid))
+    await ctx.send(embed=make_econ_embed("💔 BERPISAH", f"{ctx.author.mention} dan <@{pid}> kini resmi berpisah.", color=ECON_COLOR_DARK))
+
+
+# =========================================
+# RPG SYSTEM: WEAPON, ARMOR, PET, MONSTER & WAR
+# =========================================
+
+RPG_WEAPONS = {
+    "cyber_blade": {"name": "⚔️ Cyber Blade", "price": 25000, "atk": 15, "crit": 5},
+    "plasma_katana": {"name": "⚡ Plasma Katana", "price": 75000, "atk": 35, "crit": 12},
+    "void_scythe": {"name": "🔮 Void Scythe", "price": 200000, "atk": 70, "crit": 18},
+    "excalibur": {"name": "👑 Excalibur AFTERHOURS", "price": 500000, "atk": 130, "crit": 25},
+}
+
+RPG_ARMORS = {
+    "cyber_vest": {"name": "🛡️ Cyber Vest", "price": 20000, "def": 12, "hp": 40},
+    "titanium_aegis": {"name": "💠 Titanium Aegis", "price": 85000, "def": 30, "hp": 110},
+    "obsidian_plate": {"name": "🖤 Obsidian Sovereign", "price": 250000, "def": 60, "hp": 240},
+}
+
+RPG_CONSUMABLES = {
+    "hp_potion": {"name": "🧪 Hyper Potion", "price": 3500, "desc": "Menambah +35% ATK & +50 HP saat battle berikutnya."},
+    "pet_food": {"name": "🍖 Royal Pet Treat", "price": 2500, "desc": "Memberi makan pet (+40 Hunger & +60 Pet XP)."},
+}
+
+RPG_PETS = {
+    "cyber_wolf": {"name": "🐺 Cyber Wolf", "price": 35000, "atk": 12, "def": 5, "skill": "Shadow Bite"},
+    "neon_griffin": {"name": "🦅 Neon Griffin", "price": 120000, "atk": 28, "def": 14, "skill": "Sky Dive"},
+    "void_dragon": {"name": "🐉 Void Dragon", "price": 350000, "atk": 55, "def": 28, "skill": "Abyssal Flame"},
+}
+
+RPG_MONSTERS = {
+    "easy": [
+        {"name": "Cyber Slime", "hp": 110, "atk": 14, "def": 4, "cash": (450, 900), "xp": 35},
+        {"name": "Neon Rat", "hp": 130, "atk": 17, "def": 5, "cash": (550, 1050), "xp": 45},
+    ],
+    "medium": [
+        {"name": "Shadow Stalker", "hp": 240, "atk": 32, "def": 14, "cash": (1400, 2600), "xp": 90},
+        {"name": "Rogue Android", "hp": 280, "atk": 38, "def": 18, "cash": (1700, 3000), "xp": 110},
+    ],
+    "hard": [
+        {"name": "Mecha Golem", "hp": 480, "atk": 64, "def": 32, "cash": (4000, 7500), "xp": 220},
+        {"name": "Crimson Wyvern", "hp": 540, "atk": 72, "def": 36, "cash": (4500, 8500), "xp": 250},
+    ],
+    "boss": [
+        {"name": "👑 Void Leviathan [BOSS]", "hp": 950, "atk": 115, "def": 55, "cash": (10000, 20000), "xp": 500},
+    ],
+}
+
+
+def _ensure_rpg_profile(user_id: int) -> dict:
+    uid = str(user_id)
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        db.execute(
+            "INSERT OR IGNORE INTO rpg_profiles (user_id, updated_at) VALUES (?, ?)",
+            (uid, now_iso)
+        )
+        row = db.execute("SELECT * FROM rpg_profiles WHERE user_id = ?", (uid,)).fetchone()
+    return dict(row)
+
+
+def _compute_combat_stats(user_id: int) -> dict:
+    prof = _ensure_rpg_profile(user_id)
+    lvl = int(prof["rpg_level"])
+    hp = 100 + (lvl - 1) * 18
+    atk = 15 + (lvl - 1) * 4
+    defense = 5 + (lvl - 1) * 2
+    crit = 8
+
+    w_key = prof.get("equipped_weapon")
+    if w_key in RPG_WEAPONS:
+        atk += RPG_WEAPONS[w_key]["atk"]
+        crit += RPG_WEAPONS[w_key]["crit"]
+
+    a_key = prof.get("equipped_armor")
+    if a_key in RPG_ARMORS:
+        defense += RPG_ARMORS[a_key]["def"]
+        hp += RPG_ARMORS[a_key]["hp"]
+
+    p_key = prof.get("equipped_pet")
+    pet_data = None
+    if p_key in RPG_PETS:
+        with get_db() as db:
+            p_row = db.execute(
+                "SELECT * FROM rpg_pets WHERE user_id = ? AND pet_key = ?",
+                (str(user_id), p_key)
+            ).fetchone()
+        if p_row:
+            pet_data = dict(p_row)
+            plvl = int(p_row["pet_level"])
+            scale = 1 + (plvl - 1) * 0.15
+            atk += int(RPG_PETS[p_key]["atk"] * scale)
+            defense += int(RPG_PETS[p_key]["def"] * scale)
+
+    ring_data = _get_marriage_ring(user_id)
+    if ring_data:
+        atk += int(ring_data.get("rpg_atk", 0))
+        defense += int(ring_data.get("rpg_def", 0))
+        hp += int(ring_data.get("rpg_hp", 0))
+        crit += int(ring_data.get("rpg_crit", 0))
+
+    return {
+        "profile": prof,
+        "level": lvl,
+        "hp": hp,
+        "atk": atk,
+        "def": defense,
+        "crit": min(60, crit),
+        "pet": pet_data,
+        "ring": ring_data,
+    }
+
+
+def _simulate_rpg_fight(name1: str, s1: dict, name2: str, s2: dict) -> tuple[int, list[str]]:
+    hp1, hp2 = s1["hp"], s2["hp"]
+    logs = []
+    for rnd in range(1, 13):
+        # Player 1 attacks
+        is_crit1 = SECURE_RNG.randint(1, 100) <= s1["crit"]
+        dmg1 = max(5, int((s1["atk"] * (1.5 if is_crit1 else 1.0)) - s2["def"] * 0.45 + SECURE_RNG.randint(-3, 6)))
+        hp2 = max(0, hp2 - dmg1)
+        crit_tag1 = " 💥CRIT!" if is_crit1 else ""
+        if hp2 <= 0:
+            logs.append(f"R{rnd}: **{name1}** menyerang `{dmg1}`{crit_tag1} → **{name2}** tumbang!")
+            return 1, logs[-6:]
+
+        # Player 2 attacks
+        is_crit2 = SECURE_RNG.randint(1, 100) <= s2["crit"]
+        dmg2 = max(5, int((s2["atk"] * (1.5 if is_crit2 else 1.0)) - s1["def"] * 0.45 + SECURE_RNG.randint(-3, 6)))
+        hp1 = max(0, hp1 - dmg2)
+        crit_tag2 = " 💥CRIT!" if is_crit2 else ""
+        logs.append(f"R{rnd}: {name1} `-{dmg1}`{crit_tag1} | {name2} `-{dmg2}`{crit_tag2} (HP: {hp1} vs {hp2})")
+        if hp1 <= 0:
+            return 2, logs[-6:]
+
+    winner = 1 if hp1 >= hp2 else 2
+    return winner, logs[-6:]
+
+
+@bot.group(name="rpg", invoke_without_command=True)
+async def rpg_cmd(ctx):
+    """Lihat status RPG, Weapon, Armor, Pet & toko perlengkapan tempur."""
+    stats = _compute_combat_stats(ctx.author.id)
+    prof = stats["profile"]
+    w_name = RPG_WEAPONS[prof["equipped_weapon"]]["name"] if prof["equipped_weapon"] in RPG_WEAPONS else "Tidak ada"
+    a_name = RPG_ARMORS[prof["equipped_armor"]]["name"] if prof["equipped_armor"] in RPG_ARMORS else "Tidak ada"
+    p_name = (
+        f"{RPG_PETS[prof['equipped_pet']]['name']} (Lv.{stats['pet']['pet_level']})"
+        if (prof["equipped_pet"] in RPG_PETS and stats["pet"]) else "Tidak ada"
+    )
+
+    embed = make_econ_embed(
+        f"⚔️ RPG PROFILE • {ctx.author.display_name}",
+        (
+            f"**Level RPG:** `{stats['level']}` (XP: `{prof['xp']}/{stats['level'] * 100}`)\n"
+            f"**Stats:** ❤️ HP `{stats['hp']}` • ⚔️ ATK `{stats['atk']}` • 🛡️ DEF `{stats['def']}` • 💥 CRIT `{stats['crit']}%`\n"
+            f"**Rekor:** 🏆 `{prof['wins']}` Menang / 💀 `{prof['losses']}` Kalah • 👾 Monster: `{prof['monsters_slain']}`"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(name="Weapon", value=w_name, inline=True)
+    embed.add_field(name="Armor", value=a_name, inline=True)
+    embed.add_field(name="Pet Aktif", value=p_name, inline=True)
+    if stats.get("ring"):
+        rg = stats["ring"]
+        embed.add_field(name=f"{rg['emoji']} Buff Cincin", value=f"{rg['name']} (+{rg['rpg_atk']} ATK / +{rg['rpg_def']} DEF)", inline=False)
+    embed.add_field(
+        name="Command RPG & War",
+        value=(
+            "`!rpg shop` — Katalog Weapon, Armor & Item (High-Tier)\n"
+            "`!rpg buy <kode_item>` — Beli weapon/armor/item\n"
+            "`!rpg equip <kode_item>` — Pasang weapon/armor\n"
+            "`!pet` — Lihat & adopsi Pet untuk battle/war\n"
+            "`!battle [easy/medium/hard/boss]` — Lawan Monster berhadiah AFTH Cash\n"
+            "`!war @user [taruhan]` — Duel RPG + Pet antar member!"
+        ),
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@rpg_cmd.command(name="shop")
+async def rpg_shop(ctx):
+    """Lihat katalog Weapon, Armor, dan Item RPG."""
+    acc = get_econ_account(ctx.author.id)
+    embed = make_econ_embed(
+        "⚒️ AFTΞRBOT RPG ARMORY",
+        f"Wallet kamu: **{format_cash(acc['wallet'])}**\nBeli dengan `!rpg buy <kode>`",
+        color=ECON_COLOR_PRIMARY
+    )
+    w_lines = [f"• `{k}` — {v['name']} (**+{v['atk']} ATK, +{v['crit']}% CRIT**) — **{format_cash(v['price'])}**" for k, v in RPG_WEAPONS.items()]
+    a_lines = [f"• `{k}` — {v['name']} (**+{v['def']} DEF, +{v['hp']} HP**) — **{format_cash(v['price'])}**" for k, v in RPG_ARMORS.items()]
+    c_lines = [f"• `{k}` — {v['name']} ({v['desc']}) — **{format_cash(v['price'])}**" for k, v in RPG_CONSUMABLES.items()]
+    embed.add_field(name="⚔️ Weapons", value="\n".join(w_lines), inline=False)
+    embed.add_field(name="🛡️ Armor", value="\n".join(a_lines), inline=False)
+    embed.add_field(name="🎒 Consumables", value="\n".join(c_lines), inline=False)
+    await ctx.send(embed=embed)
+
+
+@rpg_cmd.command(name="buy")
+async def rpg_buy(ctx, item_key: str):
+    """Beli Weapon, Armor, atau Item RPG."""
+    key = item_key.strip().casefold()
+    item = RPG_WEAPONS.get(key) or RPG_ARMORS.get(key) or RPG_CONSUMABLES.get(key)
+    if not item:
+        return await ctx.send(embed=make_econ_embed("❌ ITEM TIDAK ADA", "Cek kode item di `!rpg shop`.", ECON_COLOR_ERROR))
+
+    price = int(item["price"])
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+    _ensure_rpg_profile(ctx.author.id)
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            if key in RPG_WEAPONS or key in RPG_ARMORS:
+                owned = db.execute("SELECT 1 FROM rpg_inventory WHERE user_id = ? AND item_key = ?", (uid, key)).fetchone()
+                if owned:
+                    return await ctx.send(embed=make_econ_embed("ℹ️ SUDAH DIMILIKI", f"Kamu sudah memiliki {item['name']}. Pasang dengan `!rpg equip {key}`.", ECON_COLOR_DARK))
+
+            _ensure_econ_account_tx(db, uid, now_iso)
+            cur = db.execute(
+                "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+                (price, now_iso, uid, price)
+            )
+            if cur.rowcount == 0:
+                return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Harga {item['name']} adalah **{format_cash(price)}**.", ECON_COLOR_ERROR))
+
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "rpg_buy", -price,
+                int(acc["wallet"]), int(acc["bank"]),
+                f"Beli RPG Item {item['name']}",
+                guild_id=str(ctx.guild.id) if ctx.guild else None, timestamp=now_iso
+            )
+            db.execute(
+                """INSERT INTO rpg_inventory (user_id, item_key, quantity)
+                VALUES (?, ?, 1)
+                ON CONFLICT(user_id, item_key) DO UPDATE SET quantity = quantity + 1""",
+                (uid, key)
+            )
+            if key in RPG_WEAPONS:
+                db.execute("UPDATE rpg_profiles SET equipped_weapon = ?, updated_at = ? WHERE user_id = ?", (key, now_iso, uid))
+            elif key in RPG_ARMORS:
+                db.execute("UPDATE rpg_profiles SET equipped_armor = ?, updated_at = ? WHERE user_id = ?", (key, now_iso, uid))
+
+    await ctx.send(embed=make_econ_embed(
+        "✅ PEMBELIAN RPG BERHASIL",
+        f"Kamu membeli **{item['name']}** seharga **{format_cash(price)}**!",
+        color=ECON_COLOR_ACCENT
+    ))
+
+
+@rpg_cmd.command(name="equip")
+async def rpg_equip(ctx, item_key: str):
+    """Pasang Weapon atau Armor yang sudah kamu miliki."""
+    key = item_key.strip().casefold()
+    uid = str(ctx.author.id)
+    _ensure_rpg_profile(ctx.author.id)
+    with get_db_immediate() as db:
+        owned = db.execute("SELECT 1 FROM rpg_inventory WHERE user_id = ? AND item_key = ?", (uid, key)).fetchone()
+        if not owned:
+            return await ctx.send(embed=make_econ_embed("❌ TIDAK DIMILIKI", "Kamu belum memiliki item ini.", ECON_COLOR_ERROR))
+        if key in RPG_WEAPONS:
+            db.execute("UPDATE rpg_profiles SET equipped_weapon = ?, updated_at = ? WHERE user_id = ?", (key, now_utc().isoformat(), uid))
+            name = RPG_WEAPONS[key]["name"]
+        elif key in RPG_ARMORS:
+            db.execute("UPDATE rpg_profiles SET equipped_armor = ?, updated_at = ? WHERE user_id = ?", (key, now_utc().isoformat(), uid))
+            name = RPG_ARMORS[key]["name"]
+        else:
+            return await ctx.send(embed=make_econ_embed("❌ BUKAN GEAR", "Item ini tidak bisa di-equip.", ECON_COLOR_ERROR))
+    await ctx.send(embed=make_econ_embed("✅ GEAR DIPASANG", f"**{name}** sekarang terpasang di karaktermu!", color=ECON_COLOR_ACCENT))
+
+
+@bot.group(name="pet", invoke_without_command=True)
+async def pet_cmd(ctx):
+    """Lihat pet milikmu dan daftar pet yang bisa diadopsi."""
+    _ensure_rpg_profile(ctx.author.id)
+    uid = str(ctx.author.id)
+    with get_db() as db:
+        pets = db.execute("SELECT * FROM rpg_pets WHERE user_id = ?", (uid,)).fetchall()
+        prof = db.execute("SELECT equipped_pet FROM rpg_profiles WHERE user_id = ?", (uid,)).fetchone()
+    eq_pet = prof["equipped_pet"] if prof else None
+
+    embed = make_econ_embed("🐾 AFTΞRBOT PET SYSTEM", "Pet ikut bertarung di `!battle` dan `!war` serta memberi bonus stat!", color=ECON_COLOR_ACCENT)
+    if pets:
+        p_lines = []
+        for p in pets:
+            tag = " *(Aktif)*" if p["pet_key"] == eq_pet else ""
+            p_lines.append(f"• `{p['pet_key']}` — **{p['pet_name']}**{tag} • Lv.`{p['pet_level']}` (XP `{p['pet_xp']}/{p['pet_level'] * 100}`) • Hunger `{p['hunger']}%`")
+        embed.add_field(name="Pet Kamu", value="\n".join(p_lines), inline=False)
+    else:
+        embed.add_field(name="Pet Kamu", value="Belum punya pet. Adopsi di bawah!", inline=False)
+
+    shop_lines = [f"• `{k}` — {v['name']} (+{v['atk']} ATK, +{v['def']} DEF, Skill: *{v['skill']}*) — **{format_cash(v['price'])}**" for k, v in RPG_PETS.items()]
+    embed.add_field(name="🏪 Adopsi Pet (High-Tier)", value="\n".join(shop_lines), inline=False)
+    embed.add_field(
+        name="Command Pet",
+        value="`!pet buy <kode>` • `!pet equip <kode>` • `!pet feed` (pakai `pet_food`)",
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@pet_cmd.command(name="buy")
+async def pet_buy(ctx, pet_key: str):
+    """Adopsi pet baru dengan AFTH Cash."""
+    key = pet_key.strip().casefold()
+    if key not in RPG_PETS:
+        return await ctx.send(embed=make_econ_embed("❌ PET TIDAK ADA", "Cek kode pet di `!pet`.", ECON_COLOR_ERROR))
+
+    pmeta = RPG_PETS[key]
+    price = int(pmeta["price"])
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+    _ensure_rpg_profile(ctx.author.id)
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            if db.execute("SELECT 1 FROM rpg_pets WHERE user_id = ? AND pet_key = ?", (uid, key)).fetchone():
+                return await ctx.send(embed=make_econ_embed("ℹ️ SUDAH PUNYA", f"Kamu sudah memiliki {pmeta['name']}.", ECON_COLOR_DARK))
+            _ensure_econ_account_tx(db, uid, now_iso)
+            cur = db.execute(
+                "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+                (price, now_iso, uid, price)
+            )
+            if cur.rowcount == 0:
+                return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Harga {pmeta['name']} adalah **{format_cash(price)}**.", ECON_COLOR_ERROR))
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(db, uid, "pet_buy", -price, int(acc["wallet"]), int(acc["bank"]), f"Adopsi {pmeta['name']}", timestamp=now_iso)
+            db.execute(
+                "INSERT INTO rpg_pets (user_id, pet_key, pet_name, pet_level, pet_xp, hunger) VALUES (?, ?, ?, 1, 0, 100)",
+                (uid, key, pmeta["name"])
+            )
+            db.execute("UPDATE rpg_profiles SET equipped_pet = ?, updated_at = ? WHERE user_id = ?", (key, now_iso, uid))
+
+    await ctx.send(embed=make_econ_embed("🐾 ADOPSI BERHASIL", f"Selamat! **{pmeta['name']}** kini menjadi pet aktifmu!", color=ECON_COLOR_ACCENT))
+
+
+@pet_cmd.command(name="equip")
+async def pet_equip(ctx, pet_key: str):
+    """Pilih pet aktif untuk bertarung."""
+    key = pet_key.strip().casefold()
+    uid = str(ctx.author.id)
+    with get_db_immediate() as db:
+        row = db.execute("SELECT pet_name FROM rpg_pets WHERE user_id = ? AND pet_key = ?", (uid, key)).fetchone()
+        if not row:
+            return await ctx.send(embed=make_econ_embed("❌ TIDAK PUNYA", "Kamu belum mengadopsi pet ini.", ECON_COLOR_ERROR))
+        db.execute("UPDATE rpg_profiles SET equipped_pet = ?, updated_at = ? WHERE user_id = ?", (key, now_utc().isoformat(), uid))
+    await ctx.send(embed=make_econ_embed("🐾 PET AKTIF DIPILIH", f"**{row['pet_name']}** siap menemanimu bertarung!", color=ECON_COLOR_ACCENT))
+
+
+@pet_cmd.command(name="feed")
+async def pet_feed(ctx):
+    """Beri makan pet aktif menggunakan Royal Pet Treat (pet_food) untuk menaikkan levelnya."""
+    uid = str(ctx.author.id)
+    _ensure_rpg_profile(ctx.author.id)
+    with get_db_immediate() as db:
+        prof = db.execute("SELECT equipped_pet FROM rpg_profiles WHERE user_id = ?", (uid,)).fetchone()
+        if not prof or not prof["equipped_pet"]:
+            return await ctx.send(embed=make_econ_embed("❌ BELUM ADA PET AKTIF", "Adopsi/pasang pet dulu lewat `!pet`.", ECON_COLOR_ERROR))
+        food = db.execute("SELECT quantity FROM rpg_inventory WHERE user_id = ? AND item_key = 'pet_food'", (uid,)).fetchone()
+        if not food or int(food["quantity"]) <= 0:
+            return await ctx.send(embed=make_econ_embed("❌ TIDAK ADA MAKANAN", "Beli `pet_food` dulu di `!rpg buy pet_food`.", ECON_COLOR_ERROR))
+        db.execute("UPDATE rpg_inventory SET quantity = quantity - 1 WHERE user_id = ? AND item_key = 'pet_food'", (uid,))
+        p = db.execute("SELECT * FROM rpg_pets WHERE user_id = ? AND pet_key = ?", (uid, prof["equipped_pet"])).fetchone()
+        new_hunger = min(100, int(p["hunger"]) + 40)
+        new_xp = int(p["pet_xp"]) + 60
+        new_lvl = int(p["pet_level"])
+        leveled = False
+        while new_xp >= new_lvl * 100:
+            new_xp -= new_lvl * 100
+            new_lvl += 1
+            leveled = True
+        db.execute(
+            "UPDATE rpg_pets SET hunger = ?, pet_xp = ?, pet_level = ? WHERE user_id = ? AND pet_key = ?",
+            (new_hunger, new_xp, new_lvl, uid, prof["equipped_pet"])
+        )
+    extra = f"\n🎉 **LEVEL UP!** Pet kamu naik ke **Level {new_lvl}**!" if leveled else ""
+    await ctx.send(embed=make_econ_embed("🍖 PET DIBERI MAKAN", f"**{p['pet_name']}** kenyang (`{new_hunger}%`) dan mendapat `+60 XP`!{extra}", color=ECON_COLOR_ACCENT))
+
+
+@bot.command(name="battle", aliases=["hunt"])
+async def battle_command(ctx, kesulitan: str = "easy"):
+    """Lawan monster untuk mendapatkan AFTH Cash dan RPG XP (easy/medium/hard/boss)."""
+    diff = kesulitan.strip().casefold()
+    if diff not in RPG_MONSTERS:
+        return await ctx.send(embed=make_econ_embed("❌ KESULITAN TIDAK VALID", "Pilih: `easy`, `medium`, `hard`, atau `boss`.", ECON_COLOR_ERROR))
+
+    stats = _compute_combat_stats(ctx.author.id)
+    prof = stats["profile"]
+    now = now_utc()
+    if prof["last_battle_at"]:
+        elapsed = (now - datetime.fromisoformat(prof["last_battle_at"])).total_seconds()
+        if elapsed < 30:
+            return await ctx.send(embed=make_econ_embed("⏳ COOLDOWN BATTLE", f"Tunggu **{int(30 - elapsed)} detik** lagi sebelum bertarung kembali.", ECON_COLOR_DARK))
+
+    # Cek apakah punya hp_potion untuk dipakai otomatis jika ada
+    used_potion = False
+    uid = str(ctx.author.id)
+    with get_db_immediate() as db:
+        pot = db.execute("SELECT quantity FROM rpg_inventory WHERE user_id = ? AND item_key = 'hp_potion'", (uid,)).fetchone()
+        if pot and int(pot["quantity"]) > 0 and diff in {"hard", "boss"}:
+            db.execute("UPDATE rpg_inventory SET quantity = quantity - 1 WHERE user_id = ? AND item_key = 'hp_potion'", (uid,))
+            stats["hp"] += 50
+            stats["atk"] = int(stats["atk"] * 1.35)
+            used_potion = True
+
+    monster = SECURE_RNG.choice(RPG_MONSTERS[diff])
+    m_stats = {"hp": monster["hp"], "atk": monster["atk"], "def": monster["def"], "crit": 10}
+    winner, logs = _simulate_rpg_fight(ctx.author.display_name, stats, monster["name"], m_stats)
+
+    now_iso = now.isoformat()
+    if winner == 1:
+        cash_reward = SECURE_RNG.randint(monster["cash"][0], monster["cash"][1])
+        xp_gain = monster["xp"]
+        new_xp = int(prof["xp"]) + xp_gain
+        new_lvl = int(prof["rpg_level"])
+        leveled = False
+        while new_xp >= new_lvl * 100:
+            new_xp -= new_lvl * 100
+            new_lvl += 1
+            leveled = True
+
+        async with get_user_lock(ctx.author.id):
+            with get_db_immediate() as db:
+                _ensure_econ_account_tx(db, uid, now_iso)
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (cash_reward, now_iso, uid))
+                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "rpg_battle_win", cash_reward,
+                    int(acc["wallet"]), int(acc["bank"]),
+                    f"Kalahkan {monster['name']} ({diff})",
+                    guild_id=str(ctx.guild.id) if ctx.guild else None, timestamp=now_iso
+                )
+                db.execute(
+                    """UPDATE rpg_profiles
+                    SET rpg_level = ?, xp = ?, wins = wins + 1, monsters_slain = monsters_slain + 1, last_battle_at = ?, updated_at = ?
+                    WHERE user_id = ?""",
+                    (new_lvl, new_xp, now_iso, now_iso, uid)
+                )
+        pot_txt = "\n🧪 *Hyper Potion otomatis terpakai (+35% ATK, +50 HP)!*" if used_potion else ""
+        lvl_txt = f"\n🎉 **RPG LEVEL UP!** Naik ke **Level {new_lvl}**!" if leveled else ""
+        embed = make_econ_embed(
+            f"⚔️ MENANG VS {monster['name'].upper()}",
+            "\n".join(logs) + f"\n\n🏆 Hadiah: **+{format_cash(cash_reward)}** & **+{xp_gain} RPG XP**{pot_txt}{lvl_txt}",
+            color=ECON_COLOR_ACCENT
+        )
+    else:
+        with get_db_immediate() as db:
+            db.execute(
+                "UPDATE rpg_profiles SET losses = losses + 1, last_battle_at = ?, updated_at = ? WHERE user_id = ?",
+                (now_iso, now_iso, uid)
+            )
+        embed = make_econ_embed(
+            f"💀 KALAH VS {monster['name'].upper()}",
+            "\n".join(logs) + "\n\nTingkatkan Weapon, Armor, dan Pet kamu di `!rpg shop` & `!pet`!",
+            color=ECON_COLOR_ERROR
+        )
+    await ctx.send(embed=embed)
+
+
+class WarChallengeView(discord.ui.View):
+    def __init__(self, challenger: discord.Member, opponent: discord.Member, bet: int, guild_id: int):
+        super().__init__(timeout=60)
+        self.challenger = challenger
+        self.opponent = opponent
+        self.bet = bet
+        self.guild_id = guild_id
+        self.done = False
+
+    @discord.ui.button(label="⚔️ Terima War", style=discord.ButtonStyle.success)
+    async def accept_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.opponent.id:
+            return await interaction.response.send_message(f"Hanya {self.opponent.mention} yang bisa menerima war ini.", ephemeral=True)
+        if self.done:
+            return
+        self.done = True
+        for c in self.children:
+            c.disabled = True
+
+        s1 = _compute_combat_stats(self.challenger.id)
+        s2 = _compute_combat_stats(self.opponent.id)
+        win_idx, logs = _simulate_rpg_fight(self.challenger.display_name, s1, self.opponent.display_name, s2)
+        winner = self.challenger if win_idx == 1 else self.opponent
+        loser = self.opponent if win_idx == 1 else self.challenger
+
+        now_iso = now_utc().isoformat()
+        w_uid = str(winner.id)
+        l_uid = str(loser.id)
+
+        if self.bet > 0:
+            first_id, second_id = sorted([self.challenger.id, self.opponent.id])
+            async with get_user_lock(first_id):
+                async with get_user_lock(second_id):
+                    with get_db_immediate() as db:
+                        _ensure_econ_account_tx(db, w_uid, now_iso)
+                        _ensure_econ_account_tx(db, l_uid, now_iso)
+                        w_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (w_uid,)).fetchone()
+                        l_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (l_uid,)).fetchone()
+                        if int(w_acc["wallet"]) < self.bet or int(l_acc["wallet"]) < self.bet:
+                            return await interaction.response.edit_message(
+                                embed=make_econ_embed("❌ WAR DIBATALKAN", "Saldo salah satu pemain tidak mencukupi.", ECON_COLOR_ERROR),
+                                view=self
+                            )
+                        db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (self.bet, now_iso, l_uid))
+                        db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (self.bet, now_iso, w_uid))
+                        w_after = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (w_uid,)).fetchone()
+                        l_after = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (l_uid,)).fetchone()
+                        _log_econ_tx(db, w_uid, "rpg_war_win", self.bet, int(w_after["wallet"]), int(w_after["bank"]), f"Menang RPG War vs {loser.display_name}", related_user_id=l_uid, guild_id=str(self.guild_id), timestamp=now_iso)
+                        _log_econ_tx(db, l_uid, "rpg_war_loss", -self.bet, int(l_after["wallet"]), int(l_after["bank"]), f"Kalah RPG War vs {winner.display_name}", related_user_id=w_uid, guild_id=str(self.guild_id), timestamp=now_iso)
+
+        with get_db_immediate() as db:
+            db.execute("UPDATE rpg_profiles SET wins = wins + 1, updated_at = ? WHERE user_id = ?", (now_iso, w_uid))
+            db.execute("UPDATE rpg_profiles SET losses = losses + 1, updated_at = ? WHERE user_id = ?", (now_iso, l_uid))
+
+        bet_txt = f" (**+{format_cash(self.bet)}**)" if self.bet > 0 else " (Mode Glory)"
+        embed = make_econ_embed(
+            "⚔️ HASIL RPG & PET WAR",
+            "\n".join(logs) + f"\n\n🏆 Pemenang: {winner.mention}{bet_txt}",
+            color=ECON_COLOR_ACCENT
+        )
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="❌ Tolak", style=discord.ButtonStyle.danger)
+    async def decline_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (self.challenger.id, self.opponent.id):
+            return await interaction.response.send_message("Tidak bisa menekan tombol ini.", ephemeral=True)
+        self.done = True
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(
+            embed=make_econ_embed("❌ WAR DITOLAK", f"{interaction.user.mention} menolak/membatalkan tantangan war.", ECON_COLOR_DARK),
+            view=self
+        )
+
+
+@bot.command(name="war")
+async def war_command(ctx, lawan: discord.Member, taruhan: str = "0"):
+    """Ajak member lain bertarung RPG + Weapon + Pet! Contoh: !war @user 5000"""
+    if ctx.guild is None:
+        return
+    if lawan.bot or lawan.id == ctx.author.id:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK VALID", "Pilih member manusia lain untuk diajak war.", ECON_COLOR_ERROR))
+
+    try:
+        bet = parse_non_negative_int(taruhan)
+    except ValueError as err:
+        return await ctx.send(embed=make_econ_embed("❌ TARUHAN TIDAK VALID", str(err), ECON_COLOR_ERROR))
+
+    if bet > 0:
+        if get_econ_account(ctx.author.id)["wallet"] < bet:
+            return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", "Saldo Wallet kamu tidak cukup.", ECON_COLOR_ERROR))
+        if get_econ_account(lawan.id)["wallet"] < bet:
+            return await ctx.send(embed=make_econ_embed("❌ SALDO LAWAN TIDAK CUKUP", f"Saldo Wallet {lawan.display_name} tidak cukup.", ECON_COLOR_ERROR))
+
+    s1 = _compute_combat_stats(ctx.author.id)
+    s2 = _compute_combat_stats(lawan.id)
+    bet_info = f"Taruhan: **{format_cash(bet)}**" if bet > 0 else "Mode: **Gratis (Glory)**"
+    embed = make_econ_embed(
+        "⚔️ TANTANGAN RPG & PET WAR",
+        (
+            f"{ctx.author.mention} (Lv.{s1['level']} • ATK `{s1['atk']}` • DEF `{s1['def']}`) "
+            f"menantang {lawan.mention} (Lv.{s2['level']} • ATK `{s2['atk']}` • DEF `{s2['def']}`)!\n\n"
+            f"{bet_info}"
+        ),
+        color=ECON_COLOR_PRIMARY
+    )
+    await ctx.send(content=lawan.mention, embed=embed, view=WarChallengeView(ctx.author, lawan, bet, ctx.guild.id))
+
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
@@ -8946,7 +10343,7 @@ if __name__ == "__main__":
     print("Level     : OK (negative balance enabled)")
     print("Economy   : OK (AFTH Cash Global)")
     print("Shop      : OK (5 Items + Auto Expiry)")
-    print("Extras    : OK (Quest, Duel, LevelReward, Ticket+Transcript, Giveaway, TempVoice, RolePanel, AFK, Stats, Suggest, Birthday, Poll)")
+    print("Extras    : OK (Quest, Duel, LevelReward, Ticket, Giveaway, TempVoice, RolePanel, AFK, Stats, Suggest, Birthday, Poll, Drop, Trivia, Couple, RPG/Pet/War)")
     print("Moderation: OK")
     print("AutoDetect: CONFIGURABLE")
     print("Developer : OWNER ID ONLY")
