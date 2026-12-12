@@ -895,20 +895,6 @@ def make_blacklist_warning_embed(info: dict | None = None) -> discord.Embed:
     return embed
 
 
-@bot.check
-async def global_server_blacklist_check(ctx):
-    if ctx.guild is None:
-        return True
-    if not is_server_blacklisted(ctx.guild.id):
-        return True
-    # Izinkan hanya Developer/Owner menjalankan unblacklist/cek daftar di server yang diblacklist
-    if ctx.author.id == int(OWNER_USER_ID) and ctx.command and ctx.command.name in {
-        "unblacklistserver", "blacklistlist", "blacklistserver"
-    }:
-        return True
-    raise commands.CheckFailure("SERVER_BLACKLISTED")
-
-
 def _install_ui_blacklist_guard():
     if not getattr(discord.ui.View._scheduled_task, "_afterbot_bl_wrapped", False):
         _orig_view_task = discord.ui.View._scheduled_task
@@ -2743,6 +2729,20 @@ bot = AfterBot(
     case_insensitive=True,
     help_command=AFTΞRHelp()
 )
+
+
+@bot.check
+async def global_server_blacklist_check(ctx):
+    if ctx.guild is None:
+        return True
+    if not is_server_blacklisted(ctx.guild.id):
+        return True
+    # Izinkan hanya Developer/Owner menjalankan unblacklist/cek daftar di server yang diblacklist
+    if ctx.author.id == int(OWNER_USER_ID) and ctx.command and ctx.command.name in {
+        "unblacklistserver", "blacklistlist", "blacklistserver"
+    }:
+        return True
+    raise commands.CheckFailure("SERVER_BLACKLISTED")
 
 
 # =========================================
