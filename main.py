@@ -77,6 +77,7 @@ SHORT_COMMAND_ALIASES = {
     "ea": "econadmin",
     "sa": "shopadmin",
     "ad": "autodetect",
+    "ds": "devsettings",
     "ms": "modstats",
     "st": "strikes",
     "mh": "modhistory",
@@ -126,7 +127,7 @@ COMMAND_INTENT_KEYWORDS = {
 # Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "shopadmin", "ticketadmin", "suggestadmin",
-    "announceupdate", "dev", "settime", "addtime", "setlevel",
+    "announceupdate", "dev", "devsettings", "settime", "addtime", "setlevel",
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
@@ -208,7 +209,7 @@ async def on_command_error(ctx, error):
 
     if isinstance(error, commands.CheckFailure):
         if ctx.command and ctx.command.name.casefold() in {
-            "dev", "settime", "addtime", "setlevel",
+            "dev", "devsettings", "settime", "addtime", "setlevel",
             "modstats", "strikes", "modhistory", "resetstrike",
             "announceupdate", "resetleaderboard"
         }:
