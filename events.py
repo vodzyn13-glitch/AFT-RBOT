@@ -439,6 +439,10 @@ async def reconcile_active_voice():
 @bot.event
 async def on_ready():
     load_blacklisted_guilds_cache()
+    load_guild_brand_cache()
+    for g in bot.guilds:
+        if is_auto_brand_enabled(g.id):
+            await sync_bot_guild_nickname(g)
     if not getattr(bot, "_reconciled", False):
         await reconcile_active_voice()
         await reconcile_tempvoice()
@@ -463,6 +467,18 @@ async def on_ready():
         process_birthdays.start()
 
     logger.info("================================")
+
+
+@bot.event
+async def on_guild_join(guild: discord.Guild):
+    if is_auto_brand_enabled(guild.id):
+        await sync_bot_guild_nickname(guild)
+
+
+@bot.event
+async def on_guild_update(before: discord.Guild, after: discord.Guild):
+    if before.name != after.name and is_auto_brand_enabled(after.id):
+        await sync_bot_guild_nickname(after)
     logger.info(
         "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
         "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
@@ -670,13 +686,11 @@ async def on_voice_state_update(member, before, after):
     await handle_tempvoice_update(member, before, after)
 
 
+
+
 @autodetect.error
 async def autodetect_error(ctx, error):
     if isinstance(error, commands.MissingPermissions):
         return await ctx.send(
             "🔒 Hanya administrator server yang bisa mengatur Auto Detect."
-        )
-    logger.exception("Auto Detect command error: %s", error)
-    await ctx.send(
-        "Terjadi kesalahan saat mengatur Auto Detect."
-                                    )
+                        )
