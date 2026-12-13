@@ -938,16 +938,6 @@ async def econadmin_error(ctx, error):
     await send_econ_error(ctx, "Terjadi kesalahan saat menjalankan perintah admin economy.")
 
 
-
-
-    logger.exception("Auto Detect command error: %s", error)
-    await ctx.send(
-        "Terjadi kesalahan saat mengatur Auto Detect."
-    )
-
-
-
-
 # =========================================
 # SERVER CHANNEL & CATEGORY STYLER
 # =========================================
@@ -1529,8 +1519,6 @@ async def stylechannels_undo(ctx):
     ))
 
 
-
-
 # =========================================
 # SERVER BLACKLIST COMMANDS (OWNER ONLY)
 # =========================================
@@ -1629,8 +1617,6 @@ async def blacklist_list_command(ctx):
         "\n".join(lines[:20]),
         color=discord.Color.from_rgb(200, 35, 65)
     ))
-
-
 
 
 # =========================================
