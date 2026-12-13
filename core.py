@@ -498,6 +498,27 @@ def init_database():
             PRIMARY KEY (guild_id, user_id)
         )""")
 
+        # Intro Member tables
+        db.execute("""CREATE TABLE IF NOT EXISTS intro_settings (
+            guild_id TEXT PRIMARY KEY,
+            channel_id TEXT,
+            auto_on_join INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS member_intros (
+            guild_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            nama TEXT NOT NULL,
+            usn_roblox TEXT NOT NULL,
+            umur TEXT NOT NULL,
+            asal TEXT NOT NULL,
+            jenis_kelamin TEXT NOT NULL,
+            tujuan TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (guild_id, user_id)
+        )""")
+
         # Live Server Stats table
         db.execute("""CREATE TABLE IF NOT EXISTS server_stats_settings (
             guild_id TEXT PRIMARY KEY,
@@ -3746,6 +3767,7 @@ SHORT_COMMAND_ALIASES = {
     "gb": "goodbye",
     "tv": "tempvoice",
     "rpl": "rolepanel",
+    "im": "intro",
     "pl": "poll",
     "plc": "pollclose",
     "sg": "suggest",
@@ -3788,9 +3810,9 @@ class AetherBot(commands.Bot):
         except Exception:
             logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
             raise
-        from community import TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton
+        from community import TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton, IntroFillButton, IntroCopyFormatButton
         from economy_games import CashDropButton
-        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton, CashDropButton)
+        self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton, IntroFillButton, IntroCopyFormatButton, CashDropButton)
         logger.info("Ticket Dynamic Items: REGISTERED")
         register_hidden_short_aliases(self)
         logger.info("Hidden Short Aliases: REGISTERED")
