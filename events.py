@@ -1,0 +1,680 @@
+from core import *
+from community import *
+from economy_games import *
+
+# =========================================
+# ANNOUNCEMENTS & VOICE LOGGER
+# =========================================
+
+async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocked_roles: list[discord.Role] = None):
+    if channel is None:
+        return
+
+    try:
+        me = channel.guild.me
+        if me is None or not channel.permissions_for(me).send_messages:
+            return
+
+        desc_lines = [
+            f"Selamat {member.mention}!",
+            "",
+            f"Kamu berhasil mencapai **LEVEL {level}**!",
+        ]
+        if cash_bonus > 0:
+            desc_lines.append(f"💎 Bonus Level-Up: **+{format_cash(cash_bonus)}**")
+        if unlocked_roles:
+            roles_str = ", ".join(r.mention for r in unlocked_roles)
+            desc_lines.append(f"🏅 Role Baru Terbuka: {roles_str}")
+        desc_lines.extend(["", "Terus aktif bersama ΛΞTHERBØT!"])
+
+        embed = discord.Embed(
+            title="✨ LEVEL UP!",
+            description="\n".join(desc_lines),
+            color=discord.Color.gold(),
+            timestamp=now_utc()
+        )
+        embed.set_thumbnail(url=member.display_avatar.url)
+        embed.set_footer(text="ΛΞTHERBØT • LEVEL SYSTEM")
+
+        banner = get_banner_gif_file()
+        if banner:
+            embed.set_image(url="attachment://aetherbot_banner.gif")
+            await channel.send(
+                embed=embed,
+                file=banner,
+                allowed_mentions=discord.AllowedMentions(users=True)
+            )
+        else:
+            await channel.send(
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(users=True)
+            )
+
+    except discord.HTTPException as error:
+        logger.warning("Level announcement error: %s", error)
+
+
+async def send_voice_log(channel, member, status, timestamp, duration=None):
+    if channel is None:
+        return
+
+    try:
+        me = channel.guild.me
+        if me is None or not channel.permissions_for(me).send_messages:
+            return
+
+        joined = status == "JOIN"
+
+        embed = discord.Embed(
+            title="🎧 MEMBER JOINED VOICE" if joined else "🎧 MEMBER LEFT VOICE",
+            color=discord.Color.green() if joined else discord.Color.red(),
+            timestamp=timestamp
+        )
+
+        embed.set_author(
+            name=member.display_name,
+            icon_url=member.display_avatar.url
+        )
+        embed.add_field(name="👤 Member", value=member.mention, inline=True)
+        embed.add_field(name="🔊 Voice Channel", value=channel.mention, inline=True)
+        embed.add_field(
+            name="🕒 Waktu",
+            value=format_date(timestamp),
+            inline=False
+        )
+
+        if duration is not None:
+            embed.add_field(
+                name="⏱️ Durasi Voice",
+                value=format_time(duration),
+                inline=False
+            )
+
+        embed.set_thumbnail(url=member.display_avatar.url)
+        embed.set_footer(text="ΛΞTHERBØT • VOICE LOGGER")
+
+        await channel.send(
+            embed=embed,
+            allowed_mentions=discord.AllowedMentions.none()
+        )
+
+    except discord.HTTPException as error:
+        logger.warning("Voice logger error: %s", error)
+
+
+# =========================================
+# LEVEL CHECKER
+# =========================================
+
+@tasks.loop(seconds=30)
+async def check_levels():
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT user_id, guild_id, channel_id, joined_at FROM active_voice"
+        ).fetchall()
+
+    for row in rows:
+        guild = bot.get_guild(int(row["guild_id"]))
+        if guild is None or is_server_blacklisted(guild.id):
+            continue
+
+        member = guild.get_member(int(row["user_id"]))
+        channel = guild.get_channel(int(row["channel_id"]))
+
+        if member is None or member.bot:
+            continue
+
+        total = get_voice_total(member.id, guild.id)
+        new_level = calculate_level(total)
+
+        with get_db() as db:
+            data = db.execute(
+                "SELECT level FROM members WHERE user_id = ?",
+                (str(member.id),)
+            ).fetchone()
+
+            old_level = int(data["level"]) if data else 1
+
+            db.execute("""INSERT INTO members (user_id, level, voice_seconds)
+                VALUES (?, ?, 0)
+                ON CONFLICT(user_id) DO UPDATE SET level = excluded.level""",
+                (str(member.id), new_level)
+            )
+
+        if new_level > old_level and new_level >= 1:
+            now_iso = now_utc().isoformat()
+            uid = str(member.id)
+            gid = str(guild.id)
+            cash_bonus = 0
+
+            async with get_user_lock(member.id):
+                with get_db_immediate() as db:
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    for lvl in range(old_level + 1, new_level + 1):
+                        reward_amt = calculate_level_up_cash(lvl)
+                        if reward_amt <= 0:
+                            continue
+                        cur = db.execute(
+                            """INSERT OR IGNORE INTO level_cash_claims
+                            (user_id, level, amount, claimed_at)
+                            VALUES (?, ?, ?, ?)""",
+                            (uid, lvl, reward_amt, now_iso)
+                        )
+                        if cur.rowcount > 0:
+                            cash_bonus += reward_amt
+
+                    if cash_bonus > 0:
+                        db.execute(
+                            """UPDATE economy_accounts
+                            SET wallet = wallet + ?, updated_at = ?
+                            WHERE user_id = ?""",
+                            (cash_bonus, now_iso, uid)
+                        )
+                        acc_row = db.execute(
+                            "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                            (uid,)
+                        ).fetchone()
+                        _log_econ_tx(
+                            db, uid, "level_up", cash_bonus,
+                            int(acc_row["wallet"]), int(acc_row["bank"]),
+                            f"Bonus naik ke Level {new_level}",
+                            guild_id=gid, timestamp=now_iso
+                        )
+
+                    role_rows = db.execute(
+                        """SELECT role_id FROM level_role_rewards
+                        WHERE guild_id = ? AND level <= ?
+                        ORDER BY level ASC""",
+                        (gid, new_level)
+                    ).fetchall()
+
+            unlocked_roles = []
+            me = guild.me
+            if me and me.guild_permissions.manage_roles:
+                for rr in role_rows:
+                    role = guild.get_role(int(rr["role_id"]))
+                    if role and role < me.top_role and role not in member.roles:
+                        try:
+                            await member.add_roles(role, reason=f"ΛΞTHERBØT Level {new_level} Reward")
+                            unlocked_roles.append(role)
+                        except discord.HTTPException:
+                            pass
+
+            await announce_level_up(
+                channel, member, new_level,
+                cash_bonus=cash_bonus,
+                unlocked_roles=unlocked_roles
+            )
+
+
+@check_levels.before_loop
+async def before_check_levels():
+    await bot.wait_until_ready()
+
+
+# =========================================
+# VOICE REWARD TASK (ISOLATED FROM VOICE TIME / LEVEL)
+# =========================================
+
+@tasks.loop(seconds=30)
+async def process_voice_rewards():
+    now = now_utc()
+    now_iso = now.isoformat()
+    today_str = now.astimezone(JAKARTA).strftime("%Y-%m-%d")
+
+    eligible_members: dict[int, int] = {}
+
+    for guild in bot.guilds:
+        if is_server_blacklisted(guild.id):
+            continue
+        afk_channel_id = guild.afk_channel.id if guild.afk_channel else None
+
+        for channel in guild.voice_channels:
+            if afk_channel_id is not None and channel.id == afk_channel_id:
+                continue
+
+            humans = [m for m in channel.members if not m.bot]
+            if len(humans) < 2:
+                continue
+
+            for member in humans:
+                vs = member.voice
+                if vs is None:
+                    continue
+                if vs.deaf or vs.self_deaf:
+                    continue
+                eligible_members[member.id] = guild.id
+
+    for user_id, guild_id in eligible_members.items():
+        async with get_user_lock(user_id):
+            uid = str(user_id)
+            gid = str(guild_id)
+            with get_db_immediate() as db:
+                _ensure_econ_account_tx(db, uid, now_iso)
+                row = db.execute(
+                    """SELECT accumulated_seconds, daily_date, daily_earned, total_earned, last_tick_at
+                    FROM economy_voice_rewards WHERE user_id = ?""",
+                    (uid,)
+                ).fetchone()
+
+                if row is None:
+                    accumulated = 0
+                    daily_date = today_str
+                    daily_earned = 0
+                    total_earned = 0
+                    delta = 30
+                else:
+                    accumulated = int(row["accumulated_seconds"])
+                    daily_date = row["daily_date"]
+                    daily_earned = int(row["daily_earned"])
+                    total_earned = int(row["total_earned"])
+
+                    if daily_date != today_str:
+                        daily_date = today_str
+                        daily_earned = 0
+
+                    last_tick_raw = row["last_tick_at"]
+                    if last_tick_raw:
+                        last_tick = datetime.fromisoformat(last_tick_raw)
+                        raw_delta = int((now - last_tick).total_seconds())
+                        if raw_delta < 15:
+                            continue
+                        delta = 30 if raw_delta > 90 else min(45, raw_delta)
+                    else:
+                        delta = 30
+
+                if daily_earned >= VOICE_DAILY_CAP:
+                    db.execute(
+                        """INSERT INTO economy_voice_rewards
+                        (user_id, accumulated_seconds, daily_date, daily_earned, total_earned, last_tick_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET
+                            daily_date = excluded.daily_date,
+                            daily_earned = excluded.daily_earned,
+                            last_tick_at = excluded.last_tick_at,
+                            updated_at = excluded.updated_at""",
+                        (uid, accumulated, daily_date, daily_earned, total_earned, now_iso, now_iso)
+                    )
+                    continue
+
+                accumulated += delta
+                reward_given = 0
+
+                if accumulated >= VOICE_REWARD_INTERVAL_SECONDS:
+                    chunks = accumulated // VOICE_REWARD_INTERVAL_SECONDS
+                    accumulated = accumulated % VOICE_REWARD_INTERVAL_SECONDS
+                    has_booster = _has_active_perk(int(gid), int(uid), "voice_booster")
+                    mult = 2 if has_booster else 1
+                    ring_info = _get_marriage_ring(int(uid), db=db)
+                    ring_voice_mult = 1.0 + (ring_info.get("voice_pct", 0) / 100.0 if ring_info else 0.0)
+                    potential = int(chunks * VOICE_REWARD_AMOUNT * mult * ring_voice_mult)
+                    effective_cap = int(VOICE_DAILY_CAP * mult * ring_voice_mult)
+                    remaining_cap = max(0, effective_cap - daily_earned)
+                    reward_given = min(potential, remaining_cap)
+
+                if reward_given > 0:
+                    daily_earned += reward_given
+                    total_earned += reward_given
+
+                    db.execute(
+                        """UPDATE economy_accounts
+                        SET wallet = wallet + ?, updated_at = ?
+                        WHERE user_id = ?""",
+                        (reward_given, now_iso, uid)
+                    )
+                    acc_row = db.execute(
+                        "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                        (uid,)
+                    ).fetchone()
+                    _log_econ_tx(
+                        db, uid, "voice_reward", reward_given,
+                        int(acc_row["wallet"]), int(acc_row["bank"]),
+                        f"Reward aktivitas voice 30 menit ({daily_earned}/{VOICE_DAILY_CAP} hari ini)",
+                        guild_id=gid, timestamp=now_iso
+                    )
+                    _increment_daily_quest_tx(db, uid, "voice_active", 1, today_str, now_iso)
+
+                db.execute(
+                    """INSERT INTO economy_voice_rewards
+                    (user_id, accumulated_seconds, daily_date, daily_earned, total_earned, last_tick_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        accumulated_seconds = excluded.accumulated_seconds,
+                        daily_date = excluded.daily_date,
+                        daily_earned = excluded.daily_earned,
+                        total_earned = excluded.total_earned,
+                        last_tick_at = excluded.last_tick_at,
+                        updated_at = excluded.updated_at""",
+                    (uid, accumulated, daily_date, daily_earned, total_earned, now_iso, now_iso)
+                )
+
+
+@process_voice_rewards.before_loop
+async def before_process_voice_rewards():
+    await bot.wait_until_ready()
+
+
+# =========================================
+# RECONCILE VOICE SESSIONS AFTER RESTART
+# =========================================
+
+async def reconcile_active_voice():
+    now = now_utc()
+
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT user_id, guild_id, channel_id, joined_at FROM active_voice"
+        ).fetchall()
+
+    for row in rows:
+        guild = bot.get_guild(int(row["guild_id"]))
+        if guild is None or is_server_blacklisted(guild.id):
+            continue
+
+        member = guild.get_member(int(row["user_id"]))
+        if member is None or member.bot:
+            continue
+
+        actual_channel = member.voice.channel if member.voice else None
+        joined = datetime.fromisoformat(row["joined_at"])
+        elapsed = max(0, int((now - joined).total_seconds()))
+
+        with get_db() as db:
+            data = db.execute(
+                "SELECT level, voice_seconds FROM members WHERE user_id = ?",
+                (str(member.id),)
+            ).fetchone()
+
+            old_level = int(data["level"]) if data else 1
+            saved_seconds = int(data["voice_seconds"]) if data else 0
+            total_seconds = saved_seconds + elapsed
+            new_level = calculate_level(total_seconds)
+
+            db.execute("""INSERT INTO members (user_id, level, voice_seconds)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                level = excluded.level,
+                voice_seconds = excluded.voice_seconds""",
+                (str(member.id), new_level, total_seconds)
+            )
+
+            if actual_channel is not None:
+                db.execute("""UPDATE active_voice
+                    SET channel_id = ?, joined_at = ?
+                    WHERE user_id = ? AND guild_id = ?""",
+                    (
+                        str(actual_channel.id), now.isoformat(),
+                        str(member.id), str(guild.id)
+                    )
+                )
+            else:
+                db.execute("""INSERT INTO voice_logs
+                    (user_id, guild_id, channel_id, joined_at, left_at, duration_seconds)
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        str(member.id), str(guild.id), row["channel_id"],
+                        row["joined_at"], now.isoformat(), elapsed
+                    )
+                )
+
+                db.execute(
+                    "DELETE FROM active_voice WHERE user_id = ? AND guild_id = ?",
+                    (str(member.id), str(guild.id))
+                )
+
+        announcement_channel = actual_channel or guild.get_channel(
+            int(row["channel_id"])
+        )
+
+        if new_level > old_level and new_level >= 1:
+            await announce_level_up(
+                announcement_channel, member, new_level
+            )
+
+
+# =========================================
+# BOT READY + MESSAGE MODERATION
+# =========================================
+
+@bot.event
+async def on_ready():
+    load_blacklisted_guilds_cache()
+    if not getattr(bot, "_reconciled", False):
+        await reconcile_active_voice()
+        await reconcile_tempvoice()
+        bot._reconciled = True
+
+    if not check_levels.is_running():
+        check_levels.start()
+
+    if not process_voice_rewards.is_running():
+        process_voice_rewards.start()
+
+    if not process_shop_expirations.is_running():
+        process_shop_expirations.start()
+
+    if not process_giveaways.is_running():
+        process_giveaways.start()
+
+    if not process_server_stats.is_running():
+        process_server_stats.start()
+
+    if not process_birthdays.is_running():
+        process_birthdays.start()
+
+    logger.info("================================")
+    logger.info(
+        "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
+        "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
+    )
+    logger.info("================================")
+
+
+@bot.event
+async def on_message(message):
+    if message.author.bot or message.guild is None:
+        await bot.process_commands(message)
+        return
+
+    if is_server_blacklisted(message.guild.id):
+        content_stripped = (message.content or "").strip()
+        is_cmd_attempt = content_stripped.startswith("!") or (
+            bot.user is not None and (
+                content_stripped.startswith(f"<@{bot.user.id}>")
+                or content_stripped.startswith(f"<@!{bot.user.id}>")
+            )
+        )
+        if is_cmd_attempt:
+            if message.author.id == int(OWNER_USER_ID):
+                lower_cmd = content_stripped.lower()
+                if any(lower_cmd.startswith(p) for p in ("!unblacklistserver", "!unblserver", "!serverunbl", "!blacklistlist", "!bllist", "!serverbllist", "!dev", "!developer", "!dmcontrol", "!remotebots")):
+                    await bot.process_commands(message)
+                    return
+            now_ts = time.monotonic()
+            last_warn = _BLACKLIST_WARN_COOLDOWN.get(message.channel.id, 0.0)
+            if now_ts - last_warn >= 4.0:
+                _BLACKLIST_WARN_COOLDOWN[message.channel.id] = now_ts
+                try:
+                    await message.channel.send(embed=make_blacklist_warning_embed(get_server_blacklist_info(message.guild.id)))
+                except discord.HTTPException:
+                    pass
+        return
+
+    if is_maintenance_mode() and message.author.id != int(OWNER_USER_ID):
+        content_stripped = (message.content or "").strip()
+        is_cmd_attempt = content_stripped.startswith("!") or (
+            bot.user is not None and (
+                content_stripped.startswith(f"<@{bot.user.id}>")
+                or content_stripped.startswith(f"<@!{bot.user.id}>")
+            )
+        )
+        if is_cmd_attempt:
+            now_ts = time.monotonic()
+            last_warn = _MAINTENANCE_WARN_COOLDOWN.get(message.channel.id, 0.0)
+            if now_ts - last_warn >= 4.0:
+                _MAINTENANCE_WARN_COOLDOWN[message.channel.id] = now_ts
+                try:
+                    await message.channel.send(embed=make_maintenance_embed())
+                except discord.HTTPException:
+                    pass
+            return
+
+    # Auto Detect OFF: commands tetap berjalan normal.
+    if not is_auto_detect_enabled(message.guild.id):
+        await bot.process_commands(message)
+        return
+
+    # Periksa pesan sebelum menjalankan command.
+    matched_word = detect_toxic_word(message.content)
+
+    if matched_word:
+        await apply_toxic_punishment(message, matched_word)
+        return
+
+    await handle_afk_on_message(message)
+    await bot.process_commands(message)
+
+
+# =========================================
+# AUTO DETECT CONTROL
+# =========================================
+
+@bot.command(name="autodetect")
+@commands.has_permissions(administrator=True)
+async def autodetect(ctx, mode: str = "status"):
+    if ctx.guild is None:
+        return await ctx.send(
+            "Perintah ini hanya bisa digunakan di dalam server."
+        )
+
+    mode = mode.casefold()
+
+    if mode == "on":
+        set_auto_detect(ctx.guild.id, True)
+        return await ctx.send(
+            "🟢 **ΛΞTHERBØT AUTO DETECT: ON**\n"
+            "Deteksi kata toxic dan sistem hukumannya aktif kembali."
+        )
+
+    if mode == "off":
+        set_auto_detect(ctx.guild.id, False)
+        return await ctx.send(
+            "🔴 **ΛΞTHERBØT AUTO DETECT: OFF**\n"
+            "Deteksi kata toxic otomatis dinonaktifkan.\n"
+            "Strike baru dan hukuman otomatis tidak akan diberikan."
+        )
+
+    if mode == "status":
+        enabled = is_auto_detect_enabled(ctx.guild.id)
+        status = "🟢 AKTIF" if enabled else "🔴 NONAKTIF"
+
+        return await ctx.send(
+            f"🛡️ **ΛΞTHERBØT AUTO DETECT STATUS**\n"
+            f"Status: **{status}**\n\n"
+            "`!autodetect on` — aktifkan\n"
+            "`!autodetect off` — nonaktifkan\n"
+            "`!autodetect status` — cek status"
+        )
+
+    await ctx.send(
+        "Format salah.\n"
+        "Gunakan `!autodetect on`, `!autodetect off`, "
+        "atau `!autodetect status`."
+    )
+
+
+# =========================================
+# VOICE STATE TRACKER
+# =========================================
+
+@bot.event
+async def on_voice_state_update(member, before, after):
+    if member.bot or before.channel == after.channel:
+        return
+    if member.guild and is_server_blacklisted(member.guild.id):
+        return
+
+    now = now_utc()
+
+    if before.channel is not None:
+        duration = 0
+        old_level = 1
+        new_level = 1
+
+        with get_db() as db:
+            row = db.execute(
+                "SELECT joined_at FROM active_voice WHERE user_id = ? AND guild_id = ?",
+                (str(member.id), str(member.guild.id))
+            ).fetchone()
+
+            if row:
+                joined = datetime.fromisoformat(row["joined_at"])
+                duration = max(0, int((now - joined).total_seconds()))
+
+                data = db.execute(
+                    "SELECT level, voice_seconds FROM members WHERE user_id = ?",
+                    (str(member.id),)
+                ).fetchone()
+
+                old_level = int(data["level"]) if data else 1
+                old_seconds = int(data["voice_seconds"]) if data else 0
+                total_seconds = old_seconds + duration
+                new_level = calculate_level(total_seconds)
+
+                db.execute("""INSERT INTO members (user_id, level, voice_seconds)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                    level = excluded.level,
+                    voice_seconds = excluded.voice_seconds""",
+                    (str(member.id), new_level, total_seconds)
+                )
+
+                db.execute("""INSERT INTO voice_logs
+                    (user_id, guild_id, channel_id, joined_at, left_at, duration_seconds)
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        str(member.id), str(member.guild.id),
+                        str(before.channel.id), row["joined_at"],
+                        now.isoformat(), duration
+                    )
+                )
+
+            db.execute(
+                "DELETE FROM active_voice WHERE user_id = ? AND guild_id = ?",
+                (str(member.id), str(member.guild.id))
+            )
+
+        await send_voice_log(before.channel, member, "LEAVE", now, duration)
+
+        if new_level > old_level and new_level >= 1:
+            await announce_level_up(before.channel, member, new_level)
+
+    if after.channel is not None:
+        with get_db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO members (user_id, level, voice_seconds) VALUES (?, 1, 0)",
+                (str(member.id),)
+            )
+
+            db.execute("""INSERT OR REPLACE INTO active_voice
+                (user_id, guild_id, channel_id, joined_at)
+                VALUES (?, ?, ?, ?)""",
+                (
+                    str(member.id), str(member.guild.id),
+                    str(after.channel.id), now.isoformat()
+                )
+            )
+
+        await send_voice_log(after.channel, member, "JOIN", now)
+
+    await handle_tempvoice_update(member, before, after)
+
+
+
+
+@autodetect.error
+async def autodetect_error(ctx, error):
+    if isinstance(error, commands.MissingPermissions):
+        return await ctx.send(
+            "🔒 Hanya administrator server yang bisa mengatur Auto Detect."
+          )
