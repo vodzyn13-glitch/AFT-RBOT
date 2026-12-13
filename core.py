@@ -3840,3 +3840,9 @@ async def global_server_blacklist_check(ctx):
     }:
         return True
     raise commands.CheckFailure("SERVER_BLACKLISTED")
+
+
+__all__ = [
+    _k for _k in list(globals().keys())
+    if not _k.startswith("__")
+        ]
