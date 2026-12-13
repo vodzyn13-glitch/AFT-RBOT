@@ -604,6 +604,10 @@ class DevConsoleView(discord.ui.View):
         btn_stats.callback = self._on_sys_stats
         self.add_item(btn_stats)
 
+        btn_settings = discord.ui.Button(label="⚙️ Pengaturan Server (DM)", style=discord.ButtonStyle.primary, row=2)
+        btn_settings.callback = self._on_dev_settings
+        self.add_item(btn_settings)
+
     def build_embed(self) -> discord.Embed:
         m_txt = "🔴 **ON** (Hanya Developer yang bisa akses)" if is_maintenance_mode() else "🟢 **OFF** (Normal)"
         bl_count = len(_BLACKLISTED_GUILDS_CACHE)
@@ -708,6 +712,19 @@ class DevConsoleView(discord.ui.View):
             ),
             ephemeral=(interaction.guild is not None)
         )
+
+
+    async def _on_dev_settings(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
+        if not guilds:
+            return await interaction.response.send_message("Bot belum berada di server mana pun.", ephemeral=True)
+        default_guild = bot.get_guild(self.current_guild_id) if self.current_guild_id else guilds[0]
+        if default_guild is None:
+            default_guild = guilds[0]
+        view = DevSettingsView(interaction.user.id, default_guild)
+        await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=(interaction.guild is not None))
 
 
 @bot.command(name="dev", aliases=["developer"])
@@ -936,6 +953,16 @@ async def econadmin_error(ctx, error):
 
     logger.exception("EconAdmin command error: %s", error)
     await send_econ_error(ctx, "Terjadi kesalahan saat menjalankan perintah admin economy.")
+
+
+
+
+    logger.exception("Auto Detect command error: %s", error)
+    await ctx.send(
+        "Terjadi kesalahan saat mengatur Auto Detect."
+    )
+
+
 
 
 # =========================================
@@ -1519,6 +1546,8 @@ async def stylechannels_undo(ctx):
     ))
 
 
+
+
 # =========================================
 # SERVER BLACKLIST COMMANDS (OWNER ONLY)
 # =========================================
@@ -1617,6 +1646,8 @@ async def blacklist_list_command(ctx):
         "\n".join(lines[:20]),
         color=discord.Color.from_rgb(200, 35, 65)
     ))
+
+
 
 
 # =========================================
@@ -2106,4 +2137,288 @@ async def remote_bots_command(ctx, guild_id: str = None):
         except Exception:
             pass
     view = RemoteBotControlView(target_guild, bots_only=True, page=0)
+    await ctx.send(embed=view.build_embed(), view=view)
+
+
+# =========================================
+# DEVELOPER DM SERVER SETTINGS (ON/OFF)
+# =========================================
+
+def _get_welcome_flags(guild_id: int) -> tuple[bool, bool]:
+    try:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT welcome_enabled, goodbye_enabled FROM welcome_settings WHERE guild_id = ?",
+                (str(guild_id),)
+            ).fetchone()
+        if not row:
+            return True, True
+        return bool(row["welcome_enabled"]), bool(row["goodbye_enabled"])
+    except Exception:
+        return True, True
+
+
+def _set_welcome_flag(guild_id: int, column: str, enabled: bool):
+    if column not in {"welcome_enabled", "goodbye_enabled"}:
+        return
+    with get_db_immediate() as db:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS welcome_settings (
+                guild_id TEXT PRIMARY KEY,
+                welcome_channel_id TEXT,
+                goodbye_channel_id TEXT,
+                welcome_enabled INTEGER DEFAULT 1,
+                goodbye_enabled INTEGER DEFAULT 1,
+                welcome_image INTEGER DEFAULT 1,
+                goodbye_image INTEGER DEFAULT 1,
+                welcome_message TEXT DEFAULT 'Selamat datang {mention} di {server}!',
+                goodbye_message TEXT DEFAULT 'Sampai jumpa {username}!'
+            )"""
+        )
+        db.execute("INSERT OR IGNORE INTO welcome_settings (guild_id) VALUES (?)", (str(guild_id),))
+        db.execute(f"UPDATE welcome_settings SET {column} = ? WHERE guild_id = ?", (int(enabled), str(guild_id)))
+
+
+class DevSettingsServerSelect(discord.ui.Select):
+    def __init__(self, parent_view: "DevSettingsView", guilds: list[discord.Guild], selected_guild_id: int):
+        self.parent_view = parent_view
+        options = []
+        for g in guilds[:25]:
+            ad_txt = "AD:ON" if is_auto_detect_enabled(g.id) else "AD:OFF"
+            bl_txt = "🚫 BL" if is_server_blacklisted(g.id) else "🟢"
+            options.append(discord.SelectOption(
+                label=g.name[:100],
+                value=str(g.id),
+                description=f"{bl_txt} • {ad_txt} • ID:{g.id}"[:100],
+                default=(g.id == selected_guild_id),
+            ))
+        super().__init__(
+            placeholder="Pilih server yang ingin diatur...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        gid = int(self.values[0])
+        guild = bot.get_guild(gid)
+        if guild is None:
+            return await interaction.response.send_message("❌ Bot sudah tidak berada di server tersebut.", ephemeral=True)
+        self.parent_view.guild = guild
+        self.parent_view.last_action_note = f"📌 Beralih ke server **{guild.name}**."
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class DevSettingsView(discord.ui.View):
+    def __init__(self, author_id: int, guild: discord.Guild):
+        super().__init__(timeout=180)
+        self.author_id = author_id
+        self.guild = guild
+        self.last_action_note = ""
+        self._refresh_components()
+
+    def _refresh_components(self):
+        self.clear_items()
+        guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
+        if guilds:
+            # Pastikan server terpilih tetap ada di dropdown jika >25 server
+            top_guilds = guilds[:25]
+            if all(g.id != self.guild.id for g in top_guilds):
+                top_guilds = [self.guild] + guilds[:24]
+            self.add_item(DevSettingsServerSelect(self, top_guilds, self.guild.id))
+
+        ad_on = is_auto_detect_enabled(self.guild.id)
+        wc_on, gb_on = _get_welcome_flags(self.guild.id)
+        bl_on = is_server_blacklisted(self.guild.id)
+        maint_on = is_maintenance_mode()
+
+        btn_ad = discord.ui.Button(
+            label=f"🛡️ Auto Detect: {'ON' if ad_on else 'OFF'}",
+            style=discord.ButtonStyle.success if ad_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_ad.callback = self._on_toggle_autodetect
+        self.add_item(btn_ad)
+
+        btn_wc = discord.ui.Button(
+            label=f"👋 Welcome: {'ON' if wc_on else 'OFF'}",
+            style=discord.ButtonStyle.success if wc_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_wc.callback = self._on_toggle_welcome
+        self.add_item(btn_wc)
+
+        btn_gb = discord.ui.Button(
+            label=f"🚪 Goodbye: {'ON' if gb_on else 'OFF'}",
+            style=discord.ButtonStyle.success if gb_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_gb.callback = self._on_toggle_goodbye
+        self.add_item(btn_gb)
+
+        btn_bl = discord.ui.Button(
+            label=f"🚫 Blacklist: {'ON' if bl_on else 'OFF'}",
+            style=discord.ButtonStyle.danger if bl_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_bl.callback = self._on_toggle_blacklist
+        self.add_item(btn_bl)
+
+        btn_remote = discord.ui.Button(
+            label="🤖 Kontrol Bot Server Ini",
+            style=discord.ButtonStyle.primary,
+            row=2,
+        )
+        btn_remote.callback = self._on_open_remote
+        self.add_item(btn_remote)
+
+        btn_maint = discord.ui.Button(
+            label=f"🛠️ Maintenance Global: {'ON' if maint_on else 'OFF'}",
+            style=discord.ButtonStyle.danger if maint_on else discord.ButtonStyle.secondary,
+            row=2,
+        )
+        btn_maint.callback = self._on_toggle_maintenance
+        self.add_item(btn_maint)
+
+        btn_refresh = discord.ui.Button(
+            label="🔄 Refresh",
+            style=discord.ButtonStyle.secondary,
+            row=2,
+        )
+        btn_refresh.callback = self._on_refresh
+        self.add_item(btn_refresh)
+
+    def build_embed(self) -> discord.Embed:
+        ad_on = is_auto_detect_enabled(self.guild.id)
+        wc_on, gb_on = _get_welcome_flags(self.guild.id)
+        bl_on = is_server_blacklisted(self.guild.id)
+        maint_on = is_maintenance_mode()
+
+        desc = (
+            f"Pilih server dari dropdown di atas, lalu klik tombol di bawah untuk **ON / OFF** fitur secara langsung dari DM.\n\n"
+            f"**Server Terpilih:** {self.guild.name} (`{self.guild.id}`)\n"
+            f"**Total Member:** `{self.guild.member_count or 0}` • **Total Server Bot:** `{len(bot.guilds)}`\n\n"
+            f"• 🛡️ **Auto Detect (Anti-Spam/Link/Toxic):** {'🟢 **ON**' if ad_on else '⚫ **OFF**'}\n"
+            f"• 👋 **Welcome Message:** {'🟢 **ON**' if wc_on else '⚫ **OFF**'}\n"
+            f"• 🚪 **Goodbye Message:** {'🟢 **ON**' if gb_on else '⚫ **OFF**'}\n"
+            f"• 🚫 **Blacklist Server:** {'🔴 **ON (Diblokir)**' if bl_on else '🟢 **OFF (Aman)**'}\n"
+            f"• 🛠️ **Maintenance Global:** {'🔴 **ON**' if maint_on else '🟢 **OFF**'}"
+        )
+        if self.last_action_note:
+            desc += f"\n\n**Log Aksi Terakhir:**\n{self.last_action_note}"
+
+        embed = make_econ_embed("⚙️ DEVELOPER SETTINGS • REMOTE SERVER", desc, ECON_COLOR_ACCENT)
+        embed.set_footer(text="ΛΞTHERBØT • Khusus Developer (DM & Server Ready)")
+        return embed
+
+    async def _check_owner(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != int(OWNER_USER_ID):
+            await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+            return False
+        return True
+
+    async def _on_toggle_autodetect(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        new_state = not is_auto_detect_enabled(self.guild.id)
+        set_auto_detect(self.guild.id, new_state)
+        self.last_action_note = f"🛡️ **Auto Detect** di **{self.guild.name}** diubah menjadi **{'ON' if new_state else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_welcome(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        wc_on, _ = _get_welcome_flags(self.guild.id)
+        new_state = not wc_on
+        _set_welcome_flag(self.guild.id, "welcome_enabled", new_state)
+        self.last_action_note = f"👋 **Welcome Message** di **{self.guild.name}** diubah menjadi **{'ON' if new_state else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_goodbye(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        _, gb_on = _get_welcome_flags(self.guild.id)
+        new_state = not gb_on
+        _set_welcome_flag(self.guild.id, "goodbye_enabled", new_state)
+        self.last_action_note = f"🚪 **Goodbye Message** di **{self.guild.name}** diubah menjadi **{'ON' if new_state else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_blacklist(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        gid_str = str(self.guild.id)
+        now_iso = now_utc().isoformat()
+        if is_server_blacklisted(self.guild.id):
+            with get_db_immediate() as db:
+                db.execute("DELETE FROM blacklisted_servers WHERE guild_id = ?", (gid_str,))
+            self.last_action_note = f"🟢 **{self.guild.name}** dihapus dari Blacklist."
+        else:
+            with get_db_immediate() as db:
+                db.execute(
+                    """INSERT INTO blacklisted_servers (guild_id, guild_name, reason, blacklisted_by, blacklisted_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(guild_id) DO UPDATE SET guild_name = excluded.guild_name, blacklisted_at = excluded.blacklisted_at""",
+                    (gid_str, self.guild.name, "Diblacklist via Developer DM Settings", str(OWNER_USER_ID), now_iso)
+                )
+                db.execute("DELETE FROM active_voice WHERE guild_id = ?", (gid_str,))
+            self.last_action_note = f"🚫 **{self.guild.name}** dimasukkan ke Blacklist."
+        load_blacklisted_guilds_cache()
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_maintenance(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        new_state = not is_maintenance_mode()
+        set_maintenance_mode(new_state)
+        self.last_action_note = f"🛠️ **Maintenance Global** diubah menjadi **{'ON' if new_state else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_open_remote(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        if not self.guild.chunked:
+            try:
+                await self.guild.chunk(cache=True)
+            except Exception:
+                pass
+        view = RemoteBotControlView(self.guild, bots_only=True, page=0)
+        await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=(interaction.guild is not None))
+
+    async def _on_refresh(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        self.last_action_note = "🔄 Status diperbarui."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+
+@bot.command(name="devsettings", aliases=["dmsettings", "serversettings"])
+@is_developer()
+async def dev_settings_command(ctx, guild_id: str = None):
+    """[Developer] Pengaturan fitur per-server (Auto Detect, Welcome, Goodbye, Blacklist) dari DM atau Server."""
+    target_guild = None
+    if guild_id is not None:
+        if not guild_id.isdigit():
+            return await ctx.send(embed=make_econ_embed("❌ ID TIDAK VALID", "Masukkan Server ID numerik yang valid, atau kosongkan untuk memilih dari dropdown.", ECON_COLOR_ERROR))
+        target_guild = bot.get_guild(int(guild_id))
+        if target_guild is None:
+            return await ctx.send(embed=make_econ_embed("❌ SERVER TIDAK DITEMUKAN", f"ΛΞTHERBØT tidak berada di server `{guild_id}`.", ECON_COLOR_ERROR))
+    elif ctx.guild is not None:
+        target_guild = ctx.guild
+    else:
+        guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
+        if not guilds:
+            return await ctx.send(embed=make_econ_embed("ℹ️ TIDAK ADA SERVER", "ΛΞTHERBØT belum tergabung di server mana pun.", ECON_COLOR_DARK))
+        target_guild = guilds[0]
+
+    view = DevSettingsView(ctx.author.id, target_guild)
     await ctx.send(embed=view.build_embed(), view=view)
