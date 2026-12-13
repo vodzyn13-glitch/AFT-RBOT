@@ -41,8 +41,8 @@ SECONDS_PER_LEVEL = LEVEL_MINUTES * 60
 JAKARTA = ZoneInfo("Asia/Jakarta")
 
 # Economy Constants
-CURRENCY_NAME = "AFTH Cash"
-CURRENCY_SYMBOL = "AFTH"
+CURRENCY_NAME = "AETH Cash"
+CURRENCY_SYMBOL = "AETH"
 DAILY_BASE_REWARD = 500
 DAILY_STREAK_BONUS = 50
 DAILY_STREAK_MAX_BONUS = 500
@@ -102,7 +102,7 @@ SHOP_ITEMS = {
     "voice_booster": {
         "name": "Voice Cash Booster 2x",
         "emoji": "⚡",
-        "description": "Pendapatan Voice Reward jadi 2x lipat (200 AFTH / 30 menit).",
+        "description": "Pendapatan Voice Reward jadi 2x lipat (200 AETH / 30 menit).",
         "input_label": "",
         "input_placeholder": "",
         "requires_input": False,
@@ -112,7 +112,7 @@ SHOP_ITEMS = {
         "emoji": "🏷️",
         "description": "Pasang gelar/status custom yang tampil di kartu !profile.",
         "input_label": "Gelar Profile (maks 40 karakter)",
-        "input_placeholder": "Contoh: Sultan AFTH",
+        "input_placeholder": "Contoh: Sultan AETH",
         "requires_input": True,
     },
     "lucky_charm": {
@@ -2003,7 +2003,7 @@ class ShopCatalogView(discord.ui.View):
 def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
     acc = get_econ_account(member.id)
     embed = make_econ_embed(
-        "✦ ΛΞTHERBØT • AFTH CASH SHOP",
+        "✦ ΛΞTHERBØT • AETH CASH SHOP",
         (
             f"Pilih item dan durasi melalui menu di bawah atau gunakan `!buy <item> <hari> <nama/warna>`.\n"
             f"Wallet Anda: **{format_cash(acc['wallet'])}** • Berlaku khusus di **{discord.utils.escape_markdown(guild.name)}**"
@@ -2589,7 +2589,7 @@ async def generate_marriage_gif(proposer_name: str, target_name: str, ring_key: 
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
-    ("economy", "💎 Economy & Quest", "Saldo AFTH Cash global, quest harian, transfer, dan leaderboard.", [
+    ("economy", "💎 Economy & Quest", "Saldo AETH Cash global, quest harian, transfer, dan leaderboard.", [
         "economy", "balance", "daily", "work", "quest",
         "deposit", "withdraw", "send", "richest",
         "gamestats", "transactions"
@@ -2598,7 +2598,7 @@ HELP_CATEGORIES = [
         "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop", "rpg", "pet", "battle", "war"
     ]),
-    ("shop", "🛍️ AFTH Shop", "Toko item eksklusif berjangka waktu dan manajemen inventaris.", [
+    ("shop", "🛍️ AETH Shop", "Toko item eksklusif berjangka waktu dan manajemen inventaris.", [
         "shop", "buy", "inventory", "shopadmin"
     ]),
     ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, cincin nikah, level reward, ticket, dan giveaway.", [
@@ -2691,14 +2691,14 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> 
 # Konfigurasi input Modal untuk command yang membutuhkan argumen
 HELP_COMMAND_INPUTS = {
     "deposit": [
-        ("jumlah", "Jumlah AFTH Cash (atau 'all')", "Contoh: 1000 atau all", True, 30),
+        ("jumlah", "Jumlah AETH Cash (atau 'all')", "Contoh: 1000 atau all", True, 30),
     ],
     "withdraw": [
-        ("jumlah", "Jumlah AFTH Cash (atau 'all')", "Contoh: 1000 atau all", True, 30),
+        ("jumlah", "Jumlah AETH Cash (atau 'all')", "Contoh: 1000 atau all", True, 30),
     ],
     "send": [
         ("penerima", "Penerima (@username atau User ID)", "Contoh: @vodzyn atau 123456789", True, 60),
-        ("jumlah", "Jumlah AFTH Cash", "Contoh: 500", True, 30),
+        ("jumlah", "Jumlah AETH Cash", "Contoh: 500", True, 30),
     ],
     "coinflip": [
         ("pilihan", "Pilih Sisi (heads atau tails)", "heads / tails", True, 10),
@@ -2724,7 +2724,7 @@ HELP_COMMAND_INPUTS = {
         ("mode", "Mode (coinflip atau dice)", "coinflip", False, 15),
     ],
     "drop": [
-        ("jumlah", "Total AFTH Cash yang Dijatuhkan", "Contoh: 5000", True, 30),
+        ("jumlah", "Total AETH Cash yang Dijatuhkan", "Contoh: 5000", True, 30),
         ("kuota", "Jumlah Penerima Tercepat (1 - 20)", "5", False, 5),
     ],
     "marry": [
@@ -2756,7 +2756,7 @@ HELP_COMMAND_INPUTS = {
     "gstart": [
         ("durasi", "Durasi (contoh: 10m, 1h, 2d)", "1h", True, 15),
         ("pemenang", "Jumlah Pemenang (1 - 20)", "1", True, 5),
-        ("hadiah", "Hadiah Giveaway", "Contoh: 5.000 AFTH Cash", True, 150),
+        ("hadiah", "Hadiah Giveaway", "Contoh: 5.000 AETH Cash", True, 150),
     ],
     "gend": [
         ("giveaway_id", "ID Giveaway atau Message ID", "Contoh: 1", True, 30),
@@ -4181,7 +4181,7 @@ def _build_leaderboard_embed(guild: discord.Guild, author: discord.abc.User, tab
             ).fetchone()
 
         if not rows:
-            return make_econ_embed("💎 LEADERBOARD • AFTH CASH", "Belum ada data kekayaan AFTH Cash.", ECON_COLOR_PRIMARY)
+            return make_econ_embed("💎 LEADERBOARD • AETH CASH", "Belum ada data kekayaan AETH Cash.", ECON_COLOR_PRIMARY)
 
         lines = []
         for idx, row in enumerate(rows, start=1):
@@ -4194,7 +4194,7 @@ def _build_leaderboard_embed(guild: discord.Guild, author: discord.abc.User, tab
                 f"　└ Wallet: {format_cash(int(row['wallet']))} • Bank: {format_cash(int(row['bank']))}"
             )
         author_total = int(author_row["total"]) if author_row else 0
-        embed = make_econ_embed("💎 LEADERBOARD • TOP 10 AFTH CASH", "\n\n".join(lines), ECON_COLOR_PRIMARY)
+        embed = make_econ_embed("💎 LEADERBOARD • TOP 10 AETH CASH", "\n\n".join(lines), ECON_COLOR_PRIMARY)
         embed.add_field(name="◈ Total Kekayaanmu", value=f"**{format_cash(author_total)}**", inline=False)
         embed.set_footer(text="ΛΞTHERBØT • GLOBAL CASH LEADERBOARD")
         return embed
@@ -4329,7 +4329,7 @@ class LeaderboardView(discord.ui.View):
         super().__init__(timeout=180)
         tabs = [
             ("voice", "Voice", "🎙️"),
-            ("cash", "AFTH Cash", "💎"),
+            ("cash", "AETH Cash", "💎"),
             ("rpg", "RPG", "⚔️"),
             ("couple", "Couple", "💑"),
         ]
@@ -4339,7 +4339,7 @@ class LeaderboardView(discord.ui.View):
 
 @bot.command(name="leaderboard", aliases=["lb", "top"])
 async def leaderboard(ctx):
-    """Tampilkan leaderboard interaktif (Voice, AFTH Cash, RPG, Couple)."""
+    """Tampilkan leaderboard interaktif (Voice, AETH Cash, RPG, Couple)."""
     if ctx.guild is None:
         return
 
@@ -4377,9 +4377,9 @@ async def voicetime(ctx, member: discord.Member = None):
 
 @bot.command(name="economy", aliases=["econ"])
 async def economy_menu(ctx):
-    """Tampilkan pusat informasi dan panduan AFTH Cash."""
+    """Tampilkan pusat informasi dan panduan AETH Cash."""
     embed = make_econ_embed(
-        "✦ ΛΞTHERBØT • AFTH CASH ECONOMY",
+        "✦ ΛΞTHERBØT • AETH CASH ECONOMY",
         (
             f"Sistem ekonomi global berbasis **Discord User ID**.\n"
             f"Saldo **{CURRENCY_NAME}** Anda tersinkronisasi di semua server."
@@ -4399,7 +4399,7 @@ async def economy_menu(ctx):
         inline=False
     )
     embed.add_field(
-        name="🛍️ AFTH Cash Shop",
+        name="🛍️ AETH Cash Shop",
         value=(
             "`!shop` — Buka katalog eksklusif\n"
             "`!buy <item> <1|3|7|30> <nama/warna>` — Beli langsung\n"
@@ -4437,14 +4437,14 @@ async def balance(ctx, member: discord.User = None):
     """Lihat saldo Wallet, Bank, dan Total Kekayaan."""
     target = member or ctx.author
     if target.bot:
-        return await send_econ_error(ctx, "Akun bot tidak memiliki dompet AFTH Cash.")
+        return await send_econ_error(ctx, "Akun bot tidak memiliki dompet AETH Cash.")
 
     acc = get_econ_account(target.id)
     voice_info = get_voice_reward_status(target.id)
     bar = format_progress_bar(voice_info["daily_earned"], VOICE_DAILY_CAP)
 
     embed = make_econ_embed(
-        "◈ AFTH CASH • ACCOUNT STATUS",
+        "◈ AETH CASH • ACCOUNT STATUS",
         f"Pemilik Akun: **{discord.utils.escape_markdown(target.display_name)}**",
         color=ECON_COLOR_PRIMARY
     )
@@ -4465,7 +4465,7 @@ async def balance(ctx, member: discord.User = None):
 
 @bot.command(name="daily")
 async def daily(ctx):
-    """Klaim bonus harian AFTH Cash."""
+    """Klaim bonus harian AETH Cash."""
     now = now_utc()
     now_iso = now.isoformat()
     uid = str(ctx.author.id)
@@ -4559,7 +4559,7 @@ WORK_JOBS = [
 
 @bot.command(name="work")
 async def work(ctx):
-    """Bekerja untuk mendapatkan AFTH Cash dengan cooldown."""
+    """Bekerja untuk mendapatkan AETH Cash dengan cooldown."""
     now = now_utc()
     now_iso = now.isoformat()
     uid = str(ctx.author.id)
@@ -4635,7 +4635,7 @@ async def work(ctx):
 
 @bot.command(name="deposit", aliases=["dep"])
 async def deposit(ctx, jumlah: str):
-    """Simpan AFTH Cash dari Wallet ke Bank."""
+    """Simpan AETH Cash dari Wallet ke Bank."""
     now_iso = now_utc().isoformat()
     uid = str(ctx.author.id)
     gid = str(ctx.guild.id) if ctx.guild else None
@@ -4688,7 +4688,7 @@ async def deposit(ctx, jumlah: str):
 
 @bot.command(name="withdraw", aliases=["wd"])
 async def withdraw(ctx, jumlah: str):
-    """Tarik AFTH Cash dari Bank ke Wallet."""
+    """Tarik AETH Cash dari Bank ke Wallet."""
     now_iso = now_utc().isoformat()
     uid = str(ctx.author.id)
     gid = str(ctx.guild.id) if ctx.guild else None
@@ -4741,11 +4741,11 @@ async def withdraw(ctx, jumlah: str):
 
 @bot.command(name="send", aliases=["transfer", "pay"])
 async def send_money(ctx, member: discord.Member, jumlah: str):
-    """Transfer AFTH Cash dari Wallet ke pengguna lain."""
+    """Transfer AETH Cash dari Wallet ke pengguna lain."""
     if member.bot:
-        return await send_econ_error(ctx, "Tidak dapat mengirim AFTH Cash ke akun bot.")
+        return await send_econ_error(ctx, "Tidak dapat mengirim AETH Cash ke akun bot.")
     if member.id == ctx.author.id:
-        return await send_econ_error(ctx, "Tidak dapat mengirim AFTH Cash ke diri sendiri.")
+        return await send_econ_error(ctx, "Tidak dapat mengirim AETH Cash ke diri sendiri.")
 
     try:
         amount = parse_positive_int(jumlah)
@@ -4839,7 +4839,7 @@ async def richest(ctx):
     if not rows:
         embed = make_econ_embed(
             "💎 GLOBAL RICHEST",
-            "Belum ada data kekayaan AFTH Cash.",
+            "Belum ada data kekayaan AETH Cash.",
             color=ECON_COLOR_PRIMARY
         )
         return await ctx.send(embed=embed)
@@ -4872,7 +4872,7 @@ async def richest(ctx):
 
 @bot.command(name="transactions", aliases=["tx"])
 async def transactions(ctx, member: discord.User = None):
-    """Lihat 10 riwayat transaksi AFTH Cash terakhir."""
+    """Lihat 10 riwayat transaksi AETH Cash terakhir."""
     target = member or ctx.author
     if target.bot:
         return await send_econ_error(ctx, "Akun bot tidak memiliki riwayat transaksi.")
@@ -4986,7 +4986,7 @@ async def gamestats(ctx, member: discord.User = None):
 
 @bot.command(name="shop")
 async def shop_command(ctx):
-    """Buka katalog AFTH Cash Shop interaktif."""
+    """Buka katalog AETH Cash Shop interaktif."""
     if ctx.guild is None:
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
 
@@ -5072,7 +5072,7 @@ async def inventory_command(ctx):
 @bot.group(name="shopadmin", invoke_without_command=True)
 @is_admin_or_owner()
 async def shopadmin(ctx):
-    """Panel administrasi AFTH Cash Shop (Administrator / Owner)."""
+    """Panel administrasi AETH Cash Shop (Administrator / Owner)."""
     embed = make_econ_embed(
         "🔐 SHOP ADMIN CONSOLE",
         (
@@ -5875,11 +5875,11 @@ async def blackjack(ctx, taruhan: str):
 @bot.group(name="econadmin", invoke_without_command=True)
 @is_admin_or_owner()
 async def econadmin(ctx):
-    """Panel admin ekonomi AFTH Cash."""
+    """Panel admin ekonomi AETH Cash."""
     embed = make_econ_embed(
         "🔐 ECONOMY ADMIN CONSOLE",
         (
-            "Perintah manajemen saldo AFTH Cash (khusus Administrator & Owner):\n\n"
+            "Perintah manajemen saldo AETH Cash (khusus Administrator & Owner):\n\n"
             "`!econadmin addmoney @user <jumlah>`\n"
             "`!econadmin removemoney @user <jumlah>`\n"
             "`!econadmin setbalance @user <jumlah>`"
@@ -5892,7 +5892,7 @@ async def econadmin(ctx):
 @econadmin.command(name="addmoney")
 @is_admin_or_owner()
 async def econadmin_addmoney(ctx, member: discord.Member, jumlah: str):
-    """Tambahkan AFTH Cash ke Wallet pengguna."""
+    """Tambahkan AETH Cash ke Wallet pengguna."""
     if member.bot:
         return await send_econ_error(ctx, "Tidak dapat mengubah saldo akun bot.")
 
@@ -5954,7 +5954,7 @@ async def econadmin_addmoney(ctx, member: discord.Member, jumlah: str):
 @econadmin.command(name="removemoney")
 @is_admin_or_owner()
 async def econadmin_removemoney(ctx, member: discord.Member, jumlah: str):
-    """Kurangi AFTH Cash dari Wallet pengguna."""
+    """Kurangi AETH Cash dari Wallet pengguna."""
     if member.bot:
         return await send_econ_error(ctx, "Tidak dapat mengubah saldo akun bot.")
 
@@ -6933,7 +6933,7 @@ class QuestClaimView(discord.ui.View):
 
 @bot.command(name="quest", aliases=["quests", "misi"])
 async def quest_command(ctx):
-    '''Lihat progres misi harian dan klaim hadiah AFTH Cash.'''
+    '''Lihat progres misi harian dan klaim hadiah AETH Cash.'''
     quests = get_user_daily_quests(ctx.author.id)
     has_claimable = any((q["progress"] >= q["target"] and not q["claimed"]) for q in quests)
     embed = build_quest_embed(ctx.author, quests)
@@ -7201,7 +7201,7 @@ async def duel_command(ctx, opponent: discord.Member, jumlah: str, mode: str = "
 
 @bot.group(name="levelreward", aliases=["lr"], invoke_without_command=True)
 async def levelreward(ctx):
-    '''Lihat bonus AFTH Cash dan auto-role per level.'''
+    '''Lihat bonus AETH Cash dan auto-role per level.'''
     if ctx.guild is None:
         return await ctx.send("Perintah ini hanya tersedia di server.")
 
@@ -7214,8 +7214,8 @@ async def levelreward(ctx):
     embed = make_econ_embed(
         "✨ LEVEL REWARDS",
         (
-            "Setiap naik level dari aktivitas voice, kamu otomatis mendapatkan **AFTH Cash**!\n"
-            "• Rumus Bonus: `200 + (Level × 50)` AFTH Cash (maksimal `5.000` per level)\n"
+            "Setiap naik level dari aktivitas voice, kamu otomatis mendapatkan **AETH Cash**!\n"
+            "• Rumus Bonus: `200 + (Level × 50)` AETH Cash (maksimal `5.000` per level)\n"
             "• Contoh: Lv.2 = `300`, Lv.5 = `450`, Lv.10 = `700`"
         ),
         color=ECON_COLOR_ACCENT
@@ -8504,7 +8504,7 @@ async def before_process_giveaways():
 @bot.command(name="gstart")
 @commands.has_permissions(manage_guild=True)
 async def gstart_command(ctx, durasi: str, pemenang: int, *, hadiah: str):
-    """Mulai giveaway baru. Contoh: !gstart 1h 1 5000 AFTH Cash"""
+    """Mulai giveaway baru. Contoh: !gstart 1h 1 5000 AETH Cash"""
     if ctx.guild is None:
         return
     try:
@@ -9797,7 +9797,7 @@ def _pick_channel_emoji(core_name: str, is_voice: bool = False, is_category: boo
         (("testi", "review", "ulasan", "rating"), "⭐"),
         (("giveaway", "ga", "hadiah", "drop"), "🎉"),
         (("rank", "level", "leader", "top", "stats", "stat"), "📈"),
-        (("econ", "cash", "afth", "bank", "daily", "work", "uang", "rich"), "💎"),
+        (("econ", "cash", "aeth", "bank", "daily", "work", "uang", "rich"), "💎"),
         (("game", "mini", "slot", "dice", "blackjack", "duel", "casino", "mabar"), "🎮"),
         (("music", "lagu", "radio", "song"), "🎵"),
         (("mod", "log", "admin", "staff", "ban", "strike", "audit"), "🛡️"),
@@ -10433,7 +10433,7 @@ class CashDropButton(
 
 @bot.command(name="drop")
 async def drop_command(ctx, jumlah: str, kuota: int = 1):
-    """Jatuhkan amplop AFTH Cash di chat untuk direbut cepat. Contoh: !drop 5000 5"""
+    """Jatuhkan amplop AETH Cash di chat untuk direbut cepat. Contoh: !drop 5000 5"""
     if ctx.guild is None:
         return
     if kuota < 1 or kuota > 20:
@@ -10465,7 +10465,7 @@ async def drop_command(ctx, jumlah: str, kuota: int = 1):
             _log_econ_tx(
                 db, uid, "cash_drop_send", -amount,
                 int(acc_after["wallet"]), int(acc_after["bank"]),
-                f"Drop {amount} AFTH Cash untuk {kuota} orang",
+                f"Drop {amount} AETH Cash untuk {kuota} orang",
                 guild_id=gid, timestamp=now_iso
             )
             cur_drop = db.execute(
@@ -10599,7 +10599,7 @@ class TriviaView(discord.ui.View):
 
 @bot.command(name="trivia", aliases=["tebak"])
 async def trivia_command(ctx):
-    """Mainkan trivia berhadiah AFTH Cash di channel ini."""
+    """Mainkan trivia berhadiah AETH Cash di channel ini."""
     if ctx.guild is None:
         return
     if ctx.channel.id in _ACTIVE_TRIVIA_CHANNELS:
@@ -10966,7 +10966,7 @@ async def rings_command(ctx):
 
 @bot.command(name="marry", aliases=["couple"])
 async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
-    """Lamar member lain dengan pilihan cincin (100.000 - 1.000.000 AFTH Cash)."""
+    """Lamar member lain dengan pilihan cincin (100.000 - 1.000.000 AETH Cash)."""
     if ctx.guild is None:
         return
     if pasangan.bot or pasangan.id == ctx.author.id:
@@ -11244,7 +11244,7 @@ async def rpg_cmd(ctx):
             "`!rpg buy <kode_item>` — Beli weapon/armor/item\n"
             "`!rpg equip <kode_item>` — Pasang weapon/armor\n"
             "`!pet` — Lihat & adopsi Pet untuk battle/war\n"
-            "`!battle [easy/medium/hard/boss]` — Lawan Monster berhadiah AFTH Cash\n"
+            "`!battle [easy/medium/hard/boss]` — Lawan Monster berhadiah AETH Cash\n"
             "`!war @user [taruhan]` — Duel RPG + Pet antar member!"
         ),
         inline=False
@@ -11376,7 +11376,7 @@ async def pet_cmd(ctx):
 
 @pet_cmd.command(name="buy")
 async def pet_buy(ctx, pet_key: str):
-    """Adopsi pet baru dengan AFTH Cash."""
+    """Adopsi pet baru dengan AETH Cash."""
     key = pet_key.strip().casefold()
     if key not in RPG_PETS:
         return await ctx.send(embed=make_econ_embed("❌ PET TIDAK ADA", "Cek kode pet di `!pet`.", ECON_COLOR_ERROR))
@@ -11454,7 +11454,7 @@ async def pet_feed(ctx):
 
 @bot.command(name="battle", aliases=["hunt"])
 async def battle_command(ctx, kesulitan: str = "easy"):
-    """Lawan monster untuk mendapatkan AFTH Cash dan RPG XP (easy/medium/hard/boss)."""
+    """Lawan monster untuk mendapatkan AETH Cash dan RPG XP (easy/medium/hard/boss)."""
     diff = kesulitan.strip().casefold()
     if diff not in RPG_MONSTERS:
         return await ctx.send(embed=make_econ_embed("❌ KESULITAN TIDAK VALID", "Pilih: `easy`, `medium`, `hard`, atau `boss`.", ECON_COLOR_ERROR))
@@ -12162,7 +12162,7 @@ if __name__ == "__main__":
     print("Database  : OK (existing data preserved)")
     print("Voice Log : OK")
     print("Level     : OK (negative balance enabled)")
-    print("Economy   : OK (AFTH Cash Global)")
+    print("Economy   : OK (AETH Cash Global)")
     print("Shop      : OK (5 Items + Auto Expiry)")
     print("Extras    : OK (Quest, Duel, LevelReward, Ticket, Giveaway, TempVoice, RolePanel, AFK, Stats, Suggest, Birthday, Poll, Drop, Trivia, Couple, RPG/Pet/War)")
     print("Moderation: OK")
