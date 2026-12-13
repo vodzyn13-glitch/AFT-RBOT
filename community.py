@@ -3374,3 +3374,396 @@ async def pollclose_command(ctx, poll_id: int):
         except discord.HTTPException:
             pass
     await ctx.send(embed=make_econ_embed("🔒 POLL DITUTUP", f"Poll `#{poll_id}` telah ditutup.", color=ECON_COLOR_DARK))
+
+
+# =========================================
+# INTRO MEMBER SYSTEM
+# =========================================
+
+def get_intro_settings(guild_id: int) -> dict:
+    try:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT channel_id, auto_on_join FROM intro_settings WHERE guild_id = ?",
+                (str(guild_id),)
+            ).fetchone()
+        if not row:
+            return {"channel_id": None, "auto_on_join": False}
+        return {"channel_id": row["channel_id"], "auto_on_join": bool(row["auto_on_join"])}
+    except Exception:
+        return {"channel_id": None, "auto_on_join": False}
+
+
+def set_intro_channel(guild_id: int, channel_id: int | None):
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, updated_at)
+            VALUES (?, ?, 0, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            channel_id = excluded.channel_id,
+            updated_at = excluded.updated_at""",
+            (str(guild_id), str(channel_id) if channel_id else None, now_utc().isoformat())
+        )
+
+
+def set_intro_auto_on_join(guild_id: int, enabled: bool):
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, updated_at)
+            VALUES (?, NULL, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            auto_on_join = excluded.auto_on_join,
+            updated_at = excluded.updated_at""",
+            (str(guild_id), int(enabled), now_utc().isoformat())
+        )
+
+
+def build_blank_intro_text(guild_name: str) -> str:
+    return (
+        f"⚜️Intro Member {guild_name}⚜️\n\n"
+        f"Nama          :\n"
+        f"Usn Roblox :\n"
+        f"Umur           :\n"
+        f"Asal              :\n"
+        f"Jenis kelamin :\n"
+        f"Tujuan masuk clan :\n\n"
+        f"Di isi ya ☺️"
+    )
+
+
+def build_filled_intro_text(
+    guild_name: str,
+    nama: str,
+    usn_roblox: str,
+    umur: str,
+    asal: str,
+    jenis_kelamin: str,
+    tujuan: str,
+) -> str:
+    return (
+        f"⚜️Intro Member {guild_name}⚜️\n\n"
+        f"Nama          : {nama}\n"
+        f"Usn Roblox : {usn_roblox}\n"
+        f"Umur           : {umur}\n"
+        f"Asal              : {asal}\n"
+        f"Jenis kelamin : {jenis_kelamin}\n"
+        f"Tujuan masuk clan : {tujuan}"
+    )
+
+
+def build_intro_panel_embed(guild: discord.Guild) -> discord.Embed:
+    desc = (
+        f"```text\n{build_blank_intro_text(guild.name)}\n```\n"
+        "Klik **📝 Isi Intro** di bawah untuk mengisi lewat form otomatis, "
+        "atau klik **📋 Salin Format** jika ingin salin teks manual."
+    )
+    embed = make_econ_embed(f"⚜️ INTRO MEMBER {guild.name.upper()} ⚜️", desc, color=ECON_COLOR_ACCENT)
+    if guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+    embed.set_footer(text=f"{guild.name} • Intro Member System")
+    return embed
+
+
+class IntroMemberModal(discord.ui.Modal, title="⚜️ Form Intro Member"):
+    nama = discord.ui.TextInput(label="Nama", placeholder="Masukkan nama panggilan kamu", max_length=60, required=True)
+    usn_roblox = discord.ui.TextInput(label="Usn Roblox", placeholder="Masukkan username Roblox kamu", max_length=60, required=True)
+    umur_asal = discord.ui.TextInput(
+        label="Umur & Asal (pisahkan dengan /)",
+        placeholder="Contoh: 18 / Bandung",
+        max_length=80,
+        required=True,
+    )
+    jenis_kelamin = discord.ui.TextInput(
+        label="Jenis kelamin",
+        placeholder="Contoh: Laki-laki / Perempuan",
+        max_length=40,
+        required=True,
+    )
+    tujuan = discord.ui.TextInput(
+        label="Tujuan masuk clan",
+        placeholder="Ceritakan tujuan kamu masuk server / clan ini...",
+        style=discord.TextStyle.paragraph,
+        max_length=300,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        guild = interaction.guild
+        raw_ua = self.umur_asal.value.strip()
+        if "/" in raw_ua:
+            umur, asal = [x.strip() for x in raw_ua.split("/", 1)]
+        elif "," in raw_ua:
+            umur, asal = [x.strip() for x in raw_ua.split(",", 1)]
+        else:
+            umur, asal = raw_ua, "-"
+
+        nama_v = self.nama.value.strip()
+        usn_v = self.usn_roblox.value.strip()
+        jk_v = self.jenis_kelamin.value.strip()
+        tujuan_v = self.tujuan.value.strip()
+
+        with get_db_immediate() as db:
+            db.execute(
+                """INSERT INTO member_intros
+                (guild_id, user_id, nama, usn_roblox, umur, asal, jenis_kelamin, tujuan, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(guild_id, user_id) DO UPDATE SET
+                nama = excluded.nama,
+                usn_roblox = excluded.usn_roblox,
+                umur = excluded.umur,
+                asal = excluded.asal,
+                jenis_kelamin = excluded.jenis_kelamin,
+                tujuan = excluded.tujuan,
+                updated_at = excluded.updated_at""",
+                (str(guild.id), str(interaction.user.id), nama_v, usn_v, umur, asal, jk_v, tujuan_v, now_utc().isoformat())
+            )
+
+        cfg = get_intro_settings(guild.id)
+        target_ch = guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None
+        if target_ch is None:
+            target_ch = interaction.channel
+
+        intro_body = build_filled_intro_text(guild.name, nama_v, usn_v, umur, asal, jk_v, tujuan_v)
+        embed = make_econ_embed(
+            f"⚜️ INTRO MEMBER • {interaction.user.display_name}",
+            f"{interaction.user.mention}\n\n{intro_body}",
+            color=ECON_COLOR_ACCENT,
+        )
+        embed.set_thumbnail(url=interaction.user.display_avatar.url)
+        embed.set_footer(text=f"Di isi ya ☺️ • {guild.name}")
+
+        try:
+            await target_ch.send(embed=embed)
+            await interaction.response.send_message(
+                f"✅ Intro kamu berhasil dikirim ke {target_ch.mention}!",
+                ephemeral=True,
+            )
+        except discord.HTTPException as err:
+            await interaction.response.send_message(f"❌ Gagal mengirim intro ke {target_ch.mention}: `{err}`", ephemeral=True)
+
+
+class IntroFillButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"aetherbot_intro:fill"
+):
+    def __init__(self):
+        super().__init__(
+            discord.ui.Button(
+                label="📝 Isi Intro",
+                style=discord.ButtonStyle.success,
+                custom_id="aetherbot_intro:fill",
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        await interaction.response.send_modal(IntroMemberModal())
+
+
+class IntroCopyFormatButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"aetherbot_intro:copy"
+):
+    def __init__(self):
+        super().__init__(
+            discord.ui.Button(
+                label="📋 Salin Format",
+                style=discord.ButtonStyle.secondary,
+                custom_id="aetherbot_intro:copy",
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return
+        await interaction.response.send_message(
+            build_blank_intro_text(interaction.guild.name),
+            ephemeral=True,
+        )
+
+
+def build_intro_panel_view() -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(IntroFillButton())
+    view.add_item(IntroCopyFormatButton())
+    return view
+
+
+class IntroChannelSelect(discord.ui.ChannelSelect):
+    def __init__(self, parent_view: "IntroSetupView"):
+        self.parent_view = parent_view
+        super().__init__(
+            placeholder="📌 Pilih channel untuk menampung Intro Member...",
+            channel_types=[discord.ChannelType.text, discord.ChannelType.news],
+            min_values=1,
+            max_values=1,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        ch = interaction.guild.get_channel(self.values[0].id)
+        if ch is None:
+            return await interaction.response.send_message("❌ Channel tidak ditemukan.", ephemeral=True)
+        set_intro_channel(interaction.guild.id, ch.id)
+        self.parent_view.last_note = f"✅ Channel intro diatur ke {ch.mention}."
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class IntroSetupView(discord.ui.View):
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=180)
+        self.guild = guild
+        self.last_note = ""
+        self._refresh_components()
+
+    def _refresh_components(self):
+        self.clear_items()
+        cfg = get_intro_settings(self.guild.id)
+        self.add_item(IntroChannelSelect(self))
+
+        btn_send = discord.ui.Button(label="📨 Kirim Panel Intro", style=discord.ButtonStyle.primary, row=1)
+        btn_send.callback = self._on_send_panel
+        self.add_item(btn_send)
+
+        auto_on = cfg["auto_on_join"]
+        btn_auto = discord.ui.Button(
+            label=f"👋 Auto Sambut Intro: {'ON' if auto_on else 'OFF'}",
+            style=discord.ButtonStyle.success if auto_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_auto.callback = self._on_toggle_auto
+        self.add_item(btn_auto)
+
+        btn_fill = discord.ui.Button(label="📝 Isi Intro Saya", style=discord.ButtonStyle.secondary, row=1)
+        btn_fill.callback = self._on_fill
+        self.add_item(btn_fill)
+
+    def build_embed(self) -> discord.Embed:
+        cfg = get_intro_settings(self.guild.id)
+        ch = self.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None
+        ch_txt = ch.mention if ch else "*Belum diatur (akan kirim di channel saat ini)*"
+        auto_txt = "🟢 **ON** (Otomatis kirim kartu intro saat member baru join)" if cfg["auto_on_join"] else "⚫ **OFF**"
+        desc = (
+            f"Atur fitur **Intro Member** untuk server **{self.guild.name}**:\n\n"
+            f"• **Channel Intro:** {ch_txt}\n"
+            f"• **Auto Sambut Member Baru:** {auto_txt}\n\n"
+            f"**Preview Format:**\n```text\n{build_blank_intro_text(self.guild.name)}\n```"
+        )
+        if self.last_note:
+            desc += f"\n{self.last_note}"
+        return make_econ_embed("⚜️ PENGATURAN INTRO MEMBER", desc, color=ECON_COLOR_PRIMARY)
+
+    async def _on_send_panel(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        cfg = get_intro_settings(self.guild.id)
+        target_ch = self.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None
+        if target_ch is None:
+            target_ch = interaction.channel
+        try:
+            await target_ch.send(embed=build_intro_panel_embed(self.guild), view=build_intro_panel_view())
+            self.last_note = f"📨 Panel intro dikirim ke {target_ch.mention}."
+        except discord.HTTPException as err:
+            self.last_note = f"❌ Gagal mengirim panel: `{err}`"
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_auto(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        cfg = get_intro_settings(self.guild.id)
+        new_val = not cfg["auto_on_join"]
+        set_intro_auto_on_join(self.guild.id, new_val)
+        self.last_note = f"👋 **Auto Sambut Intro** diubah menjadi **{'ON' if new_val else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_fill(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(IntroMemberModal())
+
+
+@bot.group(name="intro", aliases=["intromember"], invoke_without_command=True)
+async def intro_cmd(ctx):
+    """Panel & Form Intro Member server."""
+    if ctx.guild is None:
+        return await ctx.send("Perintah ini hanya dapat digunakan di dalam server.")
+    if ctx.author.guild_permissions.administrator or ctx.author.id == int(OWNER_USER_ID):
+        view = IntroSetupView(ctx.guild)
+        return await ctx.send(embed=view.build_embed(), view=view)
+    await ctx.send(embed=build_intro_panel_embed(ctx.guild), view=build_intro_panel_view())
+
+
+@intro_cmd.command(name="set")
+@is_admin_or_owner()
+async def intro_set(ctx, channel: discord.TextChannel = None):
+    """Atur channel tujuan intro member."""
+    target = channel or ctx.channel
+    set_intro_channel(ctx.guild.id, target.id)
+    await ctx.send(embed=make_econ_embed("✅ CHANNEL INTRO DIATUR", f"Semua hasil intro member akan dikirim ke {target.mention}.", color=ECON_COLOR_ACCENT))
+
+
+@intro_cmd.command(name="send", aliases=["panel"])
+@is_admin_or_owner()
+async def intro_send_panel(ctx, channel: discord.TextChannel = None):
+    """Kirim panel Intro Member ke channel."""
+    cfg = get_intro_settings(ctx.guild.id)
+    target = channel or (ctx.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None) or ctx.channel
+    await target.send(embed=build_intro_panel_embed(ctx.guild), view=build_intro_panel_view())
+    if target.id != ctx.channel.id:
+        await ctx.send(embed=make_econ_embed("✅ PANEL INTRO TERKIRIM", f"Panel intro dikirim ke {target.mention}.", color=ECON_COLOR_ACCENT))
+
+
+@intro_cmd.command(name="auto")
+@is_admin_or_owner()
+async def intro_auto(ctx, mode: str = "status"):
+    """Aktifkan / nonaktifkan kirim format intro otomatis saat member baru join."""
+    m = mode.casefold()
+    if m == "on":
+        set_intro_auto_on_join(ctx.guild.id, True)
+        return await ctx.send(embed=make_econ_embed("👋 AUTO INTRO: ON", "Member baru akan otomatis disambut dengan format intro di channel intro.", color=ECON_COLOR_ACCENT))
+    if m == "off":
+        set_intro_auto_on_join(ctx.guild.id, False)
+        return await ctx.send(embed=make_econ_embed("👋 AUTO INTRO: OFF", "Sambutan intro otomatis saat join dinonaktifkan.", color=ECON_COLOR_DARK))
+    cfg = get_intro_settings(ctx.guild.id)
+    await ctx.send(embed=make_econ_embed("👋 STATUS AUTO INTRO", f"Saat ini: **{'ON' if cfg['auto_on_join'] else 'OFF'}** (`!intro auto on` / `off`).", color=ECON_COLOR_PRIMARY))
+
+
+@intro_cmd.command(name="lihat", aliases=["view", "cek"])
+async def intro_view(ctx, member: discord.Member = None):
+    """Lihat kartu intro member yang sudah tersimpan."""
+    if ctx.guild is None:
+        return
+    target = member or ctx.author
+    with get_db() as db:
+        row = db.execute(
+            "SELECT * FROM member_intros WHERE guild_id = ? AND user_id = ?",
+            (str(ctx.guild.id), str(target.id))
+        ).fetchone()
+    if not row:
+        return await ctx.send(embed=make_econ_embed("ℹ️ BELUM ADA INTRO", f"**{target.display_name}** belum mengisi intro. Gunakan `!intro` untuk mengisi.", ECON_COLOR_DARK))
+    body = build_filled_intro_text(
+        ctx.guild.name,
+        row["nama"],
+        row["usn_roblox"],
+        row["umur"],
+        row["asal"],
+        row["jenis_kelamin"],
+        row["tujuan"],
+    )
+    embed = make_econ_embed(f"⚜️ INTRO MEMBER • {target.display_name}", f"{target.mention}\n\n{body}", color=ECON_COLOR_ACCENT)
+    embed.set_thumbnail(url=target.display_avatar.url)
+    await ctx.send(embed=embed)
