@@ -6,7 +6,7 @@ import discord
 from discord.ext import commands
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
-DB_PATH = os.getenv("DB_PATH", "afterbot.db")
+DB_PATH = os.getenv("DB_PATH", "aetherbot.db")
 WIDTH, HEIGHT = 1000, 500
 
 COLOR_WELCOME = discord.Color.from_rgb(124, 58, 237)
@@ -294,7 +294,7 @@ def _render_card_image(avatar_bytes, display_name, username, guild_name, member_
     # Footer
     draw.text(
         (rx, 420),
-        "A F T E R B O T   •   C O M M U N I T Y   S Y S T E M",
+        "A E T H E R B O T   •   C O M M U N I T Y   S Y S T E M",
         font=font(15, True),
         fill=(accent[0], accent[1], accent[2], 210)
     )
@@ -349,7 +349,7 @@ def build_member_embed(member, message, welcome=True, filename=None):
         embed.set_thumbnail(url=member.guild.icon.url)
     if filename:
         embed.set_image(url=f"attachment://{filename}")
-    embed.set_footer(text="AFTΞRBOT • Welcome & Goodbye System")
+    embed.set_footer(text="ΛΞTHERBØT • Welcome & Goodbye System")
     return embed
 
 
@@ -400,7 +400,7 @@ class WelcomeSystem(commands.Cog):
         if settings[image_key]:
             try:
                 card = await make_card(member, welcome)
-                filename = "afterbot-welcome.png" if welcome else "afterbot-goodbye.png"
+                filename = "aetherbot-welcome.png" if welcome else "aetherbot-goodbye.png"
                 file = discord.File(card, filename=filename)
             except Exception:
                 file = None
@@ -434,7 +434,7 @@ class WelcomeSystem(commands.Cog):
         ch_id = settings["welcome_channel"]
         ch_text = f"<#{ch_id}>" if ch_id else "Belum diatur"
         embed = discord.Embed(
-            title="⚙️ AFTΞRBOT WELCOME SETTINGS",
+            title="⚙️ ΛΞTHERBØT WELCOME SETTINGS",
             color=COLOR_WELCOME,
             timestamp=discord.utils.utcnow(),
         )
@@ -453,7 +453,7 @@ class WelcomeSystem(commands.Cog):
             ),
             inline=False,
         )
-        embed.set_footer(text="AFTΞRBOT • Welcome & Goodbye System")
+        embed.set_footer(text="ΛΞTHERBØT • Welcome & Goodbye System")
         await ctx.send(embed=embed)
 
     @welcome.command(name="channel")
@@ -521,7 +521,7 @@ class WelcomeSystem(commands.Cog):
         ch_id = settings["goodbye_channel"]
         ch_text = f"<#{ch_id}>" if ch_id else "Belum diatur"
         embed = discord.Embed(
-            title="⚙️ AFTΞRBOT GOODBYE SETTINGS",
+            title="⚙️ ΛΞTHERBØT GOODBYE SETTINGS",
             color=COLOR_GOODBYE,
             timestamp=discord.utils.utcnow(),
         )
@@ -540,7 +540,7 @@ class WelcomeSystem(commands.Cog):
             ),
             inline=False,
         )
-        embed.set_footer(text="AFTΞRBOT • Welcome & Goodbye System")
+        embed.set_footer(text="ΛΞTHERBØT • Welcome & Goodbye System")
         await ctx.send(embed=embed)
 
     @goodbye.command(name="channel")
