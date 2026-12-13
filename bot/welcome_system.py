@@ -1,5 +1,6 @@
 import asyncio
 import io
+import math
 import os
 import sqlite3
 
@@ -300,9 +301,67 @@ def _render_card_image(avatar_bytes, display_name, username, guild_name, member_
         fill=(accent[0], accent[1], accent[2], 210)
     )
 
-    final_img = Image.alpha_composite(base, ui_layer).convert("RGB")
+    static_card = Image.alpha_composite(base, ui_layer)
+
+    # Animated cyber HUD overlay frames (GIF)
+    num_frames = 14
+    frames = []
+    for idx in range(num_frames):
+        phase = (idx / num_frames) * 2 * math.pi
+        pulse = 0.5 + 0.5 * math.sin(phase)
+
+        anim_layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+        ad_anim = ImageDraw.Draw(anim_layer)
+
+        # Sweeping vertical scanline inside glass panel
+        scan_x = int(40 + (WIDTH - 80) * (idx / num_frames))
+        ad_anim.line([(scan_x, 34), (scan_x, HEIGHT - 34)], fill=(accent[0], accent[1], accent[2], 42), width=3)
+        ad_anim.line([(scan_x + 7, 34), (scan_x + 7, HEIGHT - 34)], fill=(accent_bright[0], accent_bright[1], accent_bright[2], 24), width=1)
+
+        # Pulsing outer avatar ring
+        ring_alpha = int(120 + 135 * pulse)
+        ad_anim.ellipse(
+            (avatar_x - 13, avatar_y - 13, avatar_x + avatar_size + 13, avatar_y + avatar_size + 13),
+            outline=(ring_outer[0], ring_outer[1], ring_outer[2], ring_alpha),
+            width=3,
+        )
+
+        # Pulsing HUD corners
+        corner_alpha = int(150 + 105 * pulse)
+        _draw_hud_corners(
+            ad_anim,
+            (22, 22, WIDTH - 22, HEIGHT - 22),
+            length=28,
+            color=(accent[0], accent[1], accent[2], corner_alpha),
+            width=4,
+        )
+
+        # Animated top-right status bars
+        active_bar = idx % 4
+        for b_idx in range(4):
+            bx = WIDTH - 140 + b_idx * 18
+            b_alpha = 245 if b_idx == active_bar else 95
+            b_col = accent_bright if b_idx == active_bar else accent
+            ad_anim.line([(bx, 48), (bx + 10, 48)], fill=(b_col[0], b_col[1], b_col[2], b_alpha), width=4)
+
+        # Animated highlight along divider line
+        div_span = (WIDTH - 70) - rx
+        dot_x = int(rx + div_span * pulse)
+        ad_anim.line([(max(rx, dot_x - 28), div_y), (min(WIDTH - 70, dot_x + 28), div_y)], fill=(accent_bright[0], accent_bright[1], accent_bright[2], 210), width=3)
+
+        composed = Image.alpha_composite(static_card, anim_layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=256)
+        frames.append(composed)
+
     output = io.BytesIO()
-    final_img.save(output, format="PNG", optimize=True)
+    frames[0].save(
+        output,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=80,
+        loop=0,
+        optimize=True,
+    )
     output.seek(0)
     return output
 
@@ -402,7 +461,7 @@ class WelcomeSystem(commands.Cog):
         if settings[image_key]:
             try:
                 card = await make_card(member, welcome)
-                filename = "aetherbot-welcome.png" if welcome else "aetherbot-goodbye.png"
+                filename = "aetherbot-welcome.gif" if welcome else "aetherbot-goodbye.gif"
                 file = discord.File(card, filename=filename)
             except Exception:
                 file = None
@@ -511,7 +570,7 @@ class WelcomeSystem(commands.Cog):
         file = None
         if settings["welcome_image"]:
             card = await make_card(ctx.author, True)
-            filename = "welcome-preview.png"
+            filename = "welcome-preview.gif"
             file = discord.File(card, filename=filename)
         embed = build_member_embed(ctx.author, message, welcome=True, filename=filename)
         await ctx.send(embed=embed, file=file)
@@ -598,7 +657,7 @@ class WelcomeSystem(commands.Cog):
         file = None
         if settings["goodbye_image"]:
             card = await make_card(ctx.author, False)
-            filename = "goodbye-preview.png"
+            filename = "goodbye-preview.gif"
             file = discord.File(card, filename=filename)
         embed = build_member_embed(ctx.author, message, welcome=False, filename=filename)
         await ctx.send(embed=embed, file=file)
