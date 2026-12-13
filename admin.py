@@ -2185,11 +2185,12 @@ class DevSettingsServerSelect(discord.ui.Select):
         options = []
         for g in guilds[:25]:
             ad_txt = "AD:ON" if is_auto_detect_enabled(g.id) else "AD:OFF"
+            br_txt = "🏷️ON" if is_auto_brand_enabled(g.id) else "🏷️OFF"
             bl_txt = "🚫 BL" if is_server_blacklisted(g.id) else "🟢"
             options.append(discord.SelectOption(
                 label=g.name[:100],
                 value=str(g.id),
-                description=f"{bl_txt} • {ad_txt} • ID:{g.id}"[:100],
+                description=f"{bl_txt} • {ad_txt} • {br_txt} • ID:{g.id}"[:100],
                 default=(g.id == selected_guild_id),
             ))
         super().__init__(
@@ -2232,6 +2233,7 @@ class DevSettingsView(discord.ui.View):
             self.add_item(DevSettingsServerSelect(self, top_guilds, self.guild.id))
 
         ad_on = is_auto_detect_enabled(self.guild.id)
+        br_on = is_auto_brand_enabled(self.guild.id)
         wc_on, gb_on = _get_welcome_flags(self.guild.id)
         bl_on = is_server_blacklisted(self.guild.id)
         maint_on = is_maintenance_mode()
@@ -2243,6 +2245,14 @@ class DevSettingsView(discord.ui.View):
         )
         btn_ad.callback = self._on_toggle_autodetect
         self.add_item(btn_ad)
+
+        btn_br = discord.ui.Button(
+            label=f"🏷️ Nama Server: {'ON' if br_on else 'OFF'}",
+            style=discord.ButtonStyle.success if br_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_br.callback = self._on_toggle_autobrand
+        self.add_item(btn_br)
 
         btn_wc = discord.ui.Button(
             label=f"👋 Welcome: {'ON' if wc_on else 'OFF'}",
@@ -2294,6 +2304,7 @@ class DevSettingsView(discord.ui.View):
 
     def build_embed(self) -> discord.Embed:
         ad_on = is_auto_detect_enabled(self.guild.id)
+        br_on = is_auto_brand_enabled(self.guild.id)
         wc_on, gb_on = _get_welcome_flags(self.guild.id)
         bl_on = is_server_blacklisted(self.guild.id)
         maint_on = is_maintenance_mode()
@@ -2303,6 +2314,7 @@ class DevSettingsView(discord.ui.View):
             f"**Server Terpilih:** {self.guild.name} (`{self.guild.id}`)\n"
             f"**Total Member:** `{self.guild.member_count or 0}` • **Total Server Bot:** `{len(bot.guilds)}`\n\n"
             f"• 🛡️ **Auto Detect (Anti-Spam/Link/Toxic):** {'🟢 **ON**' if ad_on else '⚫ **OFF**'}\n"
+            f"• 🏷️ **Auto Nama Server (Nickname & Pesan):** {'🟢 **ON**' if br_on else '⚫ **OFF**'}\n"
             f"• 👋 **Welcome Message:** {'🟢 **ON**' if wc_on else '⚫ **OFF**'}\n"
             f"• 🚪 **Goodbye Message:** {'🟢 **ON**' if gb_on else '⚫ **OFF**'}\n"
             f"• 🚫 **Blacklist Server:** {'🔴 **ON (Diblokir)**' if bl_on else '🟢 **OFF (Aman)**'}\n"
@@ -2327,6 +2339,19 @@ class DevSettingsView(discord.ui.View):
         new_state = not is_auto_detect_enabled(self.guild.id)
         set_auto_detect(self.guild.id, new_state)
         self.last_action_note = f"🛡️ **Auto Detect** di **{self.guild.name}** diubah menjadi **{'ON' if new_state else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_autobrand(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        new_state = not is_auto_brand_enabled(self.guild.id)
+        set_auto_brand(self.guild.id, new_state)
+        ok, nick_note = await sync_bot_guild_nickname(self.guild)
+        self.last_action_note = (
+            f"🏷️ **Auto Nama Server** di **{self.guild.name}** diubah menjadi **{'ON' if new_state else 'OFF'}**.\n"
+            f"{'✅' if ok else '⚠️'} {nick_note}"
+        )
         self._refresh_components()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
