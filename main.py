@@ -5523,32 +5523,58 @@ async def slot(ctx, taruhan: str = None):
         outcome = "win" if is_win else "loss"
         wallet_after, _ = atomic_settle_game(ctx.author.id, "slot", bet, payout, outcome, gid)
 
-    title = "🎰 CYBER SLOT • JACKPOT!" if is_win else "🎰 CYBER SLOT • BELUM BERUNTUNG"
-    color = ECON_COLOR_ACCENT if is_win else ECON_COLOR_ERROR
-    embed = make_econ_embed(
-        title,
-        (
-            f"╔═══════════════╗\n"
-            f"║  {reels[0]}  │  {reels[1]}  │  {reels[2]}  ║\n"
-            f"╚═══════════════╝\n"
-            f"Taruhan: **{format_cash(bet)}**\n"
-            f"{'Hadiah: **+' + format_cash(payout) + '**' if is_win else 'Kombinasi belum cocok.'}"
-        ),
-        color=color
-    )
-    embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     def _pick_diff(exclude=None):
         pool = [s for s in SLOT_SYMBOLS if s != exclude]
         return SECURE_RNG.choice(pool)
 
-    # Animasi per reel berputar cepat & makin cepat lalu mengunci Reel 1 -> Reel 2 -> Reel 3
+    def _neighbor_syms(center_sym: str) -> tuple[str, str]:
+        idx = SLOT_SYMBOLS.index(center_sym) if center_sym in SLOT_SYMBOLS else 0
+        top_s = SLOT_SYMBOLS[(idx - 1) % len(SLOT_SYMBOLS)]
+        bot_s = SLOT_SYMBOLS[(idx + 1) % len(SLOT_SYMBOLS)]
+        return top_s, bot_s
+
+    def _slot_machine_box(m0: str, m1: str, m2: str, lever_down: bool = False) -> str:
+        t0, b0 = _neighbor_syms(m0)
+        t1, b1 = _neighbor_syms(m1)
+        t2, b2 = _neighbor_syms(m2)
+        if lever_down:
+            r1_tail, r2_tail, r3_tail = "   ┃", "   ┃", "  🔴━┛"
+        else:
+            r1_tail, r2_tail, r3_tail = "  🔴", "   ┃", "  ━┛"
+        return (
+            "╔═══ 🎰 ΛΞTHER SLOTS ═══╗\n"
+            f"┃   {t0}  │  {t1}  │  {t2}   ┃{r1_tail}\n"
+            f"▶   {m0}  │  {m1}  │  {m2}   ◀{r2_tail}\n"
+            f"┃   {b0}  │  {b1}  │  {b2}   ┃{r3_tail}\n"
+            "╚═══════════════════════╝"
+        )
+
+    title = "🎰 ΛΞTHER SLOTS • MENANG! 🎉" if is_win else "🎰 ΛΞTHER SLOTS • KALAH 💀"
+    color = ECON_COLOR_ACCENT if is_win else ECON_COLOR_ERROR
+    status_line = (
+        f"🎉 **STATUS: MENANG!** • Hadiah: **+{format_cash(payout)}**"
+        if is_win else
+        f"💀 **STATUS: KALAH!** • Kehilangan: **-{format_cash(bet)}**"
+    )
+    embed = make_econ_embed(
+        title,
+        (
+            f"{_slot_machine_box(reels[0], reels[1], reels[2], lever_down=False)}\n"
+            f"{status_line}\n"
+            f"Taruhan: **{format_cash(bet)}**"
+        ),
+        color=color
+    )
+    embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
+
+    # Animasi tuas ditarik & reel berputar makin cepat lalu berhenti Reel 1 -> Reel 2 -> Reel 3
     spin_steps = [
-        (0.32, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {_pick_diff()}  │  {_pick_diff()}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Memutar reel...`", ECON_COLOR_PRIMARY)),
-        (0.22, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {_pick_diff()}  │  {_pick_diff()}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Putaran semakin cepat...`", ECON_COLOR_PRIMARY)),
-        (0.28, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {_pick_diff()}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 1 berhenti! Memutar Reel 2...`", ECON_COLOR_ACCENT)),
-        (0.18, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {_pick_diff(reels[1])}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 2 semakin cepat...`", ECON_COLOR_ACCENT)),
-        (0.26, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {_pick_diff(reels[2])}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 2 berhenti! Memutar Reel 3...`", ECON_COLOR_ACCENT)),
-        (0.16, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {_pick_diff(reels[2])}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 3 hampir berhenti...`", ECON_COLOR_ACCENT)),
+        (0.32, make_econ_embed("🎰 ΛΞTHER SLOTS", f"{_slot_machine_box(_pick_diff(), _pick_diff(), _pick_diff(), lever_down=True)}\nTaruhan: **{format_cash(bet)}** • `Menarik tuas & memutar reel...`", ECON_COLOR_PRIMARY)),
+        (0.22, make_econ_embed("🎰 ΛΞTHER SLOTS", f"{_slot_machine_box(_pick_diff(), _pick_diff(), _pick_diff(), lever_down=False)}\nTaruhan: **{format_cash(bet)}** • `Putaran semakin cepat...`", ECON_COLOR_PRIMARY)),
+        (0.28, make_econ_embed("🎰 ΛΞTHER SLOTS", f"{_slot_machine_box(reels[0], _pick_diff(), _pick_diff(), lever_down=False)}\nTaruhan: **{format_cash(bet)}** • `Reel 1 terkunci! Memutar Reel 2...`", ECON_COLOR_ACCENT)),
+        (0.18, make_econ_embed("🎰 ΛΞTHER SLOTS", f"{_slot_machine_box(reels[0], _pick_diff(reels[1]), _pick_diff(), lever_down=False)}\nTaruhan: **{format_cash(bet)}** • `Reel 2 semakin cepat...`", ECON_COLOR_ACCENT)),
+        (0.26, make_econ_embed("🎰 ΛΞTHER SLOTS", f"{_slot_machine_box(reels[0], reels[1], _pick_diff(reels[2]), lever_down=False)}\nTaruhan: **{format_cash(bet)}** • `Reel 2 terkunci! Memutar Reel 3...`", ECON_COLOR_ACCENT)),
+        (0.16, make_econ_embed("🎰 ΛΞTHER SLOTS", f"{_slot_machine_box(reels[0], reels[1], _pick_diff(reels[2]), lever_down=False)}\nTaruhan: **{format_cash(bet)}** • `Reel 3 hampir berhenti...`", ECON_COLOR_ACCENT)),
     ]
     msg = await ctx.send(embed=spin_steps[0][1])
     for wait_s, frame_embed in spin_steps[1:]:
