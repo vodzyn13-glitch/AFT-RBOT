@@ -261,13 +261,16 @@ async def updatechannel(ctx):
 @is_admin_or_owner()
 async def updatechannel_set(ctx, channel: discord.TextChannel = None):
     """Atur channel tujuan pengumuman update ΛΞTHERBØT."""
+    if ctx.guild is None:
+        return await ctx.send("❌ Perintah ini harus dijalankan di dalam server, bukan di DM.")
     target = channel or ctx.channel
     me = ctx.guild.me
     if me is None or not target.permissions_for(me).send_messages or not target.permissions_for(me).embed_links:
-        return await send_econ_error(
-            ctx,
-            f"Bot tidak memiliki izin **Send Messages** / **Embed Links** di {target.mention}."
-        )
+        msg = f"Bot tidak memiliki izin **Send Messages** / **Embed Links** di {target.mention}."
+        try:
+            return await send_econ_error(ctx, msg)
+        except discord.Forbidden:
+            return await ctx.send(f"❌ {msg}")
 
     set_update_channel(ctx.guild.id, target.id, enabled=True)
     embed = make_econ_embed(
@@ -275,7 +278,10 @@ async def updatechannel_set(ctx, channel: discord.TextChannel = None):
         f"Pengumuman update ΛΞTHERBØT akan dikirim ke {target.mention}.",
         color=ECON_COLOR_ACCENT
     )
-    await ctx.send(embed=embed)
+    try:
+        await ctx.send(embed=embed)
+    except discord.Forbidden:
+        await ctx.send(f"📢 Channel pengumuman update diatur ke {target.mention} (izin Embed Links tidak aktif di channel ini).")
 
 
 @updatechannel.command(name="off")
