@@ -1,3 +1,4 @@
+import asyncio
 import io
 import os
 import sqlite3
@@ -313,7 +314,8 @@ async def make_card(member, welcome=True):
     except Exception:
         avatar_bytes = None
 
-    return _render_card_image(
+    return await asyncio.to_thread(
+        _render_card_image,
         avatar_bytes=avatar_bytes,
         display_name=member.display_name,
         username=member.name,
