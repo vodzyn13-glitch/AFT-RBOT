@@ -70,6 +70,7 @@ async def profile(ctx, member: discord.Member = None):
             inline=True
         )
     if rpg_row:
+        from economy_games import RPG_PETS
         pet_txt = RPG_PETS[rpg_row["equipped_pet"]]["name"] if rpg_row["equipped_pet"] in RPG_PETS else "-"
         embed.add_field(name="⚔️ RPG", value=f"Lv.{rpg_row['rpg_level']} • {pet_txt}", inline=True)
     embed.add_field(
