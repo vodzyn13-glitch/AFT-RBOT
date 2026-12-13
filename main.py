@@ -1,4 +1,6 @@
 import os
+import io
+import math
 import json
 import re
 import random
@@ -2298,6 +2300,262 @@ def get_banner_gif_file() -> discord.File | None:
     return None
 
 
+def get_games_gif_file() -> discord.File | None:
+    candidates = [
+        os.getenv("GAMES_GIF_PATH", "").strip(),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "aetherbot_games.gif"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "aetherbot_games.gif"),
+        "assets/aetherbot_games.gif",
+        "aetherbot_games.gif",
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return discord.File(path, filename="aetherbot_games.gif")
+    return get_banner_gif_file()
+
+
+async def _send_with_games_gif(ctx, embed: discord.Embed, **kwargs):
+    gif_file = get_games_gif_file()
+    if gif_file is not None:
+        embed.set_image(url=f"attachment://{gif_file.filename}")
+        return await ctx.send(embed=embed, file=gif_file, **kwargs)
+    return await ctx.send(embed=embed, **kwargs)
+
+
+async def _animate_embed_frames(ctx, frames: list[discord.Embed], final_embed: discord.Embed, delay: float = 0.55):
+    if not frames:
+        return await _send_with_games_gif(ctx, final_embed)
+    msg = await ctx.send(embed=frames[0])
+    for frame in frames[1:]:
+        await asyncio.sleep(delay)
+        try:
+            await msg.edit(embed=frame)
+        except discord.HTTPException:
+            break
+    await asyncio.sleep(delay)
+    gif_file = get_games_gif_file()
+    try:
+        if gif_file is not None:
+            final_embed.set_image(url=f"attachment://{gif_file.filename}")
+            await msg.edit(embed=final_embed, attachments=[gif_file])
+        else:
+            await msg.edit(embed=final_embed)
+    except discord.HTTPException:
+        await _send_with_games_gif(ctx, final_embed)
+    return msg
+
+
+RING_GIF_THEMES = {
+    "silver": {"bg1": (12, 16, 30), "bg2": (34, 46, 78), "ring": (203, 213, 225), "gem": (125, 211, 252), "glow": (148, 163, 184)},
+    "amethyst": {"bg1": (16, 8, 32), "bg2": (56, 20, 96), "ring": (216, 180, 254), "gem": (192, 132, 252), "glow": (168, 85, 247)},
+    "obsidian": {"bg1": (10, 8, 16), "bg2": (42, 12, 34), "ring": (161, 161, 170), "gem": (244, 63, 94), "glow": (190, 24, 93)},
+    "celestial": {"bg1": (8, 16, 38), "bg2": (24, 44, 98), "ring": (186, 230, 253), "gem": (253, 224, 71), "glow": (56, 189, 248)},
+    "eternal": {"bg1": (24, 12, 28), "bg2": (76, 34, 24), "ring": (253, 224, 71), "gem": (244, 114, 182), "glow": (250, 204, 21)},
+}
+
+
+def _pil_font(size: int, bold: bool = False):
+    from PIL import ImageFont
+    path = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if bold else
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    )
+    try:
+        return ImageFont.truetype(path, size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def _render_ring_gif_sync(ring_key: str, ring_name: str, price_text: str, shape_text: str) -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw, ImageFilter
+    except ImportError:
+        return None
+
+    W, H = 640, 220
+    theme = RING_GIF_THEMES.get(ring_key, RING_GIF_THEMES["silver"])
+    bg1, bg2 = theme["bg1"], theme["bg2"]
+    ring_col, gem_col, glow_col = theme["ring"], theme["gem"], theme["glow"]
+
+    base = Image.new("RGBA", (W, H), bg1 + (255,))
+    bd = ImageDraw.Draw(base)
+    for x in range(W):
+        t = x / (W - 1)
+        bd.line([(x, 0), (x, H)], fill=(
+            int(bg1[0] + (bg2[0] - bg1[0]) * t),
+            int(bg1[1] + (bg2[1] - bg1[1]) * t),
+            int(bg1[2] + (bg2[2] - bg1[2]) * t),
+            255,
+        ))
+
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((28, 18, 208, 198), fill=glow_col + (120,))
+    glow = glow.filter(ImageFilter.GaussianBlur(30))
+    base = Image.alpha_composite(base, glow)
+
+    ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ud = ImageDraw.Draw(ui)
+    ud.rounded_rectangle((14, 14, W - 14, H - 14), radius=18, fill=(10, 8, 22, 165), outline=glow_col + (120,), width=2)
+    ud.text((232, 34), "A E T H E R   J E W E L R Y", font=_pil_font(12, True), fill=gem_col + (230,))
+    ud.text((232, 58), ring_name[:28], font=_pil_font(26, True), fill=(255, 255, 255, 255))
+    ud.text((232, 98), shape_text[:36], font=_pil_font(15, False), fill=ring_col + (225,))
+    ud.text((232, 134), price_text, font=_pil_font(20, True), fill=gem_col + (255,))
+    ud.text((232, 172), "EFEK AKTIF UNTUK KEDUA PASANGAN", font=_pil_font(12, True), fill=(200, 190, 225, 190))
+    static_img = Image.alpha_composite(base, ui)
+
+    cx, cy, r_outer = 118, 118, 52
+    frames = []
+    num_frames = 14
+    for idx in range(num_frames):
+        phase = (idx / num_frames) * 2 * math.pi
+        pulse = 0.5 + 0.5 * math.sin(phase)
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+
+        d.ellipse((cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), outline=ring_col + (245,), width=11)
+        d.ellipse((cx - r_outer + 5, cy - r_outer + 5, cx + r_outer - 5, cy + r_outer - 5), outline=(255, 255, 255, int(90 + 90 * pulse)), width=2)
+
+        ang = phase
+        hx = cx + int(r_outer * math.cos(ang))
+        hy = cy + int(r_outer * math.sin(ang))
+        d.ellipse((hx - 6, hy - 6, hx + 6, hy + 6), fill=(255, 255, 255, 220))
+
+        gx, gy = cx, cy - r_outer - 2
+        gs = 14 + int(3 * pulse)
+        d.polygon([(gx, gy - gs), (gx + gs, gy), (gx, gy + gs), (gx - gs, gy)], fill=gem_col + (255,), outline=(255, 255, 255, 230))
+
+        for sp in range(4):
+            sa = phase + sp * (math.pi / 2)
+            sx = cx + int((r_outer + 20) * math.cos(sa))
+            sy = cy + int((r_outer + 20) * math.sin(sa))
+            sr = 2 + (idx + sp) % 3
+            d.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(255, 255, 255, int(130 + 120 * pulse)))
+
+        ca = int(140 + 115 * pulse)
+        d.line([(10, 28), (10, 10), (28, 10)], fill=gem_col + (ca,), width=3)
+        d.line([(W - 28, H - 10), (W - 10, H - 10), (W - 10, H - 28)], fill=gem_col + (ca,), width=3)
+
+        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=128)
+        frames.append(comp)
+
+    buf = io.BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=True)
+    buf.seek(0)
+    return buf
+
+
+async def generate_ring_showcase_gif(ring_key: str) -> discord.File | None:
+    ring = MARRIAGE_RINGS.get(ring_key)
+    if not ring:
+        return None
+    buf = await asyncio.to_thread(
+        _render_ring_gif_sync,
+        ring_key,
+        ring["name"],
+        format_cash(ring["price"]),
+        ring["shape"],
+    )
+    if buf is None:
+        return None
+    return discord.File(buf, filename=f"ring-{ring_key}.gif")
+
+
+def _render_marriage_gif_sync(proposer_name: str, target_name: str, ring_key: str, ring_name: str) -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw, ImageFilter
+    except ImportError:
+        return None
+
+    W, H = 720, 260
+    theme = RING_GIF_THEMES.get(ring_key, RING_GIF_THEMES["silver"])
+    gem_col, ring_col = theme["gem"], theme["ring"]
+
+    bg = Image.new("RGBA", (W, H), (18, 6, 30, 255))
+    bd = ImageDraw.Draw(bg)
+    for x in range(W):
+        t = x / (W - 1)
+        bd.line([(x, 0), (x, H)], fill=(
+            int(20 + 46 * t),
+            int(6 + 10 * t),
+            int(34 + 34 * (1 - t)),
+            255,
+        ))
+
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((180, -10, 540, 270), fill=(219, 39, 119, 105))
+    gd.ellipse((240, 20, 480, 240), fill=gem_col + (75,))
+    glow = glow.filter(ImageFilter.GaussianBlur(40))
+    bg = Image.alpha_composite(bg, glow)
+
+    ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ud = ImageDraw.Draw(ui)
+    ud.rounded_rectangle((14, 14, W - 14, H - 14), radius=20, fill=(14, 6, 26, 165), outline=(244, 114, 182, 140), width=2)
+
+    tag = "JUST MARRIED  •  AETHERBOT"
+    tf = _pil_font(13, True)
+    tb = ud.textbbox((0, 0), tag, font=tf)
+    ud.text(((W - (tb[2] - tb[0])) // 2, 28), tag, font=tf, fill=(252, 231, 243, 240))
+
+    couple = f"{proposer_name[:16]}  &  {target_name[:16]}"
+    cf = _pil_font(28, True)
+    cb = ud.textbbox((0, 0), couple, font=cf)
+    ud.text(((W - (cb[2] - cb[0])) // 2, 168), couple, font=cf, fill=(255, 255, 255, 255))
+
+    rf = _pil_font(15, True)
+    rb = ud.textbbox((0, 0), ring_name, font=rf)
+    ud.text(((W - (rb[2] - rb[0])) // 2, 212), ring_name, font=rf, fill=gem_col + (245,))
+    static_img = Image.alpha_composite(bg, ui)
+
+    frames = []
+    num_frames = 16
+    for idx in range(num_frames):
+        phase = (idx / num_frames) * 2 * math.pi
+        pulse = 0.5 + 0.5 * math.sin(phase)
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+
+        cy = 104
+        r = 36
+        offset = 20 - int(4 * pulse)
+        d.ellipse((W // 2 - offset - r, cy - r, W // 2 - offset + r, cy + r), outline=ring_col + (245,), width=8)
+        d.ellipse((W // 2 + offset - r, cy - r, W // 2 + offset + r, cy + r), outline=gem_col + (245,), width=8)
+
+        gs = 9 + int(4 * pulse)
+        gx, gy = W // 2, cy - r + 4
+        d.polygon([(gx, gy - gs), (gx + gs, gy), (gx, gy + gs), (gx - gs, gy)], fill=(255, 255, 255, 240))
+
+        for p in range(10):
+            px = 60 + p * 66 + int(10 * math.sin(phase + p))
+            py = int(H - 24 - ((idx * 14 + p * 23) % (H - 48)))
+            pr = 2 + (p % 3)
+            p_col = (244, 114, 182, 210) if p % 2 == 0 else (253, 224, 71, 210)
+            d.ellipse((px - pr, py - pr, px + pr, py + pr), fill=p_col)
+
+        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=128)
+        frames.append(comp)
+
+    buf = io.BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=True)
+    buf.seek(0)
+    return buf
+
+
+async def generate_marriage_gif(proposer_name: str, target_name: str, ring_key: str) -> discord.File | None:
+    ring = MARRIAGE_RINGS.get(ring_key, MARRIAGE_RINGS["silver"])
+    buf = await asyncio.to_thread(
+        _render_marriage_gif_sync,
+        proposer_name,
+        target_name,
+        ring_key,
+        ring["name"],
+    )
+    if buf is None:
+        return None
+    return discord.File(buf, filename=f"marry-{ring_key}.gif")
+
+
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
     ("economy", "💎 Economy & Quest", "Saldo AFTH Cash global, quest harian, transfer, dan leaderboard.", [
@@ -2445,9 +2703,6 @@ HELP_COMMAND_INPUTS = {
     "upgradering": [
         ("kode_cincin", "Kode Cincin Baru (amethyst/obsidian/celestial/eternal)", "Contoh: obsidian", True, 30),
     ],
-    "battle": [
-        ("kesulitan", "Tingkat (easy / medium / hard / boss)", "easy", False, 15),
-    ],
     "war": [
         ("lawan", "Lawan War (@username atau User ID)", "Contoh: @teman", True, 60),
         ("taruhan", "Taruhan (0 untuk duel gratis)", "0", False, 30),
@@ -2564,9 +2819,22 @@ async def _execute_help_command(
         elif cmd_name == "marry":
             target = await commands.MemberConverter().convert(orig_ctx, inputs["pasangan"])
             args = [target]
-        elif cmd_name == "battle":
-            diff = (inputs.get("kesulitan") or "easy").strip() or "easy"
-            args = [diff]
+            ring_code = (inputs.get("kode_cincin") or "").strip()
+            if ring_code:
+                kwargs["kode_cincin"] = ring_code
+        elif cmd_name == "upgradering":
+            args = [inputs["kode_cincin"].strip()]
+        elif cmd_name == "blacklistserver":
+            gid = (inputs.get("guild_id") or "").strip() or None
+            alasan = (inputs.get("alasan") or "").strip() or "Melanggar ketentuan penggunaan ΛΞTHERBØT"
+            args = [gid]
+            kwargs["alasan"] = alasan
+        elif cmd_name == "unblacklistserver":
+            gid = (inputs.get("guild_id") or "").strip() or None
+            args = [gid]
+        elif cmd_name == "remotebots":
+            gid = (inputs.get("guild_id") or "").strip() or None
+            args = [gid]
         elif cmd_name == "war":
             opp = await commands.MemberConverter().convert(orig_ctx, inputs["lawan"])
             bet_raw = (inputs.get("taruhan") or "0").strip() or "0"
@@ -2758,6 +3026,67 @@ def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[
     return results[:25]
 
 
+class BattleDifficultyButton(discord.ui.Button):
+    def __init__(self, orig_ctx: commands.Context, diff_key: str, label: str, style: discord.ButtonStyle):
+        super().__init__(label=label, style=style)
+        self.orig_ctx = orig_ctx
+        self.diff_key = diff_key
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.orig_ctx.author.id:
+            return await interaction.response.send_message(
+                "Tombol battle ini hanya untuk pengguna yang memanggilnya.",
+                ephemeral=True
+            )
+        cmd = self.orig_ctx.bot.get_command("battle")
+        if cmd is None:
+            return await interaction.response.send_message("❌ Command `!battle` tidak ditemukan.", ephemeral=True)
+        await interaction.response.send_message(
+            f"⚔️ Memulai `!battle {self.diff_key}`...",
+            ephemeral=True
+        )
+        try:
+            await self.orig_ctx.invoke(cmd, kesulitan=self.diff_key)
+        except Exception as err:
+            logger.exception("Error executing battle %s", self.diff_key)
+            await self.orig_ctx.send(f"⚠️ Gagal menjalankan `!battle {self.diff_key}`: {err}")
+
+
+class BattleDifficultyView(discord.ui.View):
+    def __init__(self, orig_ctx: commands.Context):
+        super().__init__(timeout=120)
+        self.add_item(BattleDifficultyButton(orig_ctx, "easy", "🟢 Easy", discord.ButtonStyle.success))
+        self.add_item(BattleDifficultyButton(orig_ctx, "medium", "🟡 Medium", discord.ButtonStyle.primary))
+        self.add_item(BattleDifficultyButton(orig_ctx, "hard", "🔴 Hard", discord.ButtonStyle.danger))
+        self.add_item(BattleDifficultyButton(orig_ctx, "boss", "👑 Boss", discord.ButtonStyle.secondary))
+
+
+async def _trigger_help_command_action(
+    interaction: discord.Interaction,
+    orig_ctx: commands.Context,
+    cmd_name: str,
+):
+    if cmd_name == "battle":
+        embed = discord.Embed(
+            title="⚔️ PILIH TINGKATAN BATTLE",
+            description=(
+                "Klik salah satu tingkatan monster di bawah untuk langsung bertarung:\n"
+                "• **🟢 Easy** — Monster pemula (HP ~110–130)\n"
+                "• **🟡 Medium** — Monster menengah (HP ~240–280)\n"
+                "• **🔴 Hard** — Monster berat (HP ~480–540)\n"
+                "• **👑 Boss** — Void Leviathan (HP 950)"
+            ),
+            color=discord.Color.from_rgb(125, 70, 210),
+        )
+        return await interaction.response.send_message(embed=embed, view=BattleDifficultyView(orig_ctx), ephemeral=True)
+
+    if cmd_name in HELP_COMMAND_INPUTS:
+        modal = HelpCommandModal(orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
+        return await interaction.response.send_modal(modal)
+
+    await _execute_help_command(interaction, orig_ctx, cmd_name, None)
+
+
 class HelpSearchResultSelect(discord.ui.Select):
     def __init__(self, orig_ctx: commands.Context, matches: list[tuple[str, str, str]]):
         self.orig_ctx = orig_ctx
@@ -2765,7 +3094,7 @@ class HelpSearchResultSelect(discord.ui.Select):
             discord.SelectOption(
                 label=f"!{name}",
                 value=name,
-                emoji="📝" if name in HELP_COMMAND_INPUTS else "⚡",
+                emoji="⚔️" if name == "battle" else ("📝" if name in HELP_COMMAND_INPUTS else "⚡"),
                 description=f"[{cat[:22]}] {desc}"[:100]
             )
             for name, cat, desc in matches[:25]
@@ -2778,11 +3107,7 @@ class HelpSearchResultSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        cmd_name = self.values[0]
-        if cmd_name in HELP_COMMAND_INPUTS:
-            modal = HelpCommandModal(self.orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
-            return await interaction.response.send_modal(modal)
-        await _execute_help_command(interaction, self.orig_ctx, cmd_name, None)
+        await _trigger_help_command_action(interaction, self.orig_ctx, self.values[0])
 
 
 class HelpSearchResultView(discord.ui.View):
@@ -2831,19 +3156,32 @@ class HelpSearchModal(discord.ui.Modal, title="🔍 Cari Fitur & Command ΛΞTHE
 
 
 class HelpQuickButton(discord.ui.Button):
-    def __init__(self, bot_instance: commands.Bot, label: str, cat_key: str, style: discord.ButtonStyle, row: int = 2):
+    def __init__(self, bot_instance: commands.Bot, label: str, cat_key: str, style: discord.ButtonStyle, row: int = 1):
         super().__init__(label=label, style=style, row=row)
         self.bot_instance = bot_instance
         self.cat_key = cat_key
 
     async def callback(self, interaction: discord.Interaction):
         embed = build_help_category_embed(self.bot_instance, self.cat_key)
-        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key)
+        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key, page=0)
+        await interaction.response.edit_message(embed=embed, view=new_view)
+
+
+class HelpPageButton(discord.ui.Button):
+    def __init__(self, bot_instance: commands.Bot, cat_key: str, target_page: int, label: str, disabled: bool = False, row: int = 1):
+        super().__init__(label=label, style=discord.ButtonStyle.secondary, disabled=disabled, row=row)
+        self.bot_instance = bot_instance
+        self.cat_key = cat_key
+        self.target_page = target_page
+
+    async def callback(self, interaction: discord.Interaction):
+        embed = build_help_category_embed(self.bot_instance, self.cat_key)
+        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key, page=self.target_page)
         await interaction.response.edit_message(embed=embed, view=new_view)
 
 
 class HelpSearchButton(discord.ui.Button):
-    def __init__(self, bot_instance: commands.Bot, row: int = 2):
+    def __init__(self, bot_instance: commands.Bot, row: int = 1):
         super().__init__(label="🔍 Cari Command", style=discord.ButtonStyle.primary, row=row)
         self.bot_instance = bot_instance
 
@@ -2851,18 +3189,53 @@ class HelpSearchButton(discord.ui.Button):
         await interaction.response.send_modal(HelpSearchModal(self.bot_instance, self.view.orig_ctx))
 
 
+class HelpCommandButton(discord.ui.Button):
+    def __init__(self, cmd_name: str, row: int):
+        emoji = "⚔️" if cmd_name == "battle" else ("📝" if cmd_name in HELP_COMMAND_INPUTS else "⚡")
+        style = discord.ButtonStyle.primary if cmd_name == "battle" else discord.ButtonStyle.secondary
+        super().__init__(label=f"!{cmd_name}", emoji=emoji, style=style, row=row)
+        self.cmd_name = cmd_name
+
+    async def callback(self, interaction: discord.Interaction):
+        await _trigger_help_command_action(interaction, self.view.orig_ctx, self.cmd_name)
+
+
 class HelpCategoryView(discord.ui.View):
-    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "overview"):
+    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "overview", page: int = 0):
         super().__init__(timeout=180)
         self.orig_ctx = orig_ctx
         self.author_id = orig_ctx.author.id
         self.add_item(HelpCategorySelect(bot_instance, current_cat))
-        self.add_item(HelpCommandSelect(bot_instance, current_cat))
-        self.add_item(HelpSearchButton(bot_instance, row=2))
-        self.add_item(HelpQuickButton(bot_instance, "🏠 Overview", "overview", discord.ButtonStyle.secondary, row=2))
-        self.add_item(HelpQuickButton(bot_instance, "💎 Economy", "economy", discord.ButtonStyle.secondary, row=2))
-        self.add_item(HelpQuickButton(bot_instance, "🎮 Games", "games", discord.ButtonStyle.secondary, row=2))
-        self.add_item(HelpQuickButton(bot_instance, "🛍️ Shop", "shop", discord.ButtonStyle.secondary, row=2))
+
+        if current_cat == "overview":
+            self.add_item(HelpSearchButton(bot_instance, row=1))
+            self.add_item(HelpQuickButton(bot_instance, "💎 Economy", "economy", discord.ButtonStyle.secondary, row=1))
+            self.add_item(HelpQuickButton(bot_instance, "🎮 Games & RPG", "games", discord.ButtonStyle.secondary, row=1))
+            self.add_item(HelpQuickButton(bot_instance, "🛍️ Shop", "shop", discord.ButtonStyle.secondary, row=1))
+            self.add_item(HelpQuickButton(bot_instance, "📊 Profil & Ticket", "level_ticket", discord.ButtonStyle.secondary, row=2))
+            self.add_item(HelpQuickButton(bot_instance, "👋 Server & Mod", "server", discord.ButtonStyle.secondary, row=2))
+            self.add_item(HelpQuickButton(bot_instance, "⚙️ Admin & Dev", "admin_dev", discord.ButtonStyle.secondary, row=2))
+        else:
+            selected = next((c for c in HELP_CATEGORIES if c[0] == current_cat), None)
+            raw_names = selected[3] if selected else []
+            valid_names = [
+                n for n in raw_names
+                if (cmd := bot_instance.get_command(n)) is not None and not cmd.hidden
+            ]
+            per_page = 15
+            total_pages = max(1, (len(valid_names) + per_page - 1) // per_page)
+            page = max(0, min(page, total_pages - 1))
+            page_names = valid_names[page * per_page:(page + 1) * per_page]
+
+            self.add_item(HelpQuickButton(bot_instance, "🏠 Overview", "overview", discord.ButtonStyle.secondary, row=1))
+            self.add_item(HelpSearchButton(bot_instance, row=1))
+            if total_pages > 1:
+                self.add_item(HelpPageButton(bot_instance, current_cat, page - 1, "◀️ Prev", disabled=(page == 0), row=1))
+                self.add_item(HelpPageButton(bot_instance, current_cat, page + 1, f"Next ({page + 1}/{total_pages}) ▶️", disabled=(page >= total_pages - 1), row=1))
+
+            for idx, cmd_name in enumerate(page_names):
+                btn_row = 2 + (idx // 5)
+                self.add_item(HelpCommandButton(cmd_name, row=btn_row))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -4763,7 +5136,11 @@ async def coinflip(ctx, pilihan: str, taruhan: str):
     )
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
-    await ctx.send(embed=embed)
+    cf_frames = [
+        make_econ_embed("🪙 COINFLIP • MELEMPAR KOIN...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n🔄 `Koin sedang melambung di udara...`", ECON_COLOR_PRIMARY),
+        make_econ_embed("🪙 COINFLIP • BERPUTAR...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n✨ `HEADS... TAILS... hampir mendarat!`", ECON_COLOR_ACCENT),
+    ]
+    await _animate_embed_frames(ctx, cf_frames, embed, delay=0.55)
 
 
 @bot.command(name="dice")
@@ -4808,7 +5185,13 @@ async def dice(ctx, angka: int, taruhan: str):
     )
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
-    await ctx.send(embed=embed)
+    r_d1 = SECURE_RNG.randint(1, 6)
+    r_d2 = SECURE_RNG.randint(1, 6)
+    dice_frames = [
+        make_econ_embed("🎲 DICE • MENGOCOK DADU...", f"Tebakan: **{angka}** | Taruhan: **{format_cash(bet)}**\n\n🎲 `[ {r_d1} ]` `Dadu berputar...`", ECON_COLOR_PRIMARY),
+        make_econ_embed("🎲 DICE • BERGULIR...", f"Tebakan: **{angka}** | Taruhan: **{format_cash(bet)}**\n\n🎲 `[ {r_d2} ]` `Hampir berhenti...`", ECON_COLOR_ACCENT),
+    ]
+    await _animate_embed_frames(ctx, dice_frames, embed, delay=0.55)
 
 
 ROULETTE_RED = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
@@ -4882,7 +5265,11 @@ async def roulette(ctx, warna: str, taruhan: str):
     )
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
-    await ctx.send(embed=embed)
+    rl_frames = [
+        make_econ_embed("🎡 ROULETTE • RODA BERPUTAR...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n🔴 `7` ➜ ⚫ `24` ➜ 🟢 `0` ➜ 🔴 `18`", ECON_COLOR_PRIMARY),
+        make_econ_embed("🎡 ROULETTE • MELAMBAT...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n⚫ `11` ➜ 🔴 `32` ➜ `{landed_icon} ...`", ECON_COLOR_ACCENT),
+    ]
+    await _animate_embed_frames(ctx, rl_frames, embed, delay=0.6)
 
 
 SLOT_SYMBOLS = ["🔮", "⚡", "🪙", "🍇", "💎"]
@@ -4942,7 +5329,13 @@ async def slot(ctx, taruhan: str):
     )
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
-    await ctx.send(embed=embed)
+    s1, s2, s3 = SECURE_RNG.choice(SLOT_SYMBOLS), SECURE_RNG.choice(SLOT_SYMBOLS), SECURE_RNG.choice(SLOT_SYMBOLS)
+    slot_frames = [
+        make_econ_embed("🎰 SLOT MACHINE • MEMUTAR...", f"╔═══════════════╗\n║  {s1}  │  {s2}  │  {s3}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}**\n`🔄 Memutar semua reel...`", ECON_COLOR_PRIMARY),
+        make_econ_embed("🎰 SLOT MACHINE • REEL 1 TERKUNCI", f"╔═══════════════╗\n║  {reels[0]}  │  {s2}  │  {s3}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}**\n`⚡ Reel 2 & 3 masih berputar...`", ECON_COLOR_ACCENT),
+        make_econ_embed("🎰 SLOT MACHINE • REEL 2 TERKUNCI", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {s1}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}**\n`✨ Menunggu reel terakhir...`", ECON_COLOR_ACCENT),
+    ]
+    await _animate_embed_frames(ctx, slot_frames, embed, delay=0.55)
 
 
 # --- Blackjack Helpers & Interactive View ---
@@ -5220,12 +5613,12 @@ async def blackjack(ctx, taruhan: str):
 
         if bj_hand_value(player_hand) == 21:
             dealer_hand, outcome = bj_resolve_dealer_hand(dealer_up, deck, 21, target_win)
-            msg = await ctx.send(embed=view.build_playing_embed())
+            msg = await _send_with_games_gif(ctx, view.build_playing_embed())
             view.message = msg
             await view.finalize(None, dealer_hand, outcome, "Natural **21**!")
             return
 
-        msg = await ctx.send(embed=view.build_playing_embed(), view=view)
+        msg = await _send_with_games_gif(ctx, view.build_playing_embed(), view=view)
         view.message = msg
     except Exception:
         _active_games.discard(ctx.author.id)
@@ -10151,6 +10544,12 @@ class MarryView(discord.ui.View):
                     db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (p_uid, t_uid, now_iso, self.ring_key))
                     db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (t_uid, p_uid, now_iso, self.ring_key))
 
+        await interaction.response.defer()
+        marry_gif = await generate_marriage_gif(
+            self.proposer.display_name,
+            self.target.display_name,
+            self.ring_key,
+        )
         embed = make_econ_embed(
             f"{ring['emoji']} SELAMAT MENEMPUH HIDUP BARU!",
             (
@@ -10162,7 +10561,11 @@ class MarryView(discord.ui.View):
             ),
             color=ECON_COLOR_ACCENT
         )
-        await interaction.response.edit_message(embed=embed, view=self)
+        if marry_gif is not None:
+            embed.set_image(url=f"attachment://{marry_gif.filename}")
+            await interaction.edit_original_response(embed=embed, view=self, attachments=[marry_gif])
+        else:
+            await interaction.edit_original_response(embed=embed, view=self)
 
     @discord.ui.button(label="💔 Tolak", style=discord.ButtonStyle.danger)
     async def decline_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -10265,22 +10668,68 @@ class MarryRingPickerView(discord.ui.View):
         )
 
 
-@bot.command(name="rings", aliases=["cincin"])
-async def rings_command(ctx):
-    """Lihat katalog cincin pernikahan (100.000 - 1.000.000) beserta bentuk & efek spesialnya."""
+def _build_ring_catalog_embed(ring_key: str) -> discord.Embed:
+    r = MARRIAGE_RINGS.get(ring_key, MARRIAGE_RINGS["silver"])
     embed = make_econ_embed(
-        "💍 KATALOG CINCIN PERNIKAHAN AFTERHOURS",
-        "Setiap cincin memiliki **bentuk unik** & **efek spesial aktif untuk kedua pasangan** selama menikah.\nGunakan `!marry @pasangan [kode]` atau `!upgradering <kode>`.",
+        f"{r['emoji']} KATALOG CINCIN • {r['name'].upper()}",
+        (
+            f"**Kode:** `{ring_key}` | **Harga:** **{format_cash(r['price'])}**\n"
+            f"**Bentuk:** `{r['art']}`\n"
+            f"**Efek Aktif (Berdua):** {_format_ring_effects(r)}\n\n"
+            f"Klik tombol di bawah untuk melihat animasi cincin lainnya.\n"
+            f"Gunakan `!marry @pasangan {ring_key}` atau `!upgradering {ring_key}`."
+        ),
         color=ECON_COLOR_ACCENT
     )
-    for k in MARRIAGE_RING_ORDER:
-        r = MARRIAGE_RINGS[k]
-        embed.add_field(
-            name=f"{r['emoji']} {r['name']} (`{k}`) — {format_cash(r['price'])}",
-            value=f"`{r['art']}`\n**Efek:** {_format_ring_effects(r)}",
-            inline=False
+    summary_lines = [
+        f"{'▶ ' if k == ring_key else ''}{MARRIAGE_RINGS[k]['emoji']} **{MARRIAGE_RINGS[k]['name']}** (`{k}`) — {format_cash(MARRIAGE_RINGS[k]['price'])}"
+        for k in MARRIAGE_RING_ORDER
+    ]
+    embed.add_field(name="Daftar Semua Tier Cincin", value="\n".join(summary_lines), inline=False)
+    return embed
+
+
+class RingShowcaseButton(discord.ui.Button):
+    def __init__(self, ring_key: str, active_key: str):
+        r = MARRIAGE_RINGS[ring_key]
+        super().__init__(
+            label=ring_key.title(),
+            emoji=r["emoji"],
+            style=discord.ButtonStyle.primary if ring_key == active_key else discord.ButtonStyle.secondary,
         )
-    await ctx.send(embed=embed)
+        self.ring_key = ring_key
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        ring_gif = await generate_ring_showcase_gif(self.ring_key)
+        embed = _build_ring_catalog_embed(self.ring_key)
+        new_view = RingCatalogView(self.ring_key)
+        if ring_gif is not None:
+            embed.set_image(url=f"attachment://{ring_gif.filename}")
+            await interaction.edit_original_response(embed=embed, view=new_view, attachments=[ring_gif])
+        else:
+            await interaction.edit_original_response(embed=embed, view=new_view)
+
+
+class RingCatalogView(discord.ui.View):
+    def __init__(self, active_key: str = "silver"):
+        super().__init__(timeout=180)
+        for k in MARRIAGE_RING_ORDER:
+            self.add_item(RingShowcaseButton(k, active_key))
+
+
+@bot.command(name="rings", aliases=["cincin"])
+async def rings_command(ctx):
+    """Lihat katalog cincin pernikahan (100.000 - 1.000.000) beserta animasi & efek spesialnya."""
+    default_key = "silver"
+    embed = _build_ring_catalog_embed(default_key)
+    ring_gif = await generate_ring_showcase_gif(default_key)
+    view = RingCatalogView(default_key)
+    if ring_gif is not None:
+        embed.set_image(url=f"attachment://{ring_gif.filename}")
+        await ctx.send(embed=embed, view=view, file=ring_gif)
+    else:
+        await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="marry", aliases=["couple"])
@@ -10848,7 +11297,7 @@ async def battle_command(ctx, kesulitan: str = "easy"):
             "\n".join(logs) + "\n\nTingkatkan Weapon, Armor, dan Pet kamu di `!rpg shop` & `!pet`!",
             color=ECON_COLOR_ERROR
         )
-    await ctx.send(embed=embed)
+    await _send_with_games_gif(ctx, embed)
 
 
 class WarChallengeView(discord.ui.View):
