@@ -15,13 +15,13 @@ from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
 # =========================================
-# AFTΞRBOT CONFIGURATION
+# ΛΞTHERBØT CONFIGURATION
 # =========================================
 
 load_dotenv()
 
 TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
-DB_PATH = os.getenv("DB_PATH", "afterbot.db")
+DB_PATH = os.getenv("DB_PATH", "aetherbot.db")
 LEVEL_MINUTES = int(os.getenv("LEVEL_MINUTES", "60"))
 
 OWNER_USER_ID = "1512009377677050019"
@@ -155,7 +155,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
-logger = logging.getLogger("afterbot")
+logger = logging.getLogger("aetherbot")
 
 # =========================================
 # DATABASE
@@ -622,7 +622,7 @@ def init_database():
         db.execute("""CREATE TABLE IF NOT EXISTS blacklisted_servers (
             guild_id TEXT PRIMARY KEY,
             guild_name TEXT,
-            reason TEXT NOT NULL DEFAULT 'Melanggar ketentuan penggunaan AFTΞRBOT',
+            reason TEXT NOT NULL DEFAULT 'Melanggar ketentuan penggunaan ΛΞTHERBØT',
             blacklisted_by TEXT NOT NULL,
             blacklisted_at TEXT NOT NULL
         )""")
@@ -836,7 +836,7 @@ def is_admin_or_owner():
 
 
 async def developer_denied(ctx):
-    await ctx.send("🔒 Akses ditolak. Perintah ini khusus Developer AFTΞRBOT.")
+    await ctx.send("🔒 Akses ditolak. Perintah ini khusus Developer ΛΞTHERBØT.")
 
 
 # =========================================
@@ -865,14 +865,14 @@ def set_maintenance_mode(enabled: bool):
 
 def make_maintenance_embed() -> discord.Embed:
     embed = discord.Embed(
-        title="🛠️ AFTΞRBOT • MAINTENANCE MODE",
+        title="🛠️ ΛΞTHERBØT • MAINTENANCE MODE",
         description=(
             "Bot sedang dalam **Mode Pemeliharaan (Maintenance)** oleh Developer.\n"
             "Sementara waktu hanya Developer yang dapat mengakses perintah dan interaksi."
         ),
         color=discord.Color.from_rgb(235, 165, 50)
     )
-    embed.set_footer(text=f"AFTΞRBOT System • @{OWNER_USERNAME}")
+    embed.set_footer(text=f"ΛΞTHERBØT System • @{OWNER_USERNAME}")
     return embed
 
 
@@ -885,7 +885,7 @@ def load_blacklisted_guilds_cache():
             int(r["guild_id"]): {
                 "guild_id": str(r["guild_id"]),
                 "guild_name": r["guild_name"] or "Unknown Server",
-                "reason": r["reason"] or "Melanggar ketentuan penggunaan AFTΞRBOT",
+                "reason": r["reason"] or "Melanggar ketentuan penggunaan ΛΞTHERBØT",
                 "blacklisted_by": r["blacklisted_by"],
                 "blacklisted_at": r["blacklisted_at"],
             }
@@ -921,22 +921,22 @@ def get_server_blacklist_info(guild_id) -> dict | None:
 
 
 def make_blacklist_warning_embed(info: dict | None = None) -> discord.Embed:
-    reason = (info or {}).get("reason") or "Melanggar ketentuan penggunaan AFTΞRBOT."
+    reason = (info or {}).get("reason") or "Melanggar ketentuan penggunaan ΛΞTHERBØT."
     embed = discord.Embed(
         title="🚫 AKSES DITOLAK • SERVER DIBLACKLIST",
         description=(
-            "Server ini telah masuk ke dalam **Daftar Blacklist Sistem AFTΞRBOT**.\n"
+            "Server ini telah masuk ke dalam **Daftar Blacklist Sistem ΛΞTHERBØT**.\n"
             "Seluruh perintah, tombol interaksi, sistem level, voice reward, dan fitur otomatis **dihentikan & diblokir** di server ini.\n\n"
             f"**Alasan:** {reason}"
         ),
         color=discord.Color.from_rgb(200, 35, 65)
     )
-    embed.set_footer(text=f"AFTΞRBOT Security System • Hubungi Developer (@{OWNER_USERNAME}) jika diperlukan")
+    embed.set_footer(text=f"ΛΞTHERBØT Security System • Hubungi Developer (@{OWNER_USERNAME}) jika diperlukan")
     return embed
 
 
 def _install_ui_blacklist_guard():
-    if not getattr(discord.ui.View._scheduled_task, "_afterbot_bl_wrapped", False):
+    if not getattr(discord.ui.View._scheduled_task, "_aetherbot_bl_wrapped", False):
         _orig_view_task = discord.ui.View._scheduled_task
 
         async def _guarded_view_task(self, item, interaction: discord.Interaction):
@@ -957,10 +957,10 @@ def _install_ui_blacklist_guard():
                 return
             return await _orig_view_task(self, item, interaction)
 
-        _guarded_view_task._afterbot_bl_wrapped = True
+        _guarded_view_task._aetherbot_bl_wrapped = True
         discord.ui.View._scheduled_task = _guarded_view_task
 
-    if not getattr(discord.ui.Modal._scheduled_task, "_afterbot_bl_wrapped", False):
+    if not getattr(discord.ui.Modal._scheduled_task, "_aetherbot_bl_wrapped", False):
         _orig_modal_task = discord.ui.Modal._scheduled_task
 
         async def _guarded_modal_task(self, interaction: discord.Interaction):
@@ -981,7 +981,7 @@ def _install_ui_blacklist_guard():
                 return
             return await _orig_modal_task(self, interaction)
 
-        _guarded_modal_task._afterbot_bl_wrapped = True
+        _guarded_modal_task._aetherbot_bl_wrapped = True
         discord.ui.Modal._scheduled_task = _guarded_modal_task
 
 
@@ -1258,7 +1258,7 @@ def make_econ_embed(title: str, description: str = None, color=ECON_COLOR_PRIMAR
     )
     if bot.user and bot.user.display_avatar:
         embed.set_thumbnail(url=bot.user.display_avatar.url)
-    embed.set_footer(text="AFTΞRBOT Economy System")
+    embed.set_footer(text="ΛΞTHERBØT Economy System")
     return embed
 
 
@@ -1403,25 +1403,25 @@ async def _cleanup_expired_discord_resource(guild: discord.Guild, row) -> None:
         if item_key in {"custom_role", "role_color"} and resource_id:
             role = guild.get_role(int(resource_id))
             if role is not None:
-                await role.delete(reason="AFTΞRBOT Shop: Masa aktif item habis")
+                await role.delete(reason="ΛΞTHERBØT Shop: Masa aktif item habis")
 
         elif item_key in {"private_voice", "private_text"} and resource_id:
             ch = guild.get_channel(int(resource_id))
             if ch is not None:
-                await ch.delete(reason="AFTΞRBOT Shop: Masa aktif channel habis")
+                await ch.delete(reason="ΛΞTHERBØT Shop: Masa aktif channel habis")
 
         elif item_key == "custom_nickname":
             member = guild.get_member(user_id)
             if member is not None:
                 restore_nick = previous_value if previous_value not in (None, "") else None
                 if member.nick != restore_nick:
-                    await member.edit(nick=restore_nick, reason="AFTΞRBOT Shop: Masa aktif nickname habis")
+                    await member.edit(nick=restore_nick, reason="ΛΞTHERBØT Shop: Masa aktif nickname habis")
 
         elif item_key == "vip_role" and resource_id:
             member = guild.get_member(user_id)
             role = guild.get_role(int(resource_id))
             if member is not None and role is not None and role in member.roles:
-                await member.remove_roles(role, reason="AFTΞRBOT Shop: Masa aktif VIP habis")
+                await member.remove_roles(role, reason="ΛΞTHERBØT Shop: Masa aktif VIP habis")
     except (discord.Forbidden, discord.NotFound, discord.HTTPException) as err:
         logger.warning(
             "Shop expiry cleanup partial/failed (guild=%s, purchase_id=%s, item=%s): %s",
@@ -1507,10 +1507,10 @@ async def execute_shop_purchase(
                             color=ECON_COLOR_ACCENT,
                             hoist=False,
                             mentionable=False,
-                            reason=f"AFTΞRBOT Shop: Custom Role oleh {member}"
+                            reason=f"ΛΞTHERBØT Shop: Custom Role oleh {member}"
                         )
                         created_resource = role
-                        await member.add_roles(role, reason="AFTΞRBOT Shop: Custom Role")
+                        await member.add_roles(role, reason="ΛΞTHERBØT Shop: Custom Role")
                         resource_id = str(role.id)
                     except (discord.Forbidden, discord.HTTPException) as err:
                         if created_resource is not None:
@@ -1524,7 +1524,7 @@ async def execute_shop_purchase(
                         role_name = final_custom_value[:50]
                         final_custom_value = role_name
                         try:
-                            await existing_resource_obj.edit(name=role_name, reason="AFTΞRBOT Shop: Update Custom Role")
+                            await existing_resource_obj.edit(name=role_name, reason="ΛΞTHERBØT Shop: Update Custom Role")
                         except (discord.Forbidden, discord.HTTPException):
                             pass
                     else:
@@ -1547,10 +1547,10 @@ async def execute_shop_purchase(
                             color=color_obj,
                             hoist=False,
                             mentionable=False,
-                            reason=f"AFTΞRBOT Shop: Role Color oleh {member}"
+                            reason=f"ΛΞTHERBØT Shop: Role Color oleh {member}"
                         )
                         created_resource = role
-                        await member.add_roles(role, reason="AFTΞRBOT Shop: Role Color")
+                        await member.add_roles(role, reason="ΛΞTHERBØT Shop: Role Color")
                         resource_id = str(role.id)
                     except (discord.Forbidden, discord.HTTPException) as err:
                         if created_resource is not None:
@@ -1561,7 +1561,7 @@ async def execute_shop_purchase(
                         return False, f"Gagal membuat Role Color: `{err}`", None
                 else:
                     try:
-                        await existing_resource_obj.edit(color=color_obj, reason="AFTΞRBOT Shop: Update Role Color")
+                        await existing_resource_obj.edit(color=color_obj, reason="ΛΞTHERBØT Shop: Update Role Color")
                     except (discord.Forbidden, discord.HTTPException) as err:
                         return False, f"Gagal memperbarui Role Color: `{err}`", None
 
@@ -1576,7 +1576,7 @@ async def execute_shop_purchase(
                         channel = await guild.create_voice_channel(
                             name=ch_name,
                             overwrites=overwrites,
-                            reason=f"AFTΞRBOT Shop: Private Voice oleh {member}"
+                            reason=f"ΛΞTHERBØT Shop: Private Voice oleh {member}"
                         )
                         created_resource = channel
                         resource_id = str(channel.id)
@@ -1586,7 +1586,7 @@ async def execute_shop_purchase(
                     if final_custom_value and existing_resource_obj is not None:
                         final_custom_value = final_custom_value[:50]
                         try:
-                            await existing_resource_obj.edit(name=final_custom_value, reason="AFTΞRBOT Shop: Rename Private Voice")
+                            await existing_resource_obj.edit(name=final_custom_value, reason="ΛΞTHERBØT Shop: Rename Private Voice")
                         except (discord.Forbidden, discord.HTTPException):
                             pass
                     else:
@@ -1603,7 +1603,7 @@ async def execute_shop_purchase(
                         channel = await guild.create_text_channel(
                             name=ch_name,
                             overwrites=overwrites,
-                            reason=f"AFTΞRBOT Shop: Private Text oleh {member}"
+                            reason=f"ΛΞTHERBØT Shop: Private Text oleh {member}"
                         )
                         created_resource = channel
                         resource_id = str(channel.id)
@@ -1614,7 +1614,7 @@ async def execute_shop_purchase(
                         ch_name = sanitize_channel_name(final_custom_value)
                         final_custom_value = ch_name
                         try:
-                            await existing_resource_obj.edit(name=ch_name, reason="AFTΞRBOT Shop: Rename Private Text")
+                            await existing_resource_obj.edit(name=ch_name, reason="ΛΞTHERBØT Shop: Rename Private Text")
                         except (discord.Forbidden, discord.HTTPException):
                             pass
                     else:
@@ -1636,7 +1636,7 @@ async def execute_shop_purchase(
                 if not existing_valid:
                     previous_value = member.nick or ""
                 try:
-                    await member.edit(nick=new_nick, reason=f"AFTΞRBOT Shop: Custom Nickname ({duration_days} hari)")
+                    await member.edit(nick=new_nick, reason=f"ΛΞTHERBØT Shop: Custom Nickname ({duration_days} hari)")
                 except (discord.Forbidden, discord.HTTPException) as err:
                     return False, f"Gagal mengubah nickname: `{err}`", None
 
@@ -1670,7 +1670,7 @@ async def execute_shop_purchase(
                     return False, "Posisi role bot harus berada **di atas** Role VIP agar dapat memberikannya.", None
                 if vip_role_obj not in member.roles:
                     try:
-                        await member.add_roles(vip_role_obj, reason=f"AFTΞRBOT Shop: Role VIP ({duration_days} hari)")
+                        await member.add_roles(vip_role_obj, reason=f"ΛΞTHERBØT Shop: Role VIP ({duration_days} hari)")
                     except (discord.Forbidden, discord.HTTPException) as err:
                         return False, f"Gagal memberikan Role VIP: `{err}`", None
                 resource_id = str(vip_role_obj.id)
@@ -1733,7 +1733,7 @@ async def execute_shop_purchase(
                 # Rollback resource Discord yang baru dibuat agar tidak ada item gratis atau saldo hilang
                 if created_resource is not None:
                     try:
-                        await created_resource.delete(reason="AFTΞRBOT Shop: Rollback kegagalan transaksi")
+                        await created_resource.delete(reason="ΛΞTHERBØT Shop: Rollback kegagalan transaksi")
                     except discord.HTTPException:
                         pass
                 return False, f"Transaksi dibatalkan secara aman: `{db_err}`", None
@@ -1961,7 +1961,7 @@ class ShopCatalogView(discord.ui.View):
 def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
     acc = get_econ_account(member.id)
     embed = make_econ_embed(
-        "✦ AFTΞRBOT • AFTH CASH SHOP",
+        "✦ ΛΞTHERBØT • AFTH CASH SHOP",
         (
             f"Pilih item dan durasi melalui menu di bawah atau gunakan `!buy <item> <hari> <nama/warna>`.\n"
             f"Wallet Anda: **{format_cash(acc['wallet'])}** • Berlaku khusus di **{discord.utils.escape_markdown(guild.name)}**"
@@ -2094,16 +2094,16 @@ async def send_moderation_dm(member, strike, penalty_level=0,
                               penalty_minutes=0, kicked=False):
     if kicked:
         message = (
-            "**AFTΞRBOT**\n"
+            "**ΛΞTHERBØT**\n"
             "⚠️ **PELANGGARAN MAKSIMUM!**\n"
             f"Hei, {member.mention}!\n\n"
             "Kamu telah mencapai batas 10 pelanggaran karena perilaku toxic.\n"
             "Sesuai aturan server, akses kamu ke server telah dicabut secara otomatis.\n\n"
-            "— AFTΞRBOT Moderation System"
+            "— ΛΞTHERBØT Moderation System"
         )
     else:
         message = (
-            "**AFTΞRBOT**\n"
+            "**ΛΞTHERBØT**\n"
             "⚠️ **PERINGATAN SISTEM!**\n"
             f"Hei, {member.mention}!\n"
             "Perilaku toxic tidak diperbolehkan di server ini.\n"
@@ -2113,7 +2113,7 @@ async def send_moderation_dm(member, strike, penalty_level=0,
             f"Voice Time: **-{penalty_minutes} menit**\n"
             f"Total pelanggaran: **{strike}/10**\n\n"
             "Jaga ucapan dan hormati sesama member.\n\n"
-            "— AFTΞRBOT Moderation System"
+            "— ΛΞTHERBØT Moderation System"
         )
 
     try:
@@ -2151,7 +2151,7 @@ async def apply_toxic_punishment(message, matched_word):
 
             await guild.kick(
                 member,
-                reason="AFTΞRBOT Auto Moderation: reached 10 toxic-language strikes"
+                reason="ΛΞTHERBØT Auto Moderation: reached 10 toxic-language strikes"
             )
             action = "kicked"
             await send_moderation_dm(member, strike, kicked=True)
@@ -2285,7 +2285,7 @@ def get_user_daily_quests(user_id: int) -> list[dict]:
 # =========================================
 
 HELP_CATEGORIES = [
-    ("overview", "🏠 Overview", "Ringkasan semua kategori fitur AFTΞRBOT.", []),
+    ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
     ("economy", "💎 Economy & Quest", "Saldo AFTH Cash global, quest harian, transfer, dan leaderboard.", [
         "economy", "balance", "daily", "work", "quest",
         "deposit", "withdraw", "send", "richest",
@@ -2318,9 +2318,9 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> 
     purple = discord.Color.from_rgb(125, 70, 210)
     if category_key == "overview":
         embed = discord.Embed(
-            title="✦ AFTΞRBOT • COMMAND CENTER",
+            title="✦ ΛΞTHERBØT • COMMAND CENTER",
             description=(
-                "Selamat datang di pusat bantuan **AFTΞRBOT**.\n"
+                "Selamat datang di pusat bantuan **ΛΞTHERBØT**.\n"
                 "Pilih kategori pada **dropdown di bawah** untuk melihat daftar command lengkapnya.\n"
                 "Gunakan `!help <command>` untuk detail satu perintah."
             ),
@@ -2334,7 +2334,7 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> 
             if len(cmds) > 5:
                 preview += f" (+{len(cmds) - 5} lainnya)"
             embed.add_field(name=label, value=f"{desc}\n{preview}", inline=False)
-        embed.set_footer(text="AFTΞRBOT • INTERACTIVE HELP")
+        embed.set_footer(text="ΛΞTHERBØT • INTERACTIVE HELP")
         return embed
 
     selected = next((c for c in HELP_CATEGORIES if c[0] == category_key), HELP_CATEGORIES[0])
@@ -2381,7 +2381,7 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> 
             inline=False
         )
 
-    embed.set_footer(text="AFTΞRBOT • INTERACTIVE HELP")
+    embed.set_footer(text="ΛΞTHERBØT • INTERACTIVE HELP")
     return embed
 
 
@@ -2440,7 +2440,7 @@ HELP_COMMAND_INPUTS = {
     ],
     "blacklistserver": [
         ("guild_id", "Server ID (kosongkan untuk server ini)", "Contoh: 123456789012345678", False, 30),
-        ("alasan", "Alasan Blacklist", "Melanggar ketentuan penggunaan AFTΞRBOT", False, 150),
+        ("alasan", "Alasan Blacklist", "Melanggar ketentuan penggunaan ΛΞTHERBØT", False, 150),
     ],
     "unblacklistserver": [
         ("guild_id", "Server ID yang akan dibuka blokirnya", "Contoh: 123456789012345678", False, 30),
@@ -2481,7 +2481,7 @@ HELP_COMMAND_INPUTS = {
         ("member", "Target Member (@username atau User ID)", "Contoh: @user", True, 60),
     ],
     "announceupdate": [
-        ("judul", "Judul Pengumuman Update", "Contoh: AFTΞRBOT v2.5 Update", True, 150),
+        ("judul", "Judul Pengumuman Update", "Contoh: ΛΞTHERBØT v2.5 Update", True, 150),
         ("isi", "Isi Pengumuman Update", "Tulis detail pembaruan...", True, 1500),
     ],
     "settime": [
@@ -2648,7 +2648,7 @@ class HelpCategorySelect(discord.ui.Select):
             for key, label, desc, _ in HELP_CATEGORIES
         ]
         super().__init__(
-            placeholder="1. Pilih kategori command AFTΞRBOT...",
+            placeholder="1. Pilih kategori command ΛΞTHERBØT...",
             min_values=1,
             max_values=1,
             options=options,
@@ -2734,7 +2734,7 @@ class HelpCategoryView(discord.ui.View):
         return True
 
 
-class AFTΞRHelp(commands.HelpCommand):
+class AetherHelp(commands.HelpCommand):
     PURPLE = discord.Color.from_rgb(125, 70, 210)
 
     async def send_bot_help(self, mapping):
@@ -2754,7 +2754,7 @@ class AFTΞRHelp(commands.HelpCommand):
                 value=", ".join(f"`!{a}`" for a in command.aliases),
                 inline=False
             )
-        embed.set_footer(text="AFTΞRBOT • COMMAND HELP")
+        embed.set_footer(text="ΛΞTHERBØT • COMMAND HELP")
         await self.get_destination().send(embed=embed)
 
 
@@ -2765,7 +2765,7 @@ intents.voice_states = True
 intents.message_content = True
 
 
-class AfterBot(commands.Bot):
+class AetherBot(commands.Bot):
     async def setup_hook(self):
         try:
             await self.load_extension("bot.welcome_system")
@@ -2777,11 +2777,11 @@ class AfterBot(commands.Bot):
         logger.info("Ticket Dynamic Items: REGISTERED")
 
 
-bot = AfterBot(
+bot = AetherBot(
     command_prefix="!",
     intents=intents,
     case_insensitive=True,
-    help_command=AFTΞRHelp()
+    help_command=AetherHelp()
 )
 
 
@@ -2824,7 +2824,7 @@ async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocke
         if unlocked_roles:
             roles_str = ", ".join(r.mention for r in unlocked_roles)
             desc_lines.append(f"🏅 Role Baru Terbuka: {roles_str}")
-        desc_lines.extend(["", "Terus aktif bersama AFTΞRBOT!"])
+        desc_lines.extend(["", "Terus aktif bersama ΛΞTHERBØT!"])
 
         embed = discord.Embed(
             title="✨ LEVEL UP!",
@@ -2833,7 +2833,7 @@ async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocke
             timestamp=now_utc()
         )
         embed.set_thumbnail(url=member.display_avatar.url)
-        embed.set_footer(text="AFTΞRBOT • LEVEL SYSTEM")
+        embed.set_footer(text="ΛΞTHERBØT • LEVEL SYSTEM")
 
         await channel.send(
             embed=embed,
@@ -2881,7 +2881,7 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
             )
 
         embed.set_thumbnail(url=member.display_avatar.url)
-        embed.set_footer(text="AFTΞRBOT • VOICE LOGGER")
+        embed.set_footer(text="ΛΞTHERBØT • VOICE LOGGER")
 
         await channel.send(
             embed=embed,
@@ -2985,7 +2985,7 @@ async def check_levels():
                     role = guild.get_role(int(rr["role_id"]))
                     if role and role < me.top_role and role not in member.roles:
                         try:
-                            await member.add_roles(role, reason=f"AFTΞRBOT Level {new_level} Reward")
+                            await member.add_roles(role, reason=f"ΛΞTHERBØT Level {new_level} Reward")
                             unlocked_roles.append(role)
                         except discord.HTTPException:
                             pass
@@ -3254,7 +3254,7 @@ async def on_ready():
 
     logger.info("================================")
     logger.info(
-        "AFTΞRBOT ONLINE | Voice Logger: ACTIVE | "
+        "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
         "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
     )
     logger.info("================================")
@@ -3342,14 +3342,14 @@ async def autodetect(ctx, mode: str = "status"):
     if mode == "on":
         set_auto_detect(ctx.guild.id, True)
         return await ctx.send(
-            "🟢 **AFTΞRBOT AUTO DETECT: ON**\n"
+            "🟢 **ΛΞTHERBØT AUTO DETECT: ON**\n"
             "Deteksi kata toxic dan sistem hukumannya aktif kembali."
         )
 
     if mode == "off":
         set_auto_detect(ctx.guild.id, False)
         return await ctx.send(
-            "🔴 **AFTΞRBOT AUTO DETECT: OFF**\n"
+            "🔴 **ΛΞTHERBØT AUTO DETECT: OFF**\n"
             "Deteksi kata toxic otomatis dinonaktifkan.\n"
             "Strike baru dan hukuman otomatis tidak akan diberikan."
         )
@@ -3359,7 +3359,7 @@ async def autodetect(ctx, mode: str = "status"):
         status = "🟢 AKTIF" if enabled else "🔴 NONAKTIF"
 
         return await ctx.send(
-            f"🛡️ **AFTΞRBOT AUTO DETECT STATUS**\n"
+            f"🛡️ **ΛΞTHERBØT AUTO DETECT STATUS**\n"
             f"Status: **{status}**\n\n"
             "`!autodetect on` — aktifkan\n"
             "`!autodetect off` — nonaktifkan\n"
@@ -3486,7 +3486,7 @@ async def profile(ctx, member: discord.Member = None):
             pass
 
     embed = discord.Embed(
-        title="✦ AFTΞRBOT PROFILE",
+        title="✦ ΛΞTHERBØT PROFILE",
         description=(
             f"Member: **{discord.utils.escape_markdown(member.display_name)}**{title_line}"
         ),
@@ -3520,7 +3520,7 @@ async def profile(ctx, member: discord.Member = None):
         value=f"1 level / {LEVEL_MINUTES} menit",
         inline=False
     )
-    embed.set_footer(text="AFTΞRBOT • MEMBER PROFILE")
+    embed.set_footer(text="ΛΞTHERBØT • MEMBER PROFILE")
 
     await ctx.send(embed=embed)
 
@@ -3564,11 +3564,11 @@ async def leaderboard(ctx):
         )
 
     embed = discord.Embed(
-        title="🏆 AFTΞRBOT LEADERBOARD",
+        title="🏆 ΛΞTHERBØT LEADERBOARD",
         description="\n\n".join(lines),
         color=discord.Color.gold()
     )
-    embed.set_footer(text="TOP 10 • AFTΞRBOT")
+    embed.set_footer(text="TOP 10 • ΛΞTHERBØT")
 
     await ctx.send(embed=embed)
 
@@ -3591,7 +3591,7 @@ async def voicetime(ctx, member: discord.Member = None):
     )
 
     embed.set_thumbnail(url=member.display_avatar.url)
-    embed.set_footer(text="AFTΞRBOT • VOICE TRACKER")
+    embed.set_footer(text="ΛΞTHERBØT • VOICE TRACKER")
 
     await ctx.send(embed=embed)
 
@@ -3604,7 +3604,7 @@ async def voicetime(ctx, member: discord.Member = None):
 async def economy_menu(ctx):
     """Tampilkan pusat informasi dan panduan AFTH Cash."""
     embed = make_econ_embed(
-        "✦ AFTΞRBOT • AFTH CASH ECONOMY",
+        "✦ ΛΞTHERBØT • AFTH CASH ECONOMY",
         (
             f"Sistem ekonomi global berbasis **Discord User ID**.\n"
             f"Saldo **{CURRENCY_NAME}** Anda tersinkronisasi di semua server."
@@ -4083,7 +4083,7 @@ async def richest(ctx):
 
     author_total = int(author_row["total"]) if author_row else 0
     embed = make_econ_embed(
-        "💎 AFTΞRBOT • GLOBAL RICHEST",
+        "💎 ΛΞTHERBØT • GLOBAL RICHEST",
         "\n\n".join(lines),
         color=ECON_COLOR_PRIMARY
     )
@@ -4172,7 +4172,7 @@ async def gamestats(ctx, member: discord.User = None):
     winrate = (total_wins / total_played * 100) if total_played > 0 else 0.0
 
     embed = make_econ_embed(
-        "🎮 AFTΞRBOT • GAME STATISTICS",
+        "🎮 ΛΞTHERBØT • GAME STATISTICS",
         f"Pemain: **{discord.utils.escape_markdown(target.display_name)}**",
         color=ECON_COLOR_PRIMARY
     )
@@ -4270,7 +4270,7 @@ async def inventory_command(ctx):
 
     now = now_utc()
     embed = make_econ_embed(
-        "🎒 AFTΞRBOT • INVENTORY",
+        "🎒 ΛΞTHERBØT • INVENTORY",
         f"Item aktif milik **{discord.utils.escape_markdown(ctx.author.display_name)}** di **{discord.utils.escape_markdown(ctx.guild.name)}**:",
         color=ECON_COLOR_PRIMARY
     )
@@ -5224,7 +5224,7 @@ def build_update_embed(title: str, body: str, author: discord.User = None) -> di
     )
     if author is not None:
         embed.set_author(name=f"Update oleh {author.display_name}", icon_url=author.display_avatar.url)
-    embed.set_footer(text="AFTΞRBOT • UPDATE ANNOUNCEMENT")
+    embed.set_footer(text="ΛΞTHERBØT • UPDATE ANNOUNCEMENT")
     return embed
 
 
@@ -5257,7 +5257,7 @@ async def updatechannel(ctx):
 @updatechannel.command(name="set")
 @is_admin_or_owner()
 async def updatechannel_set(ctx, channel: discord.TextChannel = None):
-    """Atur channel tujuan pengumuman update AFTΞRBOT."""
+    """Atur channel tujuan pengumuman update ΛΞTHERBØT."""
     target = channel or ctx.channel
     me = ctx.guild.me
     if me is None or not target.permissions_for(me).send_messages or not target.permissions_for(me).embed_links:
@@ -5269,7 +5269,7 @@ async def updatechannel_set(ctx, channel: discord.TextChannel = None):
     set_update_channel(ctx.guild.id, target.id, enabled=True)
     embed = make_econ_embed(
         "📢 CHANNEL UPDATE DIATUR",
-        f"Pengumuman update AFTΞRBOT akan dikirim ke {target.mention}.",
+        f"Pengumuman update ΛΞTHERBØT akan dikirim ke {target.mention}.",
         color=ECON_COLOR_ACCENT
     )
     await ctx.send(embed=embed)
@@ -5310,7 +5310,7 @@ async def updatechannel_test(ctx):
         )
 
     test_embed = build_update_embed(
-        "AFTΞRBOT • SYSTEM UPDATE TEST",
+        "ΛΞTHERBØT • SYSTEM UPDATE TEST",
         "Ini adalah pesan uji coba pengumuman update di channel yang telah dikonfigurasi.",
         author=ctx.author
     )
@@ -5333,10 +5333,10 @@ async def announceupdate(ctx, *, pesan: str):
     """Kirim pengumuman update ke semua channel update yang aktif (Owner-only)."""
     if "|" in pesan:
         raw_title, raw_body = pesan.split("|", 1)
-        title = raw_title.strip() or "AFTΞRBOT SYSTEM UPDATE"
+        title = raw_title.strip() or "ΛΞTHERBØT SYSTEM UPDATE"
         body = raw_body.strip()
     else:
-        title = "AFTΞRBOT SYSTEM UPDATE"
+        title = "ΛΞTHERBØT SYSTEM UPDATE"
         body = pesan.strip()
 
     if not body:
@@ -5401,7 +5401,7 @@ async def modstats(ctx):
         ).fetchone()["n"]
 
     await ctx.send(
-        f"🛡️ **AFTΞRBOT MODERATION STATS**\n"
+        f"🛡️ **ΛΞTHERBØT MODERATION STATS**\n"
         f"Total catatan pelanggaran: **{total}**\n"
         f"Member dengan strike: **{offenders}**\n"
         f"Berhasil di-kick: **{kicked}**"
@@ -5476,12 +5476,12 @@ async def resetstrike(ctx, member: discord.Member):
 # =========================================
 
 class DevBroadcastModal(discord.ui.Modal, title="📢 Broadcast Update ke Semua Server"):
-    judul = discord.ui.TextInput(label="Judul Pengumuman", placeholder="AFTΞRBOT SYSTEM UPDATE", required=True, max_length=100)
+    judul = discord.ui.TextInput(label="Judul Pengumuman", placeholder="ΛΞTHERBØT SYSTEM UPDATE", required=True, max_length=100)
     isi = discord.ui.TextInput(label="Isi Pengumuman", placeholder="Tulis pesan update untuk semua server aktif...", style=discord.TextStyle.paragraph, required=True, max_length=1500)
 
     async def on_submit(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         rows = get_all_enabled_update_channels()
         if not rows:
             return await interaction.response.send_message(
@@ -5523,7 +5523,7 @@ class DevTimeLevelModal(discord.ui.Modal, title="⏱️ Atur Jam / Level Owner (
 
     async def on_submit(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         gid_raw = self.server_id.value.strip()
         if not gid_raw.isdigit() or bot.get_guild(int(gid_raw)) is None:
             return await interaction.response.send_message("❌ Server ID tidak valid atau bot tidak berada di server itu.", ephemeral=True)
@@ -5605,7 +5605,7 @@ class DevConsoleView(discord.ui.View):
         m_txt = "🔴 **ON** (Hanya Developer yang bisa akses)" if is_maintenance_mode() else "🟢 **OFF** (Normal)"
         bl_count = len(_BLACKLISTED_GUILDS_CACHE)
         embed = discord.Embed(
-            title="⌘ AFTΞRBOT • DEVELOPER CONSOLE",
+            title="⌘ ΛΞTHERBØT • DEVELOPER CONSOLE",
             description=(
                 f"Selamat datang, **{OWNER_USERNAME}**.\n"
                 f"Akses Developer terverifikasi (`OWNER_USER_ID` only — aktif di **DM & Server**).\n\n"
@@ -5634,12 +5634,12 @@ class DevConsoleView(discord.ui.View):
             ),
             inline=False
         )
-        embed.set_footer(text="AFTΞRBOT • PRIVATE DEVELOPER CONSOLE (OWNER ONLY)")
+        embed.set_footer(text="ΛΞTHERBØT • PRIVATE DEVELOPER CONSOLE (OWNER ONLY)")
         return embed
 
     async def _on_remote(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
         if not guilds:
             return await interaction.response.send_message("Bot belum berada di server mana pun.", ephemeral=True)
@@ -5652,7 +5652,7 @@ class DevConsoleView(discord.ui.View):
 
     async def _on_blacklist_list(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         load_blacklisted_guilds_cache()
         if not _BLACKLISTED_GUILDS_CACHE:
             txt = "Belum ada server yang diblacklist."
@@ -5665,19 +5665,19 @@ class DevConsoleView(discord.ui.View):
 
     async def _on_broadcast(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         await interaction.response.send_modal(DevBroadcastModal())
 
     async def _on_toggle_maintenance(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         set_maintenance_mode(not is_maintenance_mode())
         self._sync_buttons()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_time_level(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         modal = DevTimeLevelModal()
         if self.current_guild_id is not None:
             modal.server_id.default = str(self.current_guild_id)
@@ -5685,7 +5685,7 @@ class DevConsoleView(discord.ui.View):
 
     async def _on_sys_stats(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         with get_db() as db:
             econ_cnt = db.execute("SELECT COUNT(*) AS c FROM economy_accounts").fetchone()["c"]
             mar_cnt = db.execute("SELECT COUNT(*) AS c FROM marriages").fetchone()["c"] // 2
@@ -5695,7 +5695,7 @@ class DevConsoleView(discord.ui.View):
             srv_lines.append(f"{st} **{g.name}** (`{g.id}`) — `{g.member_count}` member")
         await interaction.response.send_message(
             embed=make_econ_embed(
-                "📊 STATUS SISTEM AFTΞRBOT",
+                "📊 STATUS SISTEM ΛΞTHERBØT",
                 (
                     f"**Akun Ekonomi:** `{econ_cnt}` • **Pasangan Menikah:** `{mar_cnt}`\n"
                     f"**Maintenance Mode:** `{'ON' if is_maintenance_mode() else 'OFF'}` • **Ping:** `{round(bot.latency * 1000)} ms`\n\n"
@@ -6527,7 +6527,7 @@ class TicketTestimonialModal(discord.ui.Modal, title="⭐ Kirim Testimoni Order"
         embed.add_field(name="Pembeli", value=interaction.user.mention, inline=True)
         embed.add_field(name="Ticket", value=f"`#{self.ticket_id}`", inline=True)
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.set_footer(text="AFTΞRBOT • Verified Customer Review")
+        embed.set_footer(text="ΛΞTHERBØT • Verified Customer Review")
 
         await testi_ch.send(embed=embed)
         await interaction.response.send_message("✅ Terima kasih! Testimoni kamu sudah dikirim.", ephemeral=True)
@@ -6535,14 +6535,14 @@ class TicketTestimonialModal(discord.ui.Modal, title="⭐ Kirim Testimoni Order"
 
 class TicketTestimonialButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_ticket:review:(?P<guild_id>\d+):(?P<ticket_id>\d+)"
+    template=r"aetherbot_ticket:review:(?P<guild_id>\d+):(?P<ticket_id>\d+)"
 ):
     def __init__(self, guild_id: int, ticket_id: int):
         super().__init__(
             discord.ui.Button(
                 label="⭐ Beri Testimoni",
                 style=discord.ButtonStyle.primary,
-                custom_id=f"afterbot_ticket:review:{guild_id}:{ticket_id}"
+                custom_id=f"aetherbot_ticket:review:{guild_id}:{ticket_id}"
             )
         )
         self.guild_id = guild_id
@@ -6578,7 +6578,7 @@ async def _finalize_close_ticket(guild: discord.Guild, channel: discord.TextChan
         if trans_ch is not None:
             try:
                 lines = [
-                    f"=== AFTΞRBOT TICKET TRANSCRIPT #{ticket_id} ===",
+                    f"=== ΛΞTHERBØT TICKET TRANSCRIPT #{ticket_id} ===",
                     f"Server   : {guild.name}",
                     f"Channel  : #{channel.name}",
                     f"Opener   : {t_row['opener_id']}",
@@ -6641,14 +6641,14 @@ async def _finalize_close_ticket(guild: discord.Guild, channel: discord.TextChan
 
 class TicketCloseButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_ticket:close:(?P<ticket_id>\d+)"
+    template=r"aetherbot_ticket:close:(?P<ticket_id>\d+)"
 ):
     def __init__(self, ticket_id: int):
         super().__init__(
             discord.ui.Button(
                 label="🔒 Tutup Ticket",
                 style=discord.ButtonStyle.danger,
-                custom_id=f"afterbot_ticket:close:{ticket_id}"
+                custom_id=f"aetherbot_ticket:close:{ticket_id}"
             )
         )
         self.ticket_id = ticket_id
@@ -6685,14 +6685,14 @@ class TicketCloseButton(
 
 class TicketClaimButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_ticket:claim:(?P<ticket_id>\d+)"
+    template=r"aetherbot_ticket:claim:(?P<ticket_id>\d+)"
 ):
     def __init__(self, ticket_id: int):
         super().__init__(
             discord.ui.Button(
                 label="✋ Ambil Ticket",
                 style=discord.ButtonStyle.primary,
-                custom_id=f"afterbot_ticket:claim:{ticket_id}"
+                custom_id=f"aetherbot_ticket:claim:{ticket_id}"
             )
         )
         self.ticket_id = ticket_id
@@ -6733,7 +6733,7 @@ class TicketClaimButton(
 
 class TicketOpenButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_ticket:open:(?P<config_id>\d+)"
+    template=r"aetherbot_ticket:open:(?P<config_id>\d+)"
 ):
     def __init__(self, config_id: int, label: str = "Buat Ticket"):
         super().__init__(
@@ -6741,7 +6741,7 @@ class TicketOpenButton(
                 label=label[:80],
                 emoji="🎫",
                 style=discord.ButtonStyle.secondary,
-                custom_id=f"afterbot_ticket:open:{config_id}"
+                custom_id=f"aetherbot_ticket:open:{config_id}"
             )
         )
         self.config_id = config_id
@@ -6881,7 +6881,7 @@ async def _create_ticket_channel(interaction: discord.Interaction, config: dict,
             name=ch_name,
             category=category,
             overwrites=overwrites,
-            reason=f"AFTΞRBOT Ticket ({config['label']}) oleh {member}"
+            reason=f"ΛΞTHERBØT Ticket ({config['label']}) oleh {member}"
         )
     except discord.HTTPException as err:
         return await interaction.followup.send(
@@ -6924,7 +6924,7 @@ async def _create_ticket_channel(interaction: discord.Interaction, config: dict,
             inline=False
         )
 
-    embed.set_footer(text="AFTΞRBOT • Ticket System")
+    embed.set_footer(text="ΛΞTHERBØT • Ticket System")
 
     ctrl_view = discord.ui.View(timeout=None)
     ctrl_view.add_item(TicketClaimButton(ticket_id))
@@ -6979,7 +6979,7 @@ async def ticketadmin(ctx):
         ).fetchall()
 
     embed = make_econ_embed(
-        "🎫 AFTΞRBOT TICKET ADMIN",
+        "🎫 ΛΞTHERBØT TICKET ADMIN",
         "Atur kategori ticket dan siapa saja (User/Role) yang otomatis masuk ke channel privat ticket.",
         color=ECON_COLOR_PRIMARY
     )
@@ -7219,7 +7219,7 @@ async def ticketadmin_panel(ctx, channel: discord.TextChannel = None, *config_id
     )
     if ctx.guild.icon:
         embed.set_thumbnail(url=ctx.guild.icon.url)
-    embed.set_footer(text="AFTΞRBOT • Ticket System")
+    embed.set_footer(text="ΛΞTHERBØT • Ticket System")
 
     await target_ch.send(embed=embed, view=view)
     if target_ch.id != ctx.channel.id:
@@ -7260,7 +7260,7 @@ async def ticketadmin_announce(
     embed = make_econ_embed(title, body[:4000], color=ECON_COLOR_ACCENT)
     if ctx.guild.icon:
         embed.set_thumbnail(url=ctx.guild.icon.url)
-    embed.set_footer(text=f"AFTΞRBOT • Klik tombol di bawah untuk {cfg['label']}")
+    embed.set_footer(text=f"ΛΞTHERBØT • Klik tombol di bawah untuk {cfg['label']}")
 
     view = discord.ui.View(timeout=None)
     view.add_item(TicketOpenButton(int(cfg["id"]), cfg["label"]))
@@ -7485,20 +7485,20 @@ def _build_giveaway_embed(
             ),
             color=ECON_COLOR_DARK
         )
-    embed.set_footer(text="AFTΞRBOT • Giveaway System")
+    embed.set_footer(text="ΛΞTHERBØT • Giveaway System")
     return embed
 
 
 class GiveawayJoinButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_giveaway:join:(?P<giveaway_id>\d+)"
+    template=r"aetherbot_giveaway:join:(?P<giveaway_id>\d+)"
 ):
     def __init__(self, giveaway_id: int):
         super().__init__(
             discord.ui.Button(
                 label="🎉 Ikut Giveaway",
                 style=discord.ButtonStyle.success,
-                custom_id=f"afterbot_giveaway:join:{giveaway_id}"
+                custom_id=f"aetherbot_giveaway:join:{giveaway_id}"
             )
         )
         self.giveaway_id = giveaway_id
@@ -7752,7 +7752,7 @@ async def reconcile_tempvoice():
         if ch is None or len(ch.members) == 0:
             if ch is not None:
                 try:
-                    await ch.delete(reason="AFTΞRBOT Temp Voice cleanup after restart")
+                    await ch.delete(reason="ΛΞTHERBØT Temp Voice cleanup after restart")
                 except discord.HTTPException:
                     pass
             with get_db_immediate() as db:
@@ -7774,7 +7774,7 @@ async def handle_tempvoice_update(member: discord.Member, before: discord.VoiceS
             ).fetchone()
         if is_tv and len(before.channel.members) == 0:
             try:
-                await before.channel.delete(reason="AFTΞRBOT Temp Voice kosong")
+                await before.channel.delete(reason="ΛΞTHERBØT Temp Voice kosong")
             except discord.HTTPException:
                 pass
             with get_db_immediate() as db:
@@ -7805,7 +7805,7 @@ async def handle_tempvoice_update(member: discord.Member, before: discord.VoiceS
                     name=f"🔊 {member.display_name[:25]}",
                     category=category,
                     overwrites=overwrites,
-                    reason=f"AFTΞRBOT Temp Voice untuk {member}"
+                    reason=f"ΛΞTHERBØT Temp Voice untuk {member}"
                 )
                 with get_db_immediate() as db:
                     db.execute(
@@ -7949,14 +7949,14 @@ async def tempvoice_unlock(ctx):
 
 class SelfRoleButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_selfrole:toggle:(?P<role_id>\d+)"
+    template=r"aetherbot_selfrole:toggle:(?P<role_id>\d+)"
 ):
     def __init__(self, role_id: int, label: str = "Role"):
         super().__init__(
             discord.ui.Button(
                 label=label[:80],
                 style=discord.ButtonStyle.secondary,
-                custom_id=f"afterbot_selfrole:toggle:{role_id}"
+                custom_id=f"aetherbot_selfrole:toggle:{role_id}"
             )
         )
         self.role_id = role_id
@@ -7983,10 +7983,10 @@ class SelfRoleButton(
 
         try:
             if role in member.roles:
-                await member.remove_roles(role, reason="AFTΞRBOT Self-Role Panel")
+                await member.remove_roles(role, reason="ΛΞTHERBØT Self-Role Panel")
                 await interaction.response.send_message(f"➖ Role {role.mention} dilepas.", ephemeral=True)
             else:
-                await member.add_roles(role, reason="AFTΞRBOT Self-Role Panel")
+                await member.add_roles(role, reason="ΛΞTHERBØT Self-Role Panel")
                 await interaction.response.send_message(f"➕ Role {role.mention} ditambahkan!", ephemeral=True)
         except discord.HTTPException as err:
             await interaction.response.send_message(f"Gagal mengubah role: {err}", ephemeral=True)
@@ -8109,7 +8109,7 @@ async def rolepanel_send(ctx, panel_id: int, channel: discord.TextChannel = None
     embed = make_econ_embed(f"🎭 {p['title']}", "\n".join(desc_lines), color=ECON_COLOR_ACCENT)
     if ctx.guild.icon:
         embed.set_thumbnail(url=ctx.guild.icon.url)
-    embed.set_footer(text="AFTΞRBOT • Self-Role System")
+    embed.set_footer(text="ΛΞTHERBØT • Self-Role System")
     await target_ch.send(embed=embed, view=view)
     if target_ch.id != ctx.channel.id:
         await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", f"Panel role dikirim ke {target_ch.mention}.", color=ECON_COLOR_ACCENT))
@@ -8227,7 +8227,7 @@ async def _update_guild_server_stats(guild: discord.Guild, cfg: dict):
         ch = guild.get_channel(int(ch_id))
         if ch and ch.name != desired_name:
             try:
-                await ch.edit(name=desired_name, reason="AFTΞRBOT Live Server Stats")
+                await ch.edit(name=desired_name, reason="ΛΞTHERBØT Live Server Stats")
             except discord.HTTPException:
                 pass
 
@@ -8327,7 +8327,7 @@ async def serverstats_off(ctx):
                 ch = ctx.guild.get_channel(int(cid))
                 if ch:
                     try:
-                        await ch.delete(reason="AFTΞRBOT Server Stats dimatikan")
+                        await ch.delete(reason="ΛΞTHERBØT Server Stats dimatikan")
                     except discord.HTTPException:
                         pass
         with get_db_immediate() as db:
@@ -8358,20 +8358,20 @@ def _build_suggestion_embed(s_row: dict, up_count: int, down_count: int, author_
         embed.add_field(name="Catatan Admin", value=note, inline=False)
     if author_obj:
         embed.set_thumbnail(url=author_obj.display_avatar.url)
-    embed.set_footer(text="AFTΞRBOT • Suggestion System")
+    embed.set_footer(text="ΛΞTHERBØT • Suggestion System")
     return embed
 
 
 class SuggestVoteButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_suggest:vote:(?P<suggestion_id>\d+):(?P<vote_type>up|down)"
+    template=r"aetherbot_suggest:vote:(?P<suggestion_id>\d+):(?P<vote_type>up|down)"
 ):
     def __init__(self, suggestion_id: int, vote_type: str):
         super().__init__(
             discord.ui.Button(
                 label="👍 Setuju" if vote_type == "up" else "👎 Tidak",
                 style=discord.ButtonStyle.success if vote_type == "up" else discord.ButtonStyle.danger,
-                custom_id=f"afterbot_suggest:vote:{suggestion_id}:{vote_type}"
+                custom_id=f"aetherbot_suggest:vote:{suggestion_id}:{vote_type}"
             )
         )
         self.suggestion_id = suggestion_id
@@ -8611,7 +8611,7 @@ async def process_birthdays():
                 color=ECON_COLOR_ACCENT
             )
             embed.set_thumbnail(url=member.display_avatar.url)
-            embed.set_footer(text="AFTΞRBOT • Birthday System")
+            embed.set_footer(text="ΛΞTHERBØT • Birthday System")
             try:
                 await ch.send(
                     content=member.mention,
@@ -8755,20 +8755,20 @@ def _build_poll_embed(poll_row: dict, vote_counts: dict[int, int]) -> discord.Em
     embed.add_field(name="Total Pemilih", value=f"**{total_votes}** orang", inline=True)
     embed.add_field(name="Status", value=status_txt, inline=True)
     embed.add_field(name="Pembuat", value=f"<@{poll_row['author_id']}>", inline=True)
-    embed.set_footer(text="AFTΞRBOT • Poll System (Klik tombol di bawah untuk memilih)")
+    embed.set_footer(text="ΛΞTHERBØT • Poll System (Klik tombol di bawah untuk memilih)")
     return embed
 
 
 class PollOptionButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_poll:vote:(?P<poll_id>\d+):(?P<option_idx>\d+)"
+    template=r"aetherbot_poll:vote:(?P<poll_id>\d+):(?P<option_idx>\d+)"
 ):
     def __init__(self, poll_id: int, option_idx: int, label: str = "Opsi"):
         super().__init__(
             discord.ui.Button(
                 label=f"{option_idx + 1}. {label}"[:80],
                 style=discord.ButtonStyle.secondary,
-                custom_id=f"afterbot_poll:vote:{poll_id}:{option_idx}"
+                custom_id=f"aetherbot_poll:vote:{poll_id}:{option_idx}"
             )
         )
         self.poll_id = poll_id
@@ -8951,7 +8951,7 @@ def _pick_channel_emoji(core_name: str, is_voice: bool = False, is_category: boo
 
 CHANNEL_STYLE_PRESETS = {
     "cyber": {
-        "name": "⚡ Cyber Royal (AFTΞRBOT)",
+        "name": "⚡ Cyber Royal (ΛΞTHERBØT)",
         "desc": "Kategori 「 ⚡ 𝗡𝗔𝗠𝗔 」 & Channel │-💬・nama-channel",
         "event_emoji": None,
     },
@@ -9304,7 +9304,7 @@ class ChannelStylerView(discord.ui.View):
             new_gname = _format_styled_guild_name(guild.name, self.preset_key)
             if guild.name != new_gname:
                 try:
-                    await guild.edit(name=new_gname, reason=f"AFTΞRBOT Server Styler ({self.preset_key})")
+                    await guild.edit(name=new_gname, reason=f"ΛΞTHERBØT Server Styler ({self.preset_key})")
                     guild_name_updated = True
                 except discord.HTTPException:
                     pass
@@ -9319,7 +9319,7 @@ class ChannelStylerView(discord.ui.View):
                 skipped_count += 1
                 continue
             try:
-                await ch.edit(name=new_name, reason=f"AFTΞRBOT Channel Styler ({self.preset_key})")
+                await ch.edit(name=new_name, reason=f"ΛΞTHERBØT Channel Styler ({self.preset_key})")
                 updated_count += 1
                 await asyncio.sleep(0.55)
             except discord.HTTPException:
@@ -9382,7 +9382,7 @@ class ChannelStylerView(discord.ui.View):
             if b["channel_id"] == "__GUILD_NAME__":
                 if guild.name != b["old_name"]:
                     try:
-                        await guild.edit(name=b["old_name"], reason="AFTΞRBOT Server Styler Undo")
+                        await guild.edit(name=b["old_name"], reason="ΛΞTHERBØT Server Styler Undo")
                         guild_restored = True
                     except discord.HTTPException:
                         pass
@@ -9390,7 +9390,7 @@ class ChannelStylerView(discord.ui.View):
             ch = guild.get_channel(int(b["channel_id"]))
             if ch and ch.name != b["old_name"]:
                 try:
-                    await ch.edit(name=b["old_name"], reason="AFTΞRBOT Channel Styler Undo")
+                    await ch.edit(name=b["old_name"], reason="ΛΞTHERBØT Channel Styler Undo")
                     restored += 1
                     await asyncio.sleep(0.55)
                 except discord.HTTPException:
@@ -9439,7 +9439,7 @@ async def stylechannels_undo(ctx):
         if b["channel_id"] == "__GUILD_NAME__":
             if ctx.guild.name != b["old_name"]:
                 try:
-                    await ctx.guild.edit(name=b["old_name"], reason="AFTΞRBOT Server Styler Undo")
+                    await ctx.guild.edit(name=b["old_name"], reason="ΛΞTHERBØT Server Styler Undo")
                     guild_restored = True
                 except discord.HTTPException:
                     pass
@@ -9447,7 +9447,7 @@ async def stylechannels_undo(ctx):
         ch = ctx.guild.get_channel(int(b["channel_id"]))
         if ch and ch.name != b["old_name"]:
             try:
-                await ch.edit(name=b["old_name"], reason="AFTΞRBOT Channel Styler Undo")
+                await ch.edit(name=b["old_name"], reason="ΛΞTHERBØT Channel Styler Undo")
                 restored += 1
                 await asyncio.sleep(0.55)
             except discord.HTTPException:
@@ -9467,14 +9467,14 @@ async def stylechannels_undo(ctx):
 
 class CashDropButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"afterbot_drop:claim:(?P<drop_id>\d+)"
+    template=r"aetherbot_drop:claim:(?P<drop_id>\d+)"
 ):
     def __init__(self, drop_id: int):
         super().__init__(
             discord.ui.Button(
                 label="💰 Rebut Cepat!",
                 style=discord.ButtonStyle.success,
-                custom_id=f"afterbot_drop:claim:{drop_id}"
+                custom_id=f"aetherbot_drop:claim:{drop_id}"
             )
         )
         self.drop_id = drop_id
@@ -9630,7 +9630,7 @@ TRIVIA_QUESTIONS = [
     ("Berapa jumlah provinsi di Indonesia saat ini?", ["34", "36", "38", "40"], 2),
     ("Siapa pencipta karakter Mario Bros?", ["Hideo Kojima", "Shigeru Miyamoto", "Gabe Newell", "Notch"], 1),
     ("Gunung tertinggi di Indonesia adalah...", ["Semeru", "Rinjani", "Puncak Jaya", "Kerinci"], 2),
-    ("Bahasa pemrograman utama yang digunakan oleh AFTΞRBOT adalah...", ["Java", "Python", "C++", "Ruby"], 1),
+    ("Bahasa pemrograman utama yang digunakan oleh ΛΞTHERBØT adalah...", ["Java", "Python", "C++", "Ruby"], 1),
     ("Berapa hasil dari 15 × 12?", ["160", "170", "180", "190"], 2),
     ("Apa kepanjangan dari CPU?", ["Central Processing Unit", "Computer Personal Unit", "Central Power Unit", "Core Program Unit"], 0),
     ("Negara dengan julukan Negeri Tirai Bambu adalah...", ["Jepang", "Korea Selatan", "Tiongkok", "Thailand"], 2),
@@ -10342,7 +10342,7 @@ async def rpg_shop(ctx):
     """Lihat katalog Weapon, Armor, dan Item RPG."""
     acc = get_econ_account(ctx.author.id)
     embed = make_econ_embed(
-        "⚒️ AFTΞRBOT RPG ARMORY",
+        "⚒️ ΛΞTHERBØT RPG ARMORY",
         f"Wallet kamu: **{format_cash(acc['wallet'])}**\nBeli dengan `!rpg buy <kode>`",
         color=ECON_COLOR_PRIMARY
     )
@@ -10439,7 +10439,7 @@ async def pet_cmd(ctx):
         prof = db.execute("SELECT equipped_pet FROM rpg_profiles WHERE user_id = ?", (uid,)).fetchone()
     eq_pet = prof["equipped_pet"] if prof else None
 
-    embed = make_econ_embed("🐾 AFTΞRBOT PET SYSTEM", "Pet ikut bertarung di `!battle` dan `!war` serta memberi bonus stat!", color=ECON_COLOR_ACCENT)
+    embed = make_econ_embed("🐾 ΛΞTHERBØT PET SYSTEM", "Pet ikut bertarung di `!battle` dan `!war` serta memberi bonus stat!", color=ECON_COLOR_ACCENT)
     if pets:
         p_lines = []
         for p in pets:
@@ -10735,7 +10735,7 @@ async def war_command(ctx, lawan: discord.Member, taruhan: str = "0"):
 
 @bot.command(name="blacklistserver", aliases=["blserver", "serverbl"])
 @is_developer()
-async def blacklist_server_command(ctx, guild_id: str = None, *, alasan: str = "Melanggar ketentuan penggunaan AFTΞRBOT"):
+async def blacklist_server_command(ctx, guild_id: str = None, *, alasan: str = "Melanggar ketentuan penggunaan ΛΞTHERBØT"):
     """[Owner] Blacklist server agar bot tidak bisa digunakan & semua sistem berhenti di server tersebut."""
     target_gid = None
     if guild_id is not None and guild_id.isdigit():
@@ -10745,7 +10745,7 @@ async def blacklist_server_command(ctx, guild_id: str = None, *, alasan: str = "
         if ctx.guild is None:
             return await ctx.send(embed=make_econ_embed("❌ ID TIDAK VALID", "Masukkan Server ID numerik yang valid.", ECON_COLOR_ERROR))
         target_gid = ctx.guild.id
-        alasan = f"{guild_id} {alasan}".strip() if alasan != "Melanggar ketentuan penggunaan AFTΞRBOT" else guild_id
+        alasan = f"{guild_id} {alasan}".strip() if alasan != "Melanggar ketentuan penggunaan ΛΞTHERBØT" else guild_id
     elif ctx.guild is not None:
         target_gid = ctx.guild.id
     else:
@@ -10805,7 +10805,7 @@ async def unblacklist_server_command(ctx, guild_id: str = None):
     g_name = guild_obj.name if guild_obj else f"Server ({target_gid})"
     await ctx.send(embed=make_econ_embed(
         "✅ BLACKLIST DIBUKA",
-        f"Server **{g_name}** (`{target_gid}`) telah dihapus dari blacklist. Semua fitur AFTΞRBOT aktif kembali.",
+        f"Server **{g_name}** (`{target_gid}`) telah dihapus dari blacklist. Semua fitur ΛΞTHERBØT aktif kembali.",
         color=ECON_COLOR_ACCENT
     ))
 
@@ -10840,7 +10840,7 @@ def _can_kick_target(guild: discord.Guild, target: discord.Member) -> tuple[bool
     if me is None:
         return False, "Bot tidak ditemukan di server"
     if target.id == me.id:
-        return False, "Diri sendiri (AFTΞRBOT)"
+        return False, "Diri sendiri (ΛΞTHERBØT)"
     if target.id == int(OWNER_USER_ID):
         return False, "Owner Bot"
     if target.id == guild.owner_id:
@@ -10886,7 +10886,7 @@ class RemoteTargetSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         view: RemoteBotControlView = self.view
         chosen = {int(v) for v in self.values if v.isdigit()}
         view.selected_ids = chosen
@@ -10899,17 +10899,17 @@ class RemoteConfirmLeaveView(discord.ui.View):
         super().__init__(timeout=45)
         self.guild = guild
 
-    @discord.ui.button(label="✅ Ya, Keluarkan AFTΞRBOT", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="✅ Ya, Keluarkan ΛΞTHERBØT", style=discord.ButtonStyle.danger)
     async def confirm_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         g_name = self.guild.name
         g_id = self.guild.id
         for c in self.children:
             c.disabled = True
         try:
             await self.guild.leave()
-            msg = f"🚪 **AFTΞRBOT** berhasil keluar dari server **{g_name}** (`{g_id}`)."
+            msg = f"🚪 **ΛΞTHERBØT** berhasil keluar dari server **{g_name}** (`{g_id}`)."
             col = ECON_COLOR_ACCENT
         except Exception as err:
             msg = f"❌ Gagal keluar dari **{g_name}** (`{g_id}`): `{err}`"
@@ -10919,10 +10919,10 @@ class RemoteConfirmLeaveView(discord.ui.View):
     @discord.ui.button(label="✖️ Batal", style=discord.ButtonStyle.secondary)
     async def cancel_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         for c in self.children:
             c.disabled = True
-        await interaction.response.edit_message(embed=make_econ_embed("ℹ️ DIBATALKAN", "AFTΞRBOT tetap berada di server.", ECON_COLOR_DARK), view=self)
+        await interaction.response.edit_message(embed=make_econ_embed("ℹ️ DIBATALKAN", "ΛΞTHERBØT tetap berada di server.", ECON_COLOR_DARK), view=self)
 
 
 class RemoteBotControlView(discord.ui.View):
@@ -10993,7 +10993,7 @@ class RemoteBotControlView(discord.ui.View):
         bl_btn.callback = self._on_toggle_blacklist
         self.add_item(bl_btn)
 
-        leave_btn = discord.ui.Button(label="🚪 Keluarkan AFTΞRBOT", style=discord.ButtonStyle.danger, row=2)
+        leave_btn = discord.ui.Button(label="🚪 Keluarkan ΛΞTHERBØT", style=discord.ButtonStyle.danger, row=2)
         leave_btn.callback = self._on_leave_prompt
         self.add_item(leave_btn)
 
@@ -11024,7 +11024,7 @@ class RemoteBotControlView(discord.ui.View):
             f"🎛️ REMOTE CONTROL • {self.guild.name}",
             (
                 f"**Server ID:** `{self.guild.id}` • **Status:** {bl_status}\n"
-                f"**Izin AFTΞRBOT:** {perm_txt} • **Total ({'Bot' if self.bots_only else 'Member'}):** `{total_count}`\n\n"
+                f"**Izin ΛΞTHERBØT:** {perm_txt} • **Total ({'Bot' if self.bots_only else 'Member'}):** `{total_count}`\n\n"
                 f"**Daftar 1-per-1 (Hal {self.page + 1}/{total_pages}):**\n{body}{note}"
             ),
             color=ECON_COLOR_PRIMARY,
@@ -11034,7 +11034,7 @@ class RemoteBotControlView(discord.ui.View):
 
     async def _on_prev(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         self.page = max(0, self.page - 1)
         self.selected_ids.clear()
         self._refresh_components()
@@ -11042,7 +11042,7 @@ class RemoteBotControlView(discord.ui.View):
 
     async def _on_next(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         self.page += 1
         self.selected_ids.clear()
         self._refresh_components()
@@ -11050,7 +11050,7 @@ class RemoteBotControlView(discord.ui.View):
 
     async def _on_toggle_mode(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         self.bots_only = not self.bots_only
         self.page = 0
         self.selected_ids.clear()
@@ -11059,14 +11059,14 @@ class RemoteBotControlView(discord.ui.View):
 
     async def _on_refresh(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         self.last_action_note = ""
         self._refresh_components()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_toggle_blacklist(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         gid_str = str(self.guild.id)
         now_iso = now_utc().isoformat()
         if is_server_blacklisted(self.guild.id):
@@ -11089,11 +11089,11 @@ class RemoteBotControlView(discord.ui.View):
 
     async def _on_leave_prompt(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         await interaction.response.send_message(
             embed=make_econ_embed(
                 "⚠️ KONFIRMASI KELUAR SERVER",
-                f"Yakin ingin mengeluarkan **AFTΞRBOT** dari server **{self.guild.name}** (`{self.guild.id}`)?",
+                f"Yakin ingin mengeluarkan **ΛΞTHERBØT** dari server **{self.guild.name}** (`{self.guild.id}`)?",
                 ECON_COLOR_ERROR
             ),
             view=RemoteConfirmLeaveView(self.guild),
@@ -11102,7 +11102,7 @@ class RemoteBotControlView(discord.ui.View):
 
     async def _on_kick_selected(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         if not self.selected_ids:
             return await interaction.response.send_message("Pilih minimal 1 target di dropdown.", ephemeral=True)
 
@@ -11146,7 +11146,7 @@ class RemoteServerSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Owner AFTΞRBOT.", ephemeral=True)
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         gid = int(self.values[0])
         guild = bot.get_guild(gid)
         if guild is None:
@@ -11176,14 +11176,14 @@ async def remote_bots_command(ctx, guild_id: str = None):
             return await ctx.send(embed=make_econ_embed("❌ ID TIDAK VALID", "Masukkan Server ID numerik yang valid, atau kosongkan untuk memilih dari daftar.", ECON_COLOR_ERROR))
         target_guild = bot.get_guild(int(guild_id))
         if target_guild is None:
-            return await ctx.send(embed=make_econ_embed("❌ SERVER TIDAK DITEMUKAN", f"AFTΞRBOT tidak berada di server `{guild_id}`.", ECON_COLOR_ERROR))
+            return await ctx.send(embed=make_econ_embed("❌ SERVER TIDAK DITEMUKAN", f"ΛΞTHERBØT tidak berada di server `{guild_id}`.", ECON_COLOR_ERROR))
     elif ctx.guild is not None:
         target_guild = ctx.guild
 
     if target_guild is None:
         guilds = sorted(bot.guilds, key=lambda g: g.name.lower())
         if not guilds:
-            return await ctx.send(embed=make_econ_embed("ℹ️ TIDAK ADA SERVER", "AFTΞRBOT belum tergabung di server mana pun.", ECON_COLOR_DARK))
+            return await ctx.send(embed=make_econ_embed("ℹ️ TIDAK ADA SERVER", "ΛΞTHERBØT belum tergabung di server mana pun.", ECON_COLOR_DARK))
         embed = make_econ_embed(
             "🎛️ REMOTE DM SERVER CONTROL",
             (
@@ -11234,7 +11234,7 @@ async def on_command_error(ctx, error):
 
 
 # =========================================
-# START AFTΞRBOT
+# START ΛΞTHERBØT
 # =========================================
 
 if __name__ == "__main__":
@@ -11242,7 +11242,7 @@ if __name__ == "__main__":
     load_blacklisted_guilds_cache()
 
     print("================================")
-    print("       AFTΞRBOT SYSTEM READY")
+    print("       ΛΞTHERBØT SYSTEM READY")
     print("================================")
     print("Database  : OK (existing data preserved)")
     print("Voice Log : OK")
