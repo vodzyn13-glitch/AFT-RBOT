@@ -971,7 +971,7 @@ def _install_ui_blacklist_guard():
     if not getattr(discord.ui.View._scheduled_task, "_aetherbot_bl_wrapped", False):
         _orig_view_task = discord.ui.View._scheduled_task
 
-        async def _guarded_view_task(self, item, interaction: discord.Interaction):
+        async def _guarded_view_task(self, item, interaction: discord.Interaction, *args, **kwargs):
             if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
                 info = get_server_blacklist_info(interaction.guild_id)
                 try:
@@ -987,7 +987,7 @@ def _install_ui_blacklist_guard():
                 except discord.HTTPException:
                     pass
                 return
-            return await _orig_view_task(self, item, interaction)
+            return await _orig_view_task(self, item, interaction, *args, **kwargs)
 
         _guarded_view_task._aetherbot_bl_wrapped = True
         discord.ui.View._scheduled_task = _guarded_view_task
@@ -995,7 +995,7 @@ def _install_ui_blacklist_guard():
     if not getattr(discord.ui.Modal._scheduled_task, "_aetherbot_bl_wrapped", False):
         _orig_modal_task = discord.ui.Modal._scheduled_task
 
-        async def _guarded_modal_task(self, interaction: discord.Interaction):
+        async def _guarded_modal_task(self, interaction: discord.Interaction, *args, **kwargs):
             if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
                 info = get_server_blacklist_info(interaction.guild_id)
                 try:
@@ -1011,7 +1011,7 @@ def _install_ui_blacklist_guard():
                 except discord.HTTPException:
                     pass
                 return
-            return await _orig_modal_task(self, interaction)
+            return await _orig_modal_task(self, interaction, *args, **kwargs)
 
         _guarded_modal_task._aetherbot_bl_wrapped = True
         discord.ui.Modal._scheduled_task = _guarded_modal_task
