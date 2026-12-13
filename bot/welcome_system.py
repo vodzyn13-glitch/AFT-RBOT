@@ -109,7 +109,7 @@ def _draw_hud_corners(draw, box, length=26, color=(190, 120, 255, 230), width=4)
     draw.line([(x2 - length, y2), (x2, y2), (x2, y2 - length)], fill=color, width=width)
 
 
-def _render_card_image(avatar_bytes, display_name, username, guild_name, member_count, welcome=True):
+def _render_card_image(avatar_bytes, display_name, username, guild_name, member_count, welcome=True, brand_name=None):
     # Theme palette
     if welcome:
         bg_left = (8, 6, 18)
@@ -294,60 +294,90 @@ def _render_card_image(avatar_bytes, display_name, username, guild_name, member_
     draw.text((rx, 360), status_line, font=font(18, False), fill=(185, 165, 220, 225))
 
     # Footer
+    footer_brand = " ".join(list((brand_name or "AETHERBOT")[:20]))
     draw.text(
         (rx, 420),
-        "A E T H E R B O T   •   C O M M U N I T Y   S Y S T E M",
+        f"{footer_brand}   •   C O M M U N I T Y   S Y S T E M",
         font=font(15, True),
         fill=(accent[0], accent[1], accent[2], 210)
     )
 
     static_card = Image.alpha_composite(base, ui_layer)
 
-    # Animated cyber HUD overlay frames (GIF)
-    num_frames = 14
+    # Animated 24-frame Cyber-Neon Motion HUD (seamless loop)
+    num_frames = 24
     frames = []
+    cy = avatar_y + avatar_size // 2
+    neon_cyan = (56, 189, 248) if welcome else (251, 113, 133)
+    particles = [
+        (78, 88, 3, 0.0), (140, 410, 2, 0.9), (265, 72, 4, 1.8), (330, 430, 3, 2.5),
+        (420, 65, 2, 0.4), (510, 445, 3, 3.1), (600, 95, 4, 1.2), (690, 415, 2, 4.0),
+        (775, 75, 3, 2.1), (860, 435, 4, 5.0), (920, 140, 2, 3.6), (945, 360, 3, 0.7),
+        (465, 285, 2, 4.6), (825, 255, 3, 1.5),
+    ]
+
     for idx in range(num_frames):
-        phase = (idx / num_frames) * 2 * math.pi
+        t = idx / num_frames
+        phase = t * 2 * math.pi
         pulse = 0.5 + 0.5 * math.sin(phase)
 
         anim_layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
         ad_anim = ImageDraw.Draw(anim_layer)
 
-        # Sweeping vertical scanline inside glass panel
-        scan_x = int(40 + (WIDTH - 80) * (idx / num_frames))
-        ad_anim.line([(scan_x, 34), (scan_x, HEIGHT - 34)], fill=(accent[0], accent[1], accent[2], 42), width=3)
-        ad_anim.line([(scan_x + 7, 34), (scan_x + 7, HEIGHT - 34)], fill=(accent_bright[0], accent_bright[1], accent_bright[2], 24), width=1)
+        # 1. Floating neon particles drifting upward seamlessly
+        for px0, py0, rad, p_off in particles:
+            dy = int((t * 48 + p_off * 12) % 48)
+            py = py0 - dy
+            p_alpha = int(85 + 155 * (0.5 + 0.5 * math.sin(phase + p_off)))
+            p_col = neon_cyan if int(p_off * 10) % 2 == 0 else accent_bright
+            ad_anim.ellipse((px0 - rad, py - rad, px0 + rad, py + rad), fill=p_col + (p_alpha,))
 
-        # Pulsing outer avatar ring
-        ring_alpha = int(120 + 135 * pulse)
-        ad_anim.ellipse(
-            (avatar_x - 13, avatar_y - 13, avatar_x + avatar_size + 13, avatar_y + avatar_size + 13),
-            outline=(ring_outer[0], ring_outer[1], ring_outer[2], ring_alpha),
-            width=3,
-        )
+        # 2. Sweeping soft holographic light beam across glass panel
+        beam_x = int(35 + (WIDTH - 70) * t)
+        for offset, alpha in ((-18, 12), (-10, 22), (0, 42), (10, 22), (18, 12)):
+            bx = beam_x + offset
+            if 34 < bx < WIDTH - 34:
+                ad_anim.line([(bx, 34), (bx, HEIGHT - 34)], fill=accent_bright + (alpha,), width=5)
 
-        # Pulsing HUD corners
+        # 3. Rotating dual cyber-arcs around avatar
+        rot_deg = idx * (360 / num_frames)
+        outer_box = (avatar_x - 16, avatar_y - 16, avatar_x + avatar_size + 16, avatar_y + avatar_size + 16)
+        ad_anim.arc(outer_box, start=rot_deg, end=rot_deg + 115, fill=neon_cyan + (235,), width=4)
+        ad_anim.arc(outer_box, start=rot_deg + 180, end=rot_deg + 295, fill=ring_outer[:3] + (235,), width=4)
+
+        inner_box = (avatar_x - 9, avatar_y - 9, avatar_x + avatar_size + 9, avatar_y + avatar_size + 9)
+        rev_deg = -rot_deg
+        ad_anim.arc(inner_box, start=rev_deg, end=rev_deg + 75, fill=accent_bright + (210,), width=3)
+        ad_anim.arc(inner_box, start=rev_deg + 180, end=rev_deg + 255, fill=accent_bright + (210,), width=3)
+
+        # Orbiting glowing dot on outer avatar ring
+        orb_rad = (avatar_size // 2) + 16
+        ox = int(cx + orb_rad * math.cos(math.radians(rot_deg)))
+        oy = int(cy + orb_rad * math.sin(math.radians(rot_deg)))
+        ad_anim.ellipse((ox - 5, oy - 5, ox + 5, oy + 5), fill=(255, 255, 255, 245), outline=neon_cyan + (255,), width=2)
+
+        # 4. Pulsing HUD corners
         corner_alpha = int(150 + 105 * pulse)
         _draw_hud_corners(
             ad_anim,
             (22, 22, WIDTH - 22, HEIGHT - 22),
             length=28,
-            color=(accent[0], accent[1], accent[2], corner_alpha),
+            color=accent + (corner_alpha,),
             width=4,
         )
 
-        # Animated top-right status bars
-        active_bar = idx % 4
-        for b_idx in range(4):
-            bx = WIDTH - 140 + b_idx * 18
-            b_alpha = 245 if b_idx == active_bar else 95
-            b_col = accent_bright if b_idx == active_bar else accent
-            ad_anim.line([(bx, 48), (bx + 10, 48)], fill=(b_col[0], b_col[1], b_col[2], b_alpha), width=4)
+        # 5. Animated top-right cyber equalizer bars
+        for b_idx in range(6):
+            bx = WIDTH - 154 + b_idx * 16
+            bar_h = int(6 + 14 * (0.5 + 0.5 * math.sin(phase + b_idx * 0.9)))
+            b_col = neon_cyan if b_idx % 2 == 0 else accent_bright
+            ad_anim.line([(bx, 56), (bx, 56 - bar_h)], fill=b_col + (230,), width=6)
 
-        # Animated highlight along divider line
+        # 6. Travelling energy comet along divider line
         div_span = (WIDTH - 70) - rx
         dot_x = int(rx + div_span * pulse)
-        ad_anim.line([(max(rx, dot_x - 28), div_y), (min(WIDTH - 70, dot_x + 28), div_y)], fill=(accent_bright[0], accent_bright[1], accent_bright[2], 210), width=3)
+        ad_anim.line([(max(rx, dot_x - 42), div_y), (min(WIDTH - 70, dot_x + 42), div_y)], fill=neon_cyan + (190,), width=4)
+        ad_anim.ellipse((dot_x - 5, div_y - 5, dot_x + 5, div_y + 5), fill=(255, 255, 255, 245))
 
         composed = Image.alpha_composite(static_card, anim_layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=256)
         frames.append(composed)
@@ -358,7 +388,7 @@ def _render_card_image(avatar_bytes, display_name, username, guild_name, member_
         format="GIF",
         save_all=True,
         append_images=frames[1:],
-        duration=80,
+        duration=65,
         loop=0,
         optimize=True,
     )
@@ -373,6 +403,14 @@ async def make_card(member, welcome=True):
     except Exception:
         avatar_bytes = None
 
+    brand_name = None
+    try:
+        from core import is_auto_brand_enabled, format_guild_brand_name
+        if is_auto_brand_enabled(member.guild.id):
+            brand_name = format_guild_brand_name(member.guild.name)
+    except Exception:
+        brand_name = None
+
     return await asyncio.to_thread(
         _render_card_image,
         avatar_bytes=avatar_bytes,
@@ -381,6 +419,7 @@ async def make_card(member, welcome=True):
         guild_name=member.guild.name,
         member_count=member.guild.member_count or 0,
         welcome=welcome,
+        brand_name=brand_name,
     )
 
 
