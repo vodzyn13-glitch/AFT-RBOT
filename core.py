@@ -5,7 +5,6 @@ import json
 import difflib
 import re
 import random
-import time
 import asyncio
 import sqlite3
 import logging
@@ -636,6 +635,13 @@ def init_database():
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         )""")
+
+        # Per-Server Auto Brand Settings (Bot Nickname & Embed Brand = Server Name)
+        db.execute("""CREATE TABLE IF NOT EXISTS guild_brand_settings (
+            guild_id TEXT PRIMARY KEY,
+            auto_brand_enabled INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -900,6 +906,7 @@ def load_blacklisted_guilds_cache():
             m_row = db.execute("SELECT value FROM bot_global_settings WHERE key = 'maintenance_mode'").fetchone()
         global _MAINTENANCE_MODE_CACHE
         _MAINTENANCE_MODE_CACHE = bool(m_row and str(m_row["value"]) == "1")
+        load_guild_brand_cache()
     except Exception:
         _BLACKLISTED_GUILDS_CACHE = {}
 
@@ -990,6 +997,202 @@ def _install_ui_blacklist_guard():
 
 
 _install_ui_blacklist_guard()
+
+
+# =========================================
+# PER-SERVER AUTO BRAND (NAMA SERVER)
+# =========================================
+
+_GUILD_BRAND_CACHE: dict[int, bool] = {}
+
+
+def load_guild_brand_cache():
+    global _GUILD_BRAND_CACHE
+    try:
+        with get_db() as db:
+            rows = db.execute("SELECT guild_id, auto_brand_enabled FROM guild_brand_settings").fetchall()
+        _GUILD_BRAND_CACHE = {
+            int(r["guild_id"]): bool(r["auto_brand_enabled"])
+            for r in rows if str(r["guild_id"]).isdigit()
+        }
+    except Exception:
+        _GUILD_BRAND_CACHE = {}
+
+
+def is_auto_brand_enabled(guild_id) -> bool:
+    if guild_id is None:
+        return False
+    try:
+        gid = int(guild_id)
+    except (TypeError, ValueError):
+        return False
+    if gid in _GUILD_BRAND_CACHE:
+        return _GUILD_BRAND_CACHE[gid]
+    try:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT auto_brand_enabled FROM guild_brand_settings WHERE guild_id = ?",
+                (str(gid),)
+            ).fetchone()
+        val = bool(row["auto_brand_enabled"]) if row else False
+        _GUILD_BRAND_CACHE[gid] = val
+        return val
+    except Exception:
+        return False
+
+
+def set_auto_brand(guild_id, enabled: bool):
+    gid = int(guild_id)
+    val = bool(enabled)
+    _GUILD_BRAND_CACHE[gid] = val
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO guild_brand_settings (guild_id, auto_brand_enabled, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            auto_brand_enabled = excluded.auto_brand_enabled,
+            updated_at = excluded.updated_at""",
+            (str(gid), int(val), now_utc().isoformat())
+        )
+
+
+def format_guild_brand_name(guild_name: str, max_len: int | None = None) -> str:
+    base = " ".join((guild_name or "").strip().split()).upper()
+    if not base:
+        base = "SERVER"
+    if base.endswith(" BOT"):
+        full = base
+    elif base.endswith("BOT") and len(base) > 3 and not base[-4].isalnum():
+        full = base[:-3].rstrip() + " BOT"
+    elif base == "BOT":
+        full = "BOT"
+    else:
+        full = f"{base} BOT"
+
+    if max_len is not None and len(full) > max_len:
+        suffix = " BOT"
+        prefix_max = max(0, max_len - len(suffix))
+        trimmed = base[:prefix_max].rstrip()
+        full = f"{trimmed}{suffix}" if trimmed else "BOT"
+    return full
+
+
+def _apply_guild_brand_text(val: str | None, guild_name: str) -> str | None:
+    if not val or not isinstance(val, str):
+        return val
+    brand = format_guild_brand_name(guild_name)
+    return val.replace("ΛΞTHERBØT", brand).replace("AETHERBOT", brand)
+
+
+def _brand_embed_for_guild(embed: discord.Embed, guild_name: str) -> discord.Embed:
+    if embed is None:
+        return embed
+    if embed.title:
+        embed.title = _apply_guild_brand_text(embed.title, guild_name)
+    if embed.description:
+        embed.description = _apply_guild_brand_text(embed.description, guild_name)
+    if embed.footer and embed.footer.text:
+        embed.set_footer(text=_apply_guild_brand_text(embed.footer.text, guild_name), icon_url=embed.footer.icon_url)
+    if embed.author and embed.author.name:
+        embed.set_author(
+            name=_apply_guild_brand_text(embed.author.name, guild_name),
+            url=embed.author.url,
+            icon_url=embed.author.icon_url,
+        )
+    for idx, field in enumerate(embed.fields):
+        new_name = _apply_guild_brand_text(field.name, guild_name)
+        new_val = _apply_guild_brand_text(field.value, guild_name)
+        if new_name != field.name or new_val != field.value:
+            embed.set_field_at(idx, name=new_name, value=new_val, inline=field.inline)
+    return embed
+
+
+def _apply_guild_brand_kwargs(kwargs: dict, guild: discord.Guild | None):
+    if guild is None or not is_auto_brand_enabled(guild.id):
+        return
+    gname = guild.name
+    if "content" in kwargs and isinstance(kwargs["content"], str):
+        kwargs["content"] = _apply_guild_brand_text(kwargs["content"], gname)
+    if "embed" in kwargs and isinstance(kwargs["embed"], discord.Embed):
+        _brand_embed_for_guild(kwargs["embed"], gname)
+    if "embeds" in kwargs and kwargs["embeds"]:
+        for em in kwargs["embeds"]:
+            if isinstance(em, discord.Embed):
+                _brand_embed_for_guild(em, gname)
+
+
+async def sync_bot_guild_nickname(guild: discord.Guild) -> tuple[bool, str]:
+    if guild is None:
+        return False, "Server tidak valid."
+    me = guild.me
+    if me is None:
+        return False, "Bot tidak ditemukan di server."
+    target_nick = format_guild_brand_name(guild.name, max_len=32) if is_auto_brand_enabled(guild.id) else None
+    if me.nick == target_nick:
+        return True, f"Nickname sudah sesuai (`{target_nick or 'ΛΞTHERBØT'}`)."
+    perms = me.guild_permissions
+    if not (perms.change_nickname or perms.manage_nicknames or perms.administrator):
+        return False, "Bot tidak memiliki izin Change Nickname di server tersebut."
+    try:
+        await me.edit(nick=target_nick, reason="ΛΞTHERBØT Auto Server Brand")
+        return True, f"Nickname diubah menjadi **{target_nick or 'ΛΞTHERBØT'}**."
+    except discord.HTTPException as err:
+        return False, f"Gagal ubah nickname (`{err}`)."
+
+
+def _install_guild_brand_wrapper():
+    if not getattr(discord.abc.Messageable.send, "_aetherbot_brand_wrapped", False):
+        _orig_msg_send = discord.abc.Messageable.send
+
+        async def _branded_send(self, content=None, **kwargs):
+            guild = getattr(self, "guild", None)
+            if guild is not None and is_auto_brand_enabled(guild.id):
+                if isinstance(content, str):
+                    content = _apply_guild_brand_text(content, guild.name)
+                _apply_guild_brand_kwargs(kwargs, guild)
+            return await _orig_msg_send(self, content=content, **kwargs)
+
+        _branded_send._aetherbot_brand_wrapped = True
+        discord.abc.Messageable.send = _branded_send
+
+    if not getattr(discord.Message.edit, "_aetherbot_brand_wrapped", False):
+        _orig_msg_edit = discord.Message.edit
+
+        async def _branded_msg_edit(self, **kwargs):
+            guild = getattr(self, "guild", None)
+            _apply_guild_brand_kwargs(kwargs, guild)
+            return await _orig_msg_edit(self, **kwargs)
+
+        _branded_msg_edit._aetherbot_brand_wrapped = True
+        discord.Message.edit = _branded_msg_edit
+
+    if not getattr(discord.InteractionResponse.send_message, "_aetherbot_brand_wrapped", False):
+        _orig_resp_send = discord.InteractionResponse.send_message
+
+        async def _branded_resp_send(self, content=None, **kwargs):
+            guild = getattr(getattr(self, "_parent", None), "guild", None)
+            if guild is not None and is_auto_brand_enabled(guild.id):
+                if isinstance(content, str):
+                    content = _apply_guild_brand_text(content, guild.name)
+                _apply_guild_brand_kwargs(kwargs, guild)
+            return await _orig_resp_send(self, content=content, **kwargs)
+
+        _branded_resp_send._aetherbot_brand_wrapped = True
+        discord.InteractionResponse.send_message = _branded_resp_send
+
+    if not getattr(discord.InteractionResponse.edit_message, "_aetherbot_brand_wrapped", False):
+        _orig_resp_edit = discord.InteractionResponse.edit_message
+
+        async def _branded_resp_edit(self, **kwargs):
+            guild = getattr(getattr(self, "_parent", None), "guild", None)
+            _apply_guild_brand_kwargs(kwargs, guild)
+            return await _orig_resp_edit(self, **kwargs)
+
+        _branded_resp_edit._aetherbot_brand_wrapped = True
+        discord.InteractionResponse.edit_message = _branded_resp_edit
+
+
+_install_guild_brand_wrapper()
 
 
 # =========================================
@@ -3499,6 +3702,8 @@ class AetherBot(commands.Bot):
         from economy_games import CashDropButton
         self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton, CashDropButton)
         logger.info("Ticket Dynamic Items: REGISTERED")
+        register_hidden_short_aliases(self)
+        logger.info("Hidden Short Aliases: REGISTERED")
 
 
 bot = AetherBot(
@@ -3523,6 +3728,3 @@ async def global_server_blacklist_check(ctx):
     }:
         return True
     raise commands.CheckFailure("SERVER_BLACKLISTED")
-
-
-__all__ = [name for name in list(globals()) if not (name.startswith("__") and name.endswith("__"))]
