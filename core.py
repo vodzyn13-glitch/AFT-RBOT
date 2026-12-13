@@ -5,6 +5,7 @@ import json
 import difflib
 import re
 import random
+import time
 import asyncio
 import sqlite3
 import logging
@@ -3498,8 +3499,6 @@ class AetherBot(commands.Bot):
         from economy_games import CashDropButton
         self.add_dynamic_items(TicketOpenButton, TicketClaimButton, TicketCloseButton, TicketTestimonialButton, GiveawayJoinButton, SelfRoleButton, SuggestVoteButton, PollOptionButton, CashDropButton)
         logger.info("Ticket Dynamic Items: REGISTERED")
-        register_hidden_short_aliases(self)
-        logger.info("Hidden Short Aliases: REGISTERED")
 
 
 bot = AetherBot(
