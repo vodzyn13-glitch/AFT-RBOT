@@ -4163,38 +4163,129 @@ async def profile(ctx, member: discord.Member = None):
     await ctx.send(embed=embed)
 
 
-@bot.command(name="leaderboard")
-async def leaderboard(ctx):
-    if ctx.guild is None:
-        return
+def _build_leaderboard_embed(guild: discord.Guild, author: discord.abc.User, tab: str = "voice") -> discord.Embed:
+    medals = ["🥇", "🥈", "🥉"]
 
+    if tab == "cash":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT user_id, wallet, bank, (wallet + bank) AS total
+                FROM economy_accounts
+                WHERE (wallet + bank) > 0
+                ORDER BY total DESC, wallet DESC
+                LIMIT 10"""
+            ).fetchall()
+            author_row = db.execute(
+                "SELECT (wallet + bank) AS total FROM economy_accounts WHERE user_id = ?",
+                (str(author.id),)
+            ).fetchone()
+
+        if not rows:
+            return make_econ_embed("💎 LEADERBOARD • AFTH CASH", "Belum ada data kekayaan AFTH Cash.", ECON_COLOR_PRIMARY)
+
+        lines = []
+        for idx, row in enumerate(rows, start=1):
+            uid = int(row["user_id"])
+            user = guild.get_member(uid) or bot.get_user(uid)
+            name = discord.utils.escape_markdown(user.display_name) if user else f"User #{uid}"
+            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+            lines.append(
+                f"{rank_icon} **{name}** — **{format_cash(int(row['total']))}**\n"
+                f"　└ Wallet: {format_cash(int(row['wallet']))} • Bank: {format_cash(int(row['bank']))}"
+            )
+        author_total = int(author_row["total"]) if author_row else 0
+        embed = make_econ_embed("💎 LEADERBOARD • TOP 10 AFTH CASH", "\n\n".join(lines), ECON_COLOR_PRIMARY)
+        embed.add_field(name="◈ Total Kekayaanmu", value=f"**{format_cash(author_total)}**", inline=False)
+        embed.set_footer(text="ΛΞTHERBØT • GLOBAL CASH LEADERBOARD")
+        return embed
+
+    if tab == "rpg":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT user_id, rpg_level, xp, wins, monsters_slain
+                FROM rpg_profiles
+                ORDER BY rpg_level DESC, xp DESC, monsters_slain DESC
+                LIMIT 10"""
+            ).fetchall()
+
+        if not rows:
+            return make_econ_embed("⚔️ LEADERBOARD • RPG POWER", "Belum ada data petualang RPG.", ECON_COLOR_ACCENT)
+
+        lines = []
+        for idx, row in enumerate(rows, start=1):
+            uid = int(row["user_id"])
+            user = guild.get_member(uid) or bot.get_user(uid)
+            name = discord.utils.escape_markdown(user.display_name) if user else f"User #{uid}"
+            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+            lines.append(
+                f"{rank_icon} **{name}** — **Lv.{int(row['rpg_level'])}**\n"
+                f"　└ Monster: **{int(row['monsters_slain'])}** • Menang: **{int(row['wins'])}**"
+            )
+        embed = make_econ_embed("⚔️ LEADERBOARD • TOP 10 RPG", "\n\n".join(lines), ECON_COLOR_ACCENT)
+        embed.set_footer(text="ΛΞTHERBØT • RPG LEADERBOARD")
+        return embed
+
+    if tab == "couple":
+        with get_db() as db:
+            rows = db.execute("SELECT user_id, partner_id, married_at, ring_key FROM marriages").fetchall()
+
+        seen_pairs = set()
+        couples = []
+        for row in rows:
+            u1, u2 = int(row["user_id"]), int(row["partner_id"])
+            pair = tuple(sorted((u1, u2)))
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+            ring = MARRIAGE_RINGS[r_key]
+            couples.append((pair[0], pair[1], ring, row["married_at"]))
+
+        couples.sort(key=lambda item: (item[2]["price"], item[3]), reverse=True)
+        couples = couples[:10]
+        if not couples:
+            return make_econ_embed("💑 LEADERBOARD • TOP COUPLE", "Belum ada pasangan menikah di server ini.", ECON_COLOR_ACCENT)
+
+        lines = []
+        for idx, (u1, u2, ring, _) in enumerate(couples, start=1):
+            m1 = guild.get_member(u1) or bot.get_user(u1)
+            m2 = guild.get_member(u2) or bot.get_user(u2)
+            n1 = discord.utils.escape_markdown(m1.display_name) if m1 else f"User #{u1}"
+            n2 = discord.utils.escape_markdown(m2.display_name) if m2 else f"User #{u2}"
+            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+            lines.append(
+                f"{rank_icon} **{n1}** ❤️ **{n2}**\n"
+                f"　└ {ring['emoji']} {ring['name']}"
+            )
+        embed = make_econ_embed("💑 LEADERBOARD • TOP COUPLE", "\n\n".join(lines), ECON_COLOR_ACCENT)
+        embed.set_footer(text="ΛΞTHERBØT • COUPLE LEADERBOARD")
+        return embed
+
+    # Default: voice
     with get_db() as db:
         rows = db.execute("SELECT user_id FROM members").fetchall()
 
     ranking = []
-
     for row in rows:
-        member = ctx.guild.get_member(int(row["user_id"]))
-
+        member = guild.get_member(int(row["user_id"]))
         if member is None or member.bot:
             continue
-
-        total = get_voice_total(member.id, ctx.guild.id)
+        total = get_voice_total(member.id, guild.id)
         ranking.append((member, calculate_level(total), total))
 
-    ranking.sort(
-        key=lambda item: (item[1], item[2]),
-        reverse=True
-    )
-    ranking = ranking[:10]
+    ranking.sort(key=lambda item: (item[1], item[2]), reverse=True)
+    author_rank = next((idx for idx, item in enumerate(ranking, start=1) if item[0].id == author.id), None)
+    top_ranking = ranking[:10]
 
-    if not ranking:
-        return await ctx.send("Belum ada data leaderboard.")
+    if not top_ranking:
+        return discord.Embed(
+            title="🎙️ LEADERBOARD • VOICE ACTIVITY",
+            description="Belum ada data voice leaderboard di server ini.",
+            color=discord.Color.gold()
+        )
 
-    medals = ["🥇", "🥈", "🥉"]
     lines = []
-
-    for index, (member, level, total) in enumerate(ranking, start=1):
+    for index, (member, level, total) in enumerate(top_ranking, start=1):
         rank = medals[index - 1] if index <= 3 else f"`#{index}`"
         lines.append(
             f"{rank} **{discord.utils.escape_markdown(member.display_name)}**\n"
@@ -4202,13 +4293,59 @@ async def leaderboard(ctx):
         )
 
     embed = discord.Embed(
-        title="🏆 ΛΞTHERBØT LEADERBOARD",
+        title="🎙️ LEADERBOARD • TOP 10 VOICE",
         description="\n\n".join(lines),
         color=discord.Color.gold()
     )
-    embed.set_footer(text="TOP 10 • ΛΞTHERBØT")
+    if author_rank is not None:
+        my_total = get_voice_total(author.id, guild.id)
+        embed.add_field(
+            name="◈ Peringkatmu",
+            value=f"Rank **#{author_rank}** • Level **{calculate_level(my_total)}** ({format_time(my_total)})",
+            inline=False
+        )
+    embed.set_footer(text="TOP 10 VOICE • ΛΞTHERBØT")
+    return embed
 
-    await ctx.send(embed=embed)
+
+class LeaderboardTabButton(discord.ui.Button):
+    def __init__(self, tab_key: str, label: str, emoji: str, active_tab: str, guild: discord.Guild):
+        super().__init__(
+            label=label,
+            emoji=emoji,
+            style=discord.ButtonStyle.primary if tab_key == active_tab else discord.ButtonStyle.secondary,
+        )
+        self.tab_key = tab_key
+        self.guild = guild
+
+    async def callback(self, interaction: discord.Interaction):
+        embed = _build_leaderboard_embed(self.guild, interaction.user, self.tab_key)
+        new_view = LeaderboardView(self.guild, self.tab_key)
+        await interaction.response.edit_message(embed=embed, view=new_view)
+
+
+class LeaderboardView(discord.ui.View):
+    def __init__(self, guild: discord.Guild, active_tab: str = "voice"):
+        super().__init__(timeout=180)
+        tabs = [
+            ("voice", "Voice", "🎙️"),
+            ("cash", "AFTH Cash", "💎"),
+            ("rpg", "RPG", "⚔️"),
+            ("couple", "Couple", "💑"),
+        ]
+        for key, label, emoji in tabs:
+            self.add_item(LeaderboardTabButton(key, label, emoji, active_tab, guild))
+
+
+@bot.command(name="leaderboard", aliases=["lb", "top"])
+async def leaderboard(ctx):
+    """Tampilkan leaderboard interaktif (Voice, AFTH Cash, RPG, Couple)."""
+    if ctx.guild is None:
+        return
+
+    embed = _build_leaderboard_embed(ctx.guild, ctx.author, "voice")
+    view = LeaderboardView(ctx.guild, "voice")
+    await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="voicetime")
@@ -5180,7 +5317,6 @@ async def coinflip(ctx, pilihan: str = None, taruhan: str = None):
         ),
         color=color
     )
-    embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     cf_frames = [
         make_econ_embed("🪙 COINFLIP", f"**{ctx.author.display_name}** melempar koin dengan taruhan **{format_cash(bet)}**...\n\n🔄 `Koin berputar di udara...`", ECON_COLOR_PRIMARY),
@@ -5239,7 +5375,6 @@ async def dice(ctx, angka: str = None, taruhan: str = None):
         ),
         color=color
     )
-    embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     r_d1 = SECURE_RNG.randint(1, 6)
     dice_frames = [
@@ -5336,7 +5471,6 @@ async def roulette(ctx, warna: str = None, taruhan: str = None):
         ),
         color=color
     )
-    embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     rl_frames = [
         make_econ_embed("🎡 ROULETTE", f"**{ctx.author.display_name}** memutar roda ({choice.upper()}) | Taruhan: **{format_cash(bet)}**\n\n🔴 `7` ➜ ⚫ `24` ➜ 🟢 `0` ➜ `{landed_icon} ...`", ECON_COLOR_PRIMARY),
@@ -5344,7 +5478,7 @@ async def roulette(ctx, warna: str = None, taruhan: str = None):
     await _animate_embed_frames(ctx, rl_frames, embed, delay=0.4)
 
 
-SLOT_SYMBOLS = ["🔮", "⚡", "🪙", "🍇", "💎"]
+SLOT_SYMBOLS = ["🍒", "🍋", "🍇", "🍉", "🥕"]
 
 
 @bot.command(name="slot", aliases=["slots"])
@@ -5373,10 +5507,10 @@ async def slot(ctx, taruhan: str = None):
         is_win = SECURE_RNG.random() < win_prob
         if is_win:
             if SECURE_RNG.random() < 0.15:
-                sym = "💎"
+                sym = "🍉"
                 payout = int(bet * 2.4)
             else:
-                sym = SECURE_RNG.choice(["🔮", "⚡", "🪙", "🍇"])
+                sym = SECURE_RNG.choice(["🍒", "🍋", "🍇", "🥕"])
                 payout = bet * 2
             reels = [sym, sym, sym]
         else:
@@ -5402,15 +5536,32 @@ async def slot(ctx, taruhan: str = None):
         ),
         color=color
     )
-    embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
-    s1, s2, s3 = SECURE_RNG.choice(SLOT_SYMBOLS), SECURE_RNG.choice(SLOT_SYMBOLS), SECURE_RNG.choice(SLOT_SYMBOLS)
-    slot_frames = [
-        make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {s1}  │  {s2}  │  {s3}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Memutar...`", ECON_COLOR_PRIMARY),
-        make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {s2}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Hampir berhenti...`", ECON_COLOR_ACCENT),
-    ]
-    await _animate_embed_frames(ctx, slot_frames, embed, delay=0.35)
+    def _pick_diff(exclude=None):
+        pool = [s for s in SLOT_SYMBOLS if s != exclude]
+        return SECURE_RNG.choice(pool)
 
+    # Animasi per reel berputar cepat & makin cepat lalu mengunci Reel 1 -> Reel 2 -> Reel 3
+    spin_steps = [
+        (0.32, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {_pick_diff()}  │  {_pick_diff()}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Memutar reel...`", ECON_COLOR_PRIMARY)),
+        (0.22, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {_pick_diff()}  │  {_pick_diff()}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Putaran semakin cepat...`", ECON_COLOR_PRIMARY)),
+        (0.28, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {_pick_diff()}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 1 berhenti! Memutar Reel 2...`", ECON_COLOR_ACCENT)),
+        (0.18, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {_pick_diff(reels[1])}  │  {_pick_diff()}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 2 semakin cepat...`", ECON_COLOR_ACCENT)),
+        (0.26, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {_pick_diff(reels[2])}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 2 berhenti! Memutar Reel 3...`", ECON_COLOR_ACCENT)),
+        (0.16, make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {_pick_diff(reels[2])}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Reel 3 hampir berhenti...`", ECON_COLOR_ACCENT)),
+    ]
+    msg = await ctx.send(embed=spin_steps[0][1])
+    for wait_s, frame_embed in spin_steps[1:]:
+        await asyncio.sleep(wait_s)
+        try:
+            await msg.edit(embed=frame_embed)
+        except discord.HTTPException:
+            break
+    await asyncio.sleep(0.15)
+    try:
+        await msg.edit(embed=embed)
+    except discord.HTTPException:
+        await ctx.send(embed=embed)
 
 # --- Blackjack Helpers & Interactive View ---
 
@@ -5525,10 +5676,7 @@ class BlackjackView(discord.ui.View):
         p_cards = " ".join(bj_card_str(c) for c in self.player_hand)
         embed = make_econ_embed(
             "🃏 BLACKJACK • IN PROGRESS",
-            (
-                f"Taruhan: **{format_cash(self.bet)}**\n"
-                f"Mode Dek: **House-Weighted** (`{self.tier_label}` • `{self.odds_text}`)"
-            ),
+            f"Taruhan: **{format_cash(self.bet)}**",
             color=ECON_COLOR_PRIMARY
         )
         embed.add_field(name=f"🎴 Kartu Anda ({p_val})", value=p_cards, inline=False)
@@ -5580,11 +5728,6 @@ class BlackjackView(discord.ui.View):
         )
         embed.add_field(name=f"🎴 Kartu Anda ({p_val})", value=p_cards, inline=True)
         embed.add_field(name=f"🎩 Kartu Dealer ({d_val})", value=d_cards, inline=True)
-        embed.add_field(
-            name="⚖️ Sistem Peluang (House-Weighted)",
-            value=f"{self.tier_label} (`{self.odds_text}`)",
-            inline=False
-        )
         embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=False)
 
         if interaction is not None:
