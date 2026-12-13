@@ -1,4 +1,4 @@
-# AFTΞRBOT
+# ΛΞTHERBØT
 
 Discord Voice Activity & Level System Bot.
 
@@ -22,16 +22,5 @@ Discord Voice Activity & Level System Bot.
 
 ## Installation
 
+```bash
 pip install -r requirements.txt
-
-## Environment Variables
-
-DISCORD_TOKEN=your_discord_bot_token
-
-DB_PATH=afterbot.db
-
-LEVEL_MINUTES=60
-
-## Start
-
-python main.py
