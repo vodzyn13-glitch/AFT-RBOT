@@ -1110,6 +1110,46 @@ def parse_positive_int(raw: str) -> int:
     return val
 
 
+def resolve_bet_amount(user_id: int, raw: str) -> int:
+    if raw is None:
+        raise ValueError("Masukkan jumlah taruhan (contoh: `100`, `1k`, atau `all`).")
+    s = raw.strip().casefold()
+    if s in {"all", "max", "semua"}:
+        with get_db() as db:
+            _ensure_econ_account_tx(db, str(user_id), now_utc().isoformat())
+            row = db.execute("SELECT wallet FROM economy_accounts WHERE user_id = ?", (str(user_id),)).fetchone()
+            wallet = int(row["wallet"]) if row else 0
+        if wallet < MIN_BET:
+            raise ValueError(f"Saldo wallet tidak mencukupi untuk taruhan minimal ({format_cash(MIN_BET)}).")
+        return wallet
+    if s in {"half", "setengah", "50%"}:
+        with get_db() as db:
+            _ensure_econ_account_tx(db, str(user_id), now_utc().isoformat())
+            row = db.execute("SELECT wallet FROM economy_accounts WHERE user_id = ?", (str(user_id),)).fetchone()
+            wallet = int(row["wallet"]) if row else 0
+        half = wallet // 2
+        if half < MIN_BET:
+            raise ValueError(f"Setengah saldo wallet kurang dari taruhan minimal ({format_cash(MIN_BET)}).")
+        return half
+    if s.endswith("k") and len(s) > 1:
+        num_part = s[:-1].replace(",", ".")
+        try:
+            val = int(float(num_part) * 1000)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    if s.endswith("m") and len(s) > 1:
+        num_part = s[:-1].replace(",", ".")
+        try:
+            val = int(float(num_part) * 1_000_000)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return parse_positive_int(raw)
+
+
 def parse_non_negative_int(raw: str) -> int:
     token = raw.strip().replace(".", "").replace(",", "")
     if not token.isdigit():
@@ -2315,16 +2355,12 @@ def get_games_gif_file() -> discord.File | None:
 
 
 async def _send_with_games_gif(ctx, embed: discord.Embed, **kwargs):
-    gif_file = get_games_gif_file()
-    if gif_file is not None:
-        embed.set_image(url=f"attachment://{gif_file.filename}")
-        return await ctx.send(embed=embed, file=gif_file, **kwargs)
     return await ctx.send(embed=embed, **kwargs)
 
 
-async def _animate_embed_frames(ctx, frames: list[discord.Embed], final_embed: discord.Embed, delay: float = 0.55):
+async def _animate_embed_frames(ctx, frames: list[discord.Embed], final_embed: discord.Embed, delay: float = 0.35):
     if not frames:
-        return await _send_with_games_gif(ctx, final_embed)
+        return await ctx.send(embed=final_embed)
     msg = await ctx.send(embed=frames[0])
     for frame in frames[1:]:
         await asyncio.sleep(delay)
@@ -2333,15 +2369,10 @@ async def _animate_embed_frames(ctx, frames: list[discord.Embed], final_embed: d
         except discord.HTTPException:
             break
     await asyncio.sleep(delay)
-    gif_file = get_games_gif_file()
     try:
-        if gif_file is not None:
-            final_embed.set_image(url=f"attachment://{gif_file.filename}")
-            await msg.edit(embed=final_embed, attachments=[gif_file])
-        else:
-            await msg.edit(embed=final_embed)
+        await msg.edit(embed=final_embed)
     except discord.HTTPException:
-        await _send_with_games_gif(ctx, final_embed)
+        await ctx.send(embed=final_embed)
     return msg
 
 
@@ -5090,22 +5121,37 @@ def _check_game_spam(user_id: int) -> str | None:
 
 
 @bot.command(name="coinflip", aliases=["cf"])
-async def coinflip(ctx, pilihan: str, taruhan: str):
-    """Main Coinflip: !coinflip <heads|tails> <taruhan>"""
+async def coinflip(ctx, pilihan: str = None, taruhan: str = None):
+    """Main Coinflip: !coinflip <heads|tails> <taruhan> (bisa pakai all/half/1k)"""
     spam_err = _check_game_spam(ctx.author.id)
     if spam_err:
         return await send_econ_error(ctx, spam_err)
+
+    if not pilihan:
+        return await send_econ_error(ctx, "Format: `!coinflip <heads|tails> <taruhan>` (contoh: `!cf h 500` atau `!cf all`).")
 
     side_map = {
         "heads": "heads", "head": "heads", "h": "heads", "kepala": "heads",
         "tails": "tails", "tail": "tails", "t": "tails", "ekor": "tails",
     }
-    choice = side_map.get(pilihan.strip().casefold())
-    if choice is None:
-        return await send_econ_error(ctx, "Pilih sisi koin yang valid: `heads` atau `tails`.")
+    p_low = pilihan.strip().casefold()
+    if taruhan is None:
+        # Format: !cf 500 or !cf all (default heads)
+        if p_low in side_map:
+            return await send_econ_error(ctx, "Masukkan jumlah taruhan. Contoh: `!cf heads 500` atau `!cf h all`.")
+        choice = "heads"
+        bet_raw = pilihan
+    elif p_low in side_map:
+        choice = side_map[p_low]
+        bet_raw = taruhan
+    elif taruhan.strip().casefold() in side_map:
+        choice = side_map[taruhan.strip().casefold()]
+        bet_raw = pilihan
+    else:
+        return await send_econ_error(ctx, "Pilih sisi koin yang valid: `heads` (`h`) atau `tails` (`t`).")
 
     try:
-        bet = parse_positive_int(taruhan)
+        bet = resolve_bet_amount(ctx.author.id, bet_raw)
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
@@ -5137,24 +5183,34 @@ async def coinflip(ctx, pilihan: str, taruhan: str):
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     cf_frames = [
-        make_econ_embed("🪙 COINFLIP • MELEMPAR KOIN...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n🔄 `Koin sedang melambung di udara...`", ECON_COLOR_PRIMARY),
-        make_econ_embed("🪙 COINFLIP • BERPUTAR...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n✨ `HEADS... TAILS... hampir mendarat!`", ECON_COLOR_ACCENT),
+        make_econ_embed("🪙 COINFLIP", f"**{ctx.author.display_name}** melempar koin dengan taruhan **{format_cash(bet)}**...\n\n🔄 `Koin berputar di udara...`", ECON_COLOR_PRIMARY),
     ]
-    await _animate_embed_frames(ctx, cf_frames, embed, delay=0.55)
+    await _animate_embed_frames(ctx, cf_frames, embed, delay=0.35)
 
 
 @bot.command(name="dice")
-async def dice(ctx, angka: int, taruhan: str):
-    """Main Dice: !dice <1-6> <taruhan>"""
+async def dice(ctx, angka: str = None, taruhan: str = None):
+    """Main Dice: !dice <1-6> <taruhan> (bisa pakai all/half/1k)"""
     spam_err = _check_game_spam(ctx.author.id)
     if spam_err:
         return await send_econ_error(ctx, spam_err)
 
-    if angka < 1 or angka > 6:
+    if not angka or not taruhan:
+        return await send_econ_error(ctx, "Format: `!dice <1-6> <taruhan>` (contoh: `!dice 4 500` atau `!dice 6 all`).")
+
+    # Support swapped order if user puts bet first and 1-6 second
+    if angka.strip().isdigit() and 1 <= int(angka.strip()) <= 6:
+        angka_val = int(angka.strip())
+        bet_raw = taruhan
+    elif taruhan.strip().isdigit() and 1 <= int(taruhan.strip()) <= 6:
+        angka_val = int(taruhan.strip())
+        bet_raw = angka
+    else:
         return await send_econ_error(ctx, "Tebakan dadu harus antara angka **1** sampai **6**.")
+    angka = angka_val
 
     try:
-        bet = parse_positive_int(taruhan)
+        bet = resolve_bet_amount(ctx.author.id, bet_raw)
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
@@ -5186,12 +5242,10 @@ async def dice(ctx, angka: int, taruhan: str):
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     r_d1 = SECURE_RNG.randint(1, 6)
-    r_d2 = SECURE_RNG.randint(1, 6)
     dice_frames = [
-        make_econ_embed("🎲 DICE • MENGOCOK DADU...", f"Tebakan: **{angka}** | Taruhan: **{format_cash(bet)}**\n\n🎲 `[ {r_d1} ]` `Dadu berputar...`", ECON_COLOR_PRIMARY),
-        make_econ_embed("🎲 DICE • BERGULIR...", f"Tebakan: **{angka}** | Taruhan: **{format_cash(bet)}**\n\n🎲 `[ {r_d2} ]` `Hampir berhenti...`", ECON_COLOR_ACCENT),
+        make_econ_embed("🎲 DICE", f"**{ctx.author.display_name}** mengocok dadu (Tebakan: **{angka}**) | Taruhan: **{format_cash(bet)}**\n\n🎲 `[ {r_d1} ]` `Menggulir...`", ECON_COLOR_PRIMARY),
     ]
-    await _animate_embed_frames(ctx, dice_frames, embed, delay=0.55)
+    await _animate_embed_frames(ctx, dice_frames, embed, delay=0.35)
 
 
 ROULETTE_RED = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
@@ -5199,23 +5253,35 @@ ROULETTE_BLACK = {n for n in range(1, 37) if n not in ROULETTE_RED}
 
 
 @bot.command(name="roulette", aliases=["rl"])
-async def roulette(ctx, warna: str, taruhan: str):
-    """Main Roulette: !roulette <red|black|green> <taruhan>"""
+async def roulette(ctx, warna: str = None, taruhan: str = None):
+    """Main Roulette: !roulette <red|black|green|even|odd> <taruhan>"""
     spam_err = _check_game_spam(ctx.author.id)
     if spam_err:
         return await send_econ_error(ctx, spam_err)
+
+    if not warna or not taruhan:
+        return await send_econ_error(ctx, "Format: `!roulette <red|black|green|even|odd> <taruhan>` (contoh: `!rl red 500` atau `!rl even all`).")
 
     color_map = {
         "red": "red", "merah": "red", "r": "red",
         "black": "black", "hitam": "black", "b": "black",
         "green": "green", "hijau": "green", "g": "green",
+        "even": "even", "genap": "even",
+        "odd": "odd", "ganjil": "odd",
     }
-    choice = color_map.get(warna.strip().casefold())
-    if choice is None:
-        return await send_econ_error(ctx, "Pilih warna roulette yang valid: `red`, `black`, atau `green`.")
+    w_low = warna.strip().casefold()
+    t_low = taruhan.strip().casefold()
+    if w_low in color_map:
+        choice = color_map[w_low]
+        bet_raw = taruhan
+    elif t_low in color_map:
+        choice = color_map[t_low]
+        bet_raw = warna
+    else:
+        return await send_econ_error(ctx, "Pilih pilihan roulette yang valid: `red`, `black`, `green`, `even`, atau `odd`.")
 
     try:
-        bet = parse_positive_int(taruhan)
+        bet = resolve_bet_amount(ctx.author.id, bet_raw)
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
@@ -5228,21 +5294,28 @@ async def roulette(ctx, warna: str, taruhan: str):
             return await send_econ_error(ctx, err_msg)
 
         is_win = SECURE_RNG.random() < win_prob
-        if is_win:
-            landed_color = choice
+        if choice in {"even", "odd"}:
+            want_even = (choice == "even") if is_win else (choice == "odd")
+            pool = [n for n in range(1, 37) if (n % 2 == 0) == want_even]
+            landed_num = SECURE_RNG.choice(pool)
+            landed_color = "red" if landed_num in ROULETTE_RED else "black"
+            landed_icon = "🔴" if landed_color == "red" else "⚫"
         else:
-            other_colors = [c for c in ("red", "black", "green") if c != choice]
-            landed_color = SECURE_RNG.choice(other_colors)
+            if is_win:
+                landed_color = choice
+            else:
+                other_colors = [c for c in ("red", "black", "green") if c != choice]
+                landed_color = SECURE_RNG.choice(other_colors)
 
-        if landed_color == "green":
-            landed_num = 0
-            landed_icon = "🟢"
-        elif landed_color == "red":
-            landed_num = SECURE_RNG.choice(list(ROULETTE_RED))
-            landed_icon = "🔴"
-        else:
-            landed_num = SECURE_RNG.choice(list(ROULETTE_BLACK))
-            landed_icon = "⚫"
+            if landed_color == "green":
+                landed_num = 0
+                landed_icon = "🟢"
+            elif landed_color == "red":
+                landed_num = SECURE_RNG.choice(list(ROULETTE_RED))
+                landed_icon = "🔴"
+            else:
+                landed_num = SECURE_RNG.choice(list(ROULETTE_BLACK))
+                landed_icon = "⚫"
 
         if is_win:
             payout = int(bet * 2.4) if choice == "green" else bet * 2
@@ -5266,24 +5339,26 @@ async def roulette(ctx, warna: str, taruhan: str):
     embed.add_field(name="⚖️ Sistem Peluang", value=f"{tier_label}\n`{odds_text}`", inline=True)
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     rl_frames = [
-        make_econ_embed("🎡 ROULETTE • RODA BERPUTAR...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n🔴 `7` ➜ ⚫ `24` ➜ 🟢 `0` ➜ 🔴 `18`", ECON_COLOR_PRIMARY),
-        make_econ_embed("🎡 ROULETTE • MELAMBAT...", f"Pilihan: **{choice.upper()}** | Taruhan: **{format_cash(bet)}**\n\n⚫ `11` ➜ 🔴 `32` ➜ `{landed_icon} ...`", ECON_COLOR_ACCENT),
+        make_econ_embed("🎡 ROULETTE", f"**{ctx.author.display_name}** memutar roda ({choice.upper()}) | Taruhan: **{format_cash(bet)}**\n\n🔴 `7` ➜ ⚫ `24` ➜ 🟢 `0` ➜ `{landed_icon} ...`", ECON_COLOR_PRIMARY),
     ]
-    await _animate_embed_frames(ctx, rl_frames, embed, delay=0.6)
+    await _animate_embed_frames(ctx, rl_frames, embed, delay=0.4)
 
 
 SLOT_SYMBOLS = ["🔮", "⚡", "🪙", "🍇", "💎"]
 
 
 @bot.command(name="slot", aliases=["slots"])
-async def slot(ctx, taruhan: str):
-    """Main Slot Machine: !slot <taruhan>"""
+async def slot(ctx, taruhan: str = None):
+    """Main Slot Machine: !slot <taruhan> (bisa pakai all/half/1k)"""
     spam_err = _check_game_spam(ctx.author.id)
     if spam_err:
         return await send_econ_error(ctx, spam_err)
 
+    if not taruhan:
+        return await send_econ_error(ctx, "Format: `!slot <taruhan>` (contoh: `!slot 500` atau `!slot all`).")
+
     try:
-        bet = parse_positive_int(taruhan)
+        bet = resolve_bet_amount(ctx.author.id, taruhan)
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
@@ -5331,11 +5406,10 @@ async def slot(ctx, taruhan: str):
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     s1, s2, s3 = SECURE_RNG.choice(SLOT_SYMBOLS), SECURE_RNG.choice(SLOT_SYMBOLS), SECURE_RNG.choice(SLOT_SYMBOLS)
     slot_frames = [
-        make_econ_embed("🎰 SLOT MACHINE • MEMUTAR...", f"╔═══════════════╗\n║  {s1}  │  {s2}  │  {s3}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}**\n`🔄 Memutar semua reel...`", ECON_COLOR_PRIMARY),
-        make_econ_embed("🎰 SLOT MACHINE • REEL 1 TERKUNCI", f"╔═══════════════╗\n║  {reels[0]}  │  {s2}  │  {s3}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}**\n`⚡ Reel 2 & 3 masih berputar...`", ECON_COLOR_ACCENT),
-        make_econ_embed("🎰 SLOT MACHINE • REEL 2 TERKUNCI", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {s1}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}**\n`✨ Menunggu reel terakhir...`", ECON_COLOR_ACCENT),
+        make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {s1}  │  {s2}  │  {s3}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Memutar...`", ECON_COLOR_PRIMARY),
+        make_econ_embed("🎰 SLOT MACHINE", f"╔═══════════════╗\n║  {reels[0]}  │  {reels[1]}  │  {s2}  ║\n╚═══════════════╝\nTaruhan: **{format_cash(bet)}** • `Hampir berhenti...`", ECON_COLOR_ACCENT),
     ]
-    await _animate_embed_frames(ctx, slot_frames, embed, delay=0.55)
+    await _animate_embed_frames(ctx, slot_frames, embed, delay=0.35)
 
 
 # --- Blackjack Helpers & Interactive View ---
@@ -10700,15 +10774,9 @@ class RingShowcaseButton(discord.ui.Button):
         self.ring_key = ring_key
 
     async def callback(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-        ring_gif = await generate_ring_showcase_gif(self.ring_key)
         embed = _build_ring_catalog_embed(self.ring_key)
         new_view = RingCatalogView(self.ring_key)
-        if ring_gif is not None:
-            embed.set_image(url=f"attachment://{ring_gif.filename}")
-            await interaction.edit_original_response(embed=embed, view=new_view, attachments=[ring_gif])
-        else:
-            await interaction.edit_original_response(embed=embed, view=new_view)
+        await interaction.response.edit_message(embed=embed, view=new_view)
 
 
 class RingCatalogView(discord.ui.View):
@@ -10720,16 +10788,11 @@ class RingCatalogView(discord.ui.View):
 
 @bot.command(name="rings", aliases=["cincin"])
 async def rings_command(ctx):
-    """Lihat katalog cincin pernikahan (100.000 - 1.000.000) beserta animasi & efek spesialnya."""
+    """Lihat katalog cincin pernikahan (100.000 - 1.000.000) beserta bentuk & efek spesialnya."""
     default_key = "silver"
     embed = _build_ring_catalog_embed(default_key)
-    ring_gif = await generate_ring_showcase_gif(default_key)
     view = RingCatalogView(default_key)
-    if ring_gif is not None:
-        embed.set_image(url=f"attachment://{ring_gif.filename}")
-        await ctx.send(embed=embed, view=view, file=ring_gif)
-    else:
-        await ctx.send(embed=embed, view=view)
+    await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="marry", aliases=["couple"])
