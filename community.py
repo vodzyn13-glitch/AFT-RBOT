@@ -2114,8 +2114,8 @@ class RolePanelCreateModal(discord.ui.Modal, title="➕ Buat Panel Self-Role Bar
         self.parent_view = parent_view
 
     async def on_submit(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         title = self.judul.value.strip()[:100]
         desc = (self.deskripsi.value or "").strip() or "Klik tombol di bawah untuk mengambil atau melepas role:"
         with get_db_immediate() as db:
@@ -2145,8 +2145,8 @@ class RolePanelSelectDropdown(discord.ui.Select):
         super().__init__(placeholder="📂 Pilih panel yang ingin diatur...", min_values=1, max_values=1, options=options, row=0)
 
     async def callback(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         self.parent_view.active_panel_id = int(self.values[0])
         self.parent_view.last_action_note = f"📂 Beralih ke Panel ID `{self.parent_view.active_panel_id}`."
         self.parent_view._refresh_components()
@@ -2164,8 +2164,8 @@ class RolePanelRolePicker(discord.ui.RoleSelect):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
 
         guild = interaction.guild
         if self.parent_view.active_panel_id is None:
@@ -2229,8 +2229,8 @@ class RolePanelChannelPicker(discord.ui.ChannelSelect):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         if self.parent_view.active_panel_id is None:
             return await interaction.response.send_message("❌ Buat panel & pilih role dulu.", ephemeral=True)
         target_ch = interaction.guild.get_channel(self.values[0].id)
@@ -2337,13 +2337,13 @@ class RolePanelBuilderView(discord.ui.View):
         return embed
 
     async def _on_new_panel(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         await interaction.response.send_modal(RolePanelCreateModal(self))
 
     async def _on_send_here(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         if self.active_panel_id is None:
             return await interaction.response.send_message("❌ Belum ada panel aktif.", ephemeral=True)
         ok, msg = await _dispatch_role_panel(self.guild, self.active_panel_id, interaction.channel)
@@ -2352,8 +2352,8 @@ class RolePanelBuilderView(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_clear_roles(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         if self.active_panel_id is None:
             return await interaction.response.send_message("❌ Belum ada panel aktif.", ephemeral=True)
         with get_db_immediate() as db:
@@ -2363,8 +2363,8 @@ class RolePanelBuilderView(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_delete_panel(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.administrator:
-            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
         if self.active_panel_id is None:
             return await interaction.response.send_message("❌ Belum ada panel aktif.", ephemeral=True)
         pid = self.active_panel_id
@@ -2378,9 +2378,9 @@ class RolePanelBuilderView(discord.ui.View):
 
 
 @bot.group(name="rolepanel", aliases=["rp"], invoke_without_command=True)
-@commands.has_permissions(administrator=True)
+@is_admin_or_owner()
 async def rolepanel_cmd(ctx):
-    """Kelola panel Self-Role interaktif dengan tombol & dropdown (Admin)."""
+    """Kelola panel Self-Role interaktif dengan tombol & dropdown (Admin / Developer)."""
     if ctx.guild is None:
         return
     view = RolePanelBuilderView(ctx.guild, ctx.author.id)
@@ -2388,7 +2388,7 @@ async def rolepanel_cmd(ctx):
 
 
 @rolepanel_cmd.command(name="create")
-@commands.has_permissions(administrator=True)
+@is_admin_or_owner()
 async def rolepanel_create(ctx, *, judul: str):
     """Buat panel Self-Role baru."""
     title = judul.strip()[:100]
@@ -2404,7 +2404,7 @@ async def rolepanel_create(ctx, *, judul: str):
 
 
 @rolepanel_cmd.command(name="add")
-@commands.has_permissions(administrator=True)
+@is_admin_or_owner()
 async def rolepanel_add(ctx, panel_id: int, role: discord.Role, *, label: str = None):
     """Tambahkan tombol role ke panel."""
     with get_db() as db:
@@ -2429,7 +2429,7 @@ async def rolepanel_add(ctx, panel_id: int, role: discord.Role, *, label: str = 
 
 
 @rolepanel_cmd.command(name="remove")
-@commands.has_permissions(administrator=True)
+@is_admin_or_owner()
 async def rolepanel_remove(ctx, panel_id: int, role: discord.Role):
     """Hapus role dari panel."""
     with get_db_immediate() as db:
@@ -2443,7 +2443,7 @@ async def rolepanel_remove(ctx, panel_id: int, role: discord.Role):
 
 
 @rolepanel_cmd.command(name="send")
-@commands.has_permissions(administrator=True)
+@is_admin_or_owner()
 async def rolepanel_send(ctx, panel_id: int, channel: discord.TextChannel = None):
     """Kirim panel Self-Role ke channel."""
     target_ch = channel or ctx.channel
@@ -2455,7 +2455,7 @@ async def rolepanel_send(ctx, panel_id: int, channel: discord.TextChannel = None
 
 
 @rolepanel_cmd.command(name="delete", aliases=["hapus"])
-@commands.has_permissions(administrator=True)
+@is_admin_or_owner()
 async def rolepanel_delete(ctx, panel_id: int):
     """Hapus panel Self-Role."""
     with get_db_immediate() as db:
