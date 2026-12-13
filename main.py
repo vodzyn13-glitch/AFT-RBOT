@@ -2284,6 +2284,20 @@ def get_user_daily_quests(user_id: int) -> list[dict]:
 # DISCORD BOT
 # =========================================
 
+def get_banner_gif_file() -> discord.File | None:
+    candidates = [
+        os.getenv("BANNER_GIF_PATH", "").strip(),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "aetherbot_banner.gif"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "aetherbot_banner.gif"),
+        "assets/aetherbot_banner.gif",
+        "aetherbot_banner.gif",
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return discord.File(path, filename="aetherbot_banner.gif")
+    return None
+
+
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
     ("economy", "💎 Economy & Quest", "Saldo AFTH Cash global, quest harian, transfer, dan leaderboard.", [
@@ -2299,7 +2313,7 @@ HELP_CATEGORIES = [
         "shop", "buy", "inventory", "shopadmin"
     ]),
     ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, cincin nikah, level reward, ticket, dan giveaway.", [
-        "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce",
+        "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce",
         "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist"
     ]),
     ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, temp voice, self-role, AFK, poll, birthday, saran, stats & moderasi.", [
@@ -2716,6 +2730,127 @@ class HelpCommandSelect(discord.ui.Select):
         await _execute_help_command(interaction, self.view.orig_ctx, cmd_name, None)
 
 
+def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[str, str, str]]:
+    q = query.strip().lower().lstrip("!")
+    if not q:
+        return []
+    cmd_to_cat = {}
+    for _, label, _, names in HELP_CATEGORIES:
+        for n in names:
+            cmd_to_cat[n] = label
+
+    results = []
+    seen = set()
+    for cmd in sorted(bot_instance.commands, key=lambda c: c.name):
+        if cmd.hidden or cmd.name in seen:
+            continue
+        cat_label = cmd_to_cat.get(cmd.name, "Lainnya")
+        haystack = " ".join([
+            cmd.name,
+            " ".join(cmd.aliases or []),
+            cmd.short_doc or "",
+            cmd.help or "",
+            cat_label,
+        ]).lower()
+        if q in haystack:
+            seen.add(cmd.name)
+            results.append((cmd.name, cat_label, (cmd.short_doc or f"Jalankan !{cmd.name}")[:90]))
+    return results[:25]
+
+
+class HelpSearchResultSelect(discord.ui.Select):
+    def __init__(self, orig_ctx: commands.Context, matches: list[tuple[str, str, str]]):
+        self.orig_ctx = orig_ctx
+        options = [
+            discord.SelectOption(
+                label=f"!{name}",
+                value=name,
+                emoji="📝" if name in HELP_COMMAND_INPUTS else "⚡",
+                description=f"[{cat[:22]}] {desc}"[:100]
+            )
+            for name, cat, desc in matches[:25]
+        ]
+        super().__init__(
+            placeholder="Pilih command hasil pencarian untuk dijalankan...",
+            min_values=1,
+            max_values=1,
+            options=options
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        cmd_name = self.values[0]
+        if cmd_name in HELP_COMMAND_INPUTS:
+            modal = HelpCommandModal(self.orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
+            return await interaction.response.send_modal(modal)
+        await _execute_help_command(interaction, self.orig_ctx, cmd_name, None)
+
+
+class HelpSearchResultView(discord.ui.View):
+    def __init__(self, orig_ctx: commands.Context, matches: list[tuple[str, str, str]]):
+        super().__init__(timeout=180)
+        self.orig_ctx = orig_ctx
+        self.add_item(HelpSearchResultSelect(orig_ctx, matches))
+
+
+class HelpSearchModal(discord.ui.Modal, title="🔍 Cari Fitur & Command ΛΞTHERBØT"):
+    kata_kunci = discord.ui.TextInput(
+        label="Kata kunci (nama command / fitur)",
+        placeholder="Contoh: shop, voice, daily, marry, ban, ticket",
+        required=True,
+        max_length=50,
+        style=discord.TextStyle.short,
+    )
+
+    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context):
+        super().__init__()
+        self.bot_instance = bot_instance
+        self.orig_ctx = orig_ctx
+
+    async def on_submit(self, interaction: discord.Interaction):
+        query = self.kata_kunci.value.strip()
+        matches = _search_help_commands(self.bot_instance, query)
+        if not matches:
+            return await interaction.response.send_message(
+                f"❌ Tidak ada command yang cocok dengan **`{query}`**. Coba kata kunci lain seperti `shop`, `voice`, `daily`, atau `rpg`.",
+                ephemeral=True
+            )
+
+        lines = [f"`!{name}` — {desc}" for name, _, desc in matches[:15]]
+        if len(matches) > 15:
+            lines.append(f"... dan **{len(matches) - 15}** command lainnya di dropdown bawah.")
+
+        embed = discord.Embed(
+            title=f"🔍 HASIL PENCARIAN: `{query}`",
+            description="\n".join(lines),
+            color=discord.Color.from_rgb(125, 70, 210),
+            timestamp=now_utc()
+        )
+        embed.set_footer(text=f"Ditemukan {len(matches)} command • Pilih di dropdown untuk langsung jalankan")
+        view = HelpSearchResultView(self.orig_ctx, matches)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+
+class HelpQuickButton(discord.ui.Button):
+    def __init__(self, bot_instance: commands.Bot, label: str, cat_key: str, style: discord.ButtonStyle, row: int = 2):
+        super().__init__(label=label, style=style, row=row)
+        self.bot_instance = bot_instance
+        self.cat_key = cat_key
+
+    async def callback(self, interaction: discord.Interaction):
+        embed = build_help_category_embed(self.bot_instance, self.cat_key)
+        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key)
+        await interaction.response.edit_message(embed=embed, view=new_view)
+
+
+class HelpSearchButton(discord.ui.Button):
+    def __init__(self, bot_instance: commands.Bot, row: int = 2):
+        super().__init__(label="🔍 Cari Command", style=discord.ButtonStyle.primary, row=row)
+        self.bot_instance = bot_instance
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(HelpSearchModal(self.bot_instance, self.view.orig_ctx))
+
+
 class HelpCategoryView(discord.ui.View):
     def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "overview"):
         super().__init__(timeout=180)
@@ -2723,6 +2858,11 @@ class HelpCategoryView(discord.ui.View):
         self.author_id = orig_ctx.author.id
         self.add_item(HelpCategorySelect(bot_instance, current_cat))
         self.add_item(HelpCommandSelect(bot_instance, current_cat))
+        self.add_item(HelpSearchButton(bot_instance, row=2))
+        self.add_item(HelpQuickButton(bot_instance, "🏠 Overview", "overview", discord.ButtonStyle.secondary, row=2))
+        self.add_item(HelpQuickButton(bot_instance, "💎 Economy", "economy", discord.ButtonStyle.secondary, row=2))
+        self.add_item(HelpQuickButton(bot_instance, "🎮 Games", "games", discord.ButtonStyle.secondary, row=2))
+        self.add_item(HelpQuickButton(bot_instance, "🛍️ Shop", "shop", discord.ButtonStyle.secondary, row=2))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -2734,13 +2874,73 @@ class HelpCategoryView(discord.ui.View):
         return True
 
 
+class DashboardActionButton(discord.ui.Button):
+    def __init__(self, label: str, cmd_name: str, style: discord.ButtonStyle, row: int):
+        super().__init__(label=label, style=style, row=row)
+        self.cmd_name = cmd_name
+
+    async def callback(self, interaction: discord.Interaction):
+        orig_ctx = self.view.orig_ctx
+        if interaction.user.id != orig_ctx.author.id:
+            # Allow any member clicking the dashboard to run the command under their own context
+            ctx_copy = await self.view.bot_instance.get_context(orig_ctx.message)
+            ctx_copy.author = interaction.user
+            ctx_copy.channel = interaction.channel
+            await _execute_help_command(interaction, ctx_copy, self.cmd_name, None)
+            return
+        await _execute_help_command(interaction, orig_ctx, self.cmd_name, None)
+
+
+class DashboardSearchButton(discord.ui.Button):
+    def __init__(self, row: int = 1):
+        super().__init__(label="🔍 Cari Command", style=discord.ButtonStyle.primary, row=row)
+
+    async def callback(self, interaction: discord.Interaction):
+        ctx_copy = await self.view.bot_instance.get_context(self.view.orig_ctx.message)
+        ctx_copy.author = interaction.user
+        ctx_copy.channel = interaction.channel
+        await interaction.response.send_modal(HelpSearchModal(self.view.bot_instance, ctx_copy))
+
+
+class DashboardHelpButton(discord.ui.Button):
+    def __init__(self, row: int = 1):
+        super().__init__(label="📖 Semua Fitur (!help)", style=discord.ButtonStyle.secondary, row=row)
+
+    async def callback(self, interaction: discord.Interaction):
+        ctx_copy = await self.view.bot_instance.get_context(self.view.orig_ctx.message)
+        ctx_copy.author = interaction.user
+        ctx_copy.channel = interaction.channel
+        embed = build_help_category_embed(self.view.bot_instance, "overview")
+        view = HelpCategoryView(self.view.bot_instance, ctx_copy, "overview")
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+
+class DashboardView(discord.ui.View):
+    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context):
+        super().__init__(timeout=300)
+        self.bot_instance = bot_instance
+        self.orig_ctx = orig_ctx
+        self.add_item(DashboardActionButton("👤 Profile", "profile", discord.ButtonStyle.secondary, row=0))
+        self.add_item(DashboardActionButton("💰 Balance", "balance", discord.ButtonStyle.secondary, row=0))
+        self.add_item(DashboardActionButton("🎁 Daily", "daily", discord.ButtonStyle.success, row=0))
+        self.add_item(DashboardActionButton("🛍️ Shop", "shop", discord.ButtonStyle.secondary, row=0))
+        self.add_item(DashboardActionButton("🏆 Leaderboard", "leaderboard", discord.ButtonStyle.secondary, row=0))
+        self.add_item(DashboardSearchButton(row=1))
+        self.add_item(DashboardHelpButton(row=1))
+
+
 class AetherHelp(commands.HelpCommand):
     PURPLE = discord.Color.from_rgb(125, 70, 210)
 
     async def send_bot_help(self, mapping):
         embed = build_help_category_embed(self.context.bot, "overview")
+        banner = get_banner_gif_file()
         view = HelpCategoryView(self.context.bot, self.context, "overview")
-        await self.get_destination().send(embed=embed, view=view)
+        if banner:
+            embed.set_image(url="attachment://aetherbot_banner.gif")
+            await self.get_destination().send(embed=embed, view=view, file=banner)
+        else:
+            await self.get_destination().send(embed=embed, view=view)
 
     async def send_command_help(self, command):
         embed = discord.Embed(
@@ -2768,7 +2968,10 @@ intents.message_content = True
 class AetherBot(commands.Bot):
     async def setup_hook(self):
         try:
-            await self.load_extension("bot.welcome_system")
+            try:
+                await self.load_extension("bot.welcome_system")
+            except (commands.ExtensionNotFound, ModuleNotFoundError):
+                await self.load_extension("welcome_system")
             logger.info("Welcome & Goodbye System: LOADED")
         except Exception:
             logger.exception("Welcome & Goodbye System: FAILED TO LOAD")
@@ -2835,10 +3038,19 @@ async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocke
         embed.set_thumbnail(url=member.display_avatar.url)
         embed.set_footer(text="ΛΞTHERBØT • LEVEL SYSTEM")
 
-        await channel.send(
-            embed=embed,
-            allowed_mentions=discord.AllowedMentions(users=True)
-        )
+        banner = get_banner_gif_file()
+        if banner:
+            embed.set_image(url="attachment://aetherbot_banner.gif")
+            await channel.send(
+                embed=embed,
+                file=banner,
+                allowed_mentions=discord.AllowedMentions(users=True)
+            )
+        else:
+            await channel.send(
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(users=True)
+            )
 
     except discord.HTTPException as error:
         logger.warning("Level announcement error: %s", error)
@@ -3463,6 +3675,28 @@ async def on_voice_state_update(member, before, after):
 # =========================================
 # PUBLIC COMMANDS
 # =========================================
+
+@bot.command(name="menu", aliases=["dashboard", "hub"])
+async def menu_dashboard(ctx):
+    """Buka dashboard interaktif ΛΞTHERBØT dengan tombol cepat."""
+    embed = discord.Embed(
+        title="✦ ΛΞTHERBØT • MEMBER DASHBOARD",
+        description=(
+            "Gunakan tombol di bawah untuk akses cepat ke fitur utama tanpa mengetik perintah satu per satu.\n"
+            "Klik **🔍 Cari Command** untuk mencari fitur apa pun secara instan."
+        ),
+        color=ECON_COLOR_ACCENT,
+        timestamp=now_utc()
+    )
+    embed.set_footer(text="ΛΞTHERBØT • INTERACTIVE HUB")
+    banner = get_banner_gif_file()
+    view = DashboardView(bot, ctx)
+    if banner:
+        embed.set_image(url="attachment://aetherbot_banner.gif")
+        await ctx.send(embed=embed, view=view, file=banner)
+    else:
+        await ctx.send(embed=embed, view=view)
+
 
 @bot.command(name="profile")
 async def profile(ctx, member: discord.Member = None):
