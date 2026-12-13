@@ -2242,6 +2242,133 @@ class RolePanelChannelPicker(discord.ui.ChannelSelect):
         await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
 
 
+class RolePanelMultiSelectDropdown(discord.ui.Select):
+    def __init__(self, parent_view: "RolePanelMultiSendView", non_empty_panels: list):
+        self.parent_view = parent_view
+        options = []
+        for panel, cnt in non_empty_panels[:25]:
+            pid = panel["id"]
+            options.append(discord.SelectOption(
+                label=f"#{pid} — {panel['title']}"[:100],
+                value=str(pid),
+                description=f"{cnt} role terpasang"[:100],
+                default=(pid in parent_view.selected_ids),
+            ))
+        max_sel = min(len(options), 10)
+        super().__init__(
+            placeholder="☑️ Pilih 1–10 panel yang ingin dikirim serentak...",
+            min_values=1,
+            max_values=max_sel,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        self.parent_view.selected_ids = [int(v) for v in self.values]
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class RolePanelMultiChannelPicker(discord.ui.ChannelSelect):
+    def __init__(self, parent_view: "RolePanelMultiSendView"):
+        self.parent_view = parent_view
+        super().__init__(
+            placeholder="📨 Pilih channel untuk langsung kirim semua panel terpilih...",
+            channel_types=[discord.ChannelType.text, discord.ChannelType.news],
+            min_values=1,
+            max_values=1,
+            row=1,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        target_ch = interaction.guild.get_channel(self.values[0].id)
+        if target_ch is None:
+            return await interaction.response.send_message("❌ Channel tidak ditemukan.", ephemeral=True)
+        await self.parent_view._send_selected(interaction, target_ch)
+
+
+class RolePanelMultiSendView(discord.ui.View):
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=180)
+        self.guild = guild
+        panels = _fetch_guild_panels(guild.id)
+        self.non_empty = []
+        for panel in panels:
+            cnt = len(_fetch_panel_items(panel["id"]))
+            if cnt > 0:
+                self.non_empty.append((panel, cnt))
+        # Default pilih maksimal 10 panel teratas yang sudah berisi role
+        self.selected_ids: list[int] = [panel["id"] for panel, _ in self.non_empty[:10]]
+        self.last_result = ""
+        self._refresh_components()
+
+    def _refresh_components(self):
+        self.clear_items()
+        if not self.non_empty:
+            return
+        self.add_item(RolePanelMultiSelectDropdown(self, self.non_empty))
+        self.add_item(RolePanelMultiChannelPicker(self))
+
+        btn_here = discord.ui.Button(
+            label=f"📨 Kirim {len(self.selected_ids)} Panel di Sini",
+            style=discord.ButtonStyle.success,
+            disabled=(len(self.selected_ids) == 0),
+            row=2,
+        )
+        btn_here.callback = self._on_send_here
+        self.add_item(btn_here)
+
+    def build_embed(self) -> discord.Embed:
+        if not self.non_empty:
+            return make_econ_embed(
+                "❌ BELUM ADA PANEL SIAP KIRIM",
+                "Semua panel masih kosong. Tambahkan minimal 1 role dulu di panel builder.",
+                ECON_COLOR_ERROR,
+            )
+        selected_lines = []
+        for panel, cnt in self.non_empty:
+            if panel["id"] in self.selected_ids:
+                selected_lines.append(f"• **#{panel['id']} — {panel['title']}** (`{cnt}` role)")
+        desc = (
+            "Pilih hingga **10 panel** sekaligus di dropdown atas, lalu pilih channel tujuan atau klik **Kirim di Sini** "
+            "untuk mengirim semua panel secara berurutan & serentak.\n\n"
+            f"**Panel Terpilih ({len(selected_lines)}/10):**\n"
+            + ("\n".join(selected_lines) if selected_lines else "*Belum ada panel dipilih*")
+        )
+        if self.last_result:
+            desc += f"\n\n{self.last_result}"
+        return make_econ_embed("📤 KIRIM BANYAK PANEL SERENTAK", desc, color=ECON_COLOR_ACCENT)
+
+    async def _send_selected(self, interaction: discord.Interaction, target_ch: discord.TextChannel):
+        if not self.selected_ids:
+            return await interaction.response.send_message("❌ Pilih minimal 1 panel terlebih dahulu.", ephemeral=True)
+        await interaction.response.defer()
+        ok_count = 0
+        fail_notes = []
+        # Pertahankan urutan pembuatan panel (ID ascending)
+        ordered_ids = [panel["id"] for panel, _ in self.non_empty if panel["id"] in set(self.selected_ids)][:10]
+        for pid in ordered_ids:
+            ok, msg = await _dispatch_role_panel(self.guild, pid, target_ch)
+            if ok:
+                ok_count += 1
+            else:
+                fail_notes.append(f"#{pid}: {msg}")
+        self.last_result = f"✅ Berhasil mengirim **{ok_count}/{len(ordered_ids)}** panel ke {target_ch.mention}!"
+        if fail_notes:
+            self.last_result += "\n⚠️ " + " | ".join(fail_notes[:3])
+        self._refresh_components()
+        await interaction.edit_original_response(embed=self.build_embed(), view=self)
+
+    async def _on_send_here(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        await self._send_selected(interaction, interaction.channel)
+
+
 class RolePanelBuilderView(discord.ui.View):
     def __init__(self, guild: discord.Guild, author_id: int, active_panel_id: int | None = None):
         super().__init__(timeout=180)
@@ -2304,6 +2431,15 @@ class RolePanelBuilderView(discord.ui.View):
         )
         btn_del.callback = self._on_delete_panel
         self.add_item(btn_del)
+
+        btn_multi = discord.ui.Button(
+            label="📤 Kirim Banyak Panel",
+            style=discord.ButtonStyle.primary,
+            disabled=(len(panels) == 0),
+            row=btn_row,
+        )
+        btn_multi.callback = self._on_open_multi_send
+        self.add_item(btn_multi)
 
     def build_embed(self) -> discord.Embed:
         panels = _fetch_guild_panels(self.guild.id)
@@ -2375,6 +2511,12 @@ class RolePanelBuilderView(discord.ui.View):
         self.last_action_note = f"🗑️ Panel ID `{pid}` dihapus."
         self._refresh_components()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_open_multi_send(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        view = RolePanelMultiSendView(self.guild)
+        await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=True)
 
 
 @bot.group(name="rolepanel", aliases=["rp"], invoke_without_command=True)
@@ -2452,6 +2594,24 @@ async def rolepanel_send(ctx, panel_id: int, channel: discord.TextChannel = None
         return await ctx.send(embed=make_econ_embed("❌ GAGAL", msg, ECON_COLOR_ERROR))
     if target_ch.id != ctx.channel.id:
         await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", msg, color=ECON_COLOR_ACCENT))
+
+
+@rolepanel_cmd.command(name="sendall", aliases=["sendmulti", "kirimsemua"])
+@is_admin_or_owner()
+async def rolepanel_sendall(ctx, channel: discord.TextChannel = None):
+    """Kirim hingga 10 panel Self-Role sekaligus secara berurutan ke channel."""
+    target_ch = channel or ctx.channel
+    panels = _fetch_guild_panels(ctx.guild.id)
+    ready_panels = [panel for panel in panels if len(_fetch_panel_items(panel["id"])) > 0][:10]
+    if not ready_panels:
+        return await ctx.send(embed=make_econ_embed("❌ TIDAK ADA PANEL SIAP", "Belum ada panel yang memiliki role.", ECON_COLOR_ERROR))
+    sent = 0
+    for panel in ready_panels:
+        ok, _ = await _dispatch_role_panel(ctx.guild, panel["id"], target_ch)
+        if ok:
+            sent += 1
+    if target_ch.id != ctx.channel.id:
+        await ctx.send(embed=make_econ_embed("✅ SEMUA PANEL TERKIRIM", f"Berhasil mengirim **{sent}/{len(ready_panels)}** panel ke {target_ch.mention}.", color=ECON_COLOR_ACCENT))
 
 
 @rolepanel_cmd.command(name="delete", aliases=["hapus"])
