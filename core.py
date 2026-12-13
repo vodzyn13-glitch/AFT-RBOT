@@ -3687,6 +3687,96 @@ intents.voice_states = True
 intents.message_content = True
 
 
+SHORT_COMMAND_ALIASES = {
+    # Help & Hub
+    "h": "help",
+    "m": "menu",
+    "db": "menu",
+    # Profile & Voice
+    "p": "profile",
+    "prof": "profile",
+    "vt": "voicetime",
+    "vc": "voicetime",
+    "lb": "leaderboard",
+    "top": "leaderboard",
+    "lr": "levelreward",
+    # Economy
+    "ec": "economy",
+    "b": "balance",
+    "bal": "balance",
+    "d": "daily",
+    "w": "work",
+    "q": "quest",
+    "dp": "deposit",
+    "dep": "deposit",
+    "wd": "withdraw",
+    "s": "send",
+    "tf": "send",
+    "rc": "richest",
+    "tx": "transactions",
+    "gs": "gamestats",
+    # Shop
+    "sh": "shop",
+    "by": "buy",
+    "i": "inventory",
+    "inv": "inventory",
+    # Mini Games & RPG
+    "cf": "coinflip",
+    "dc": "dice",
+    "rl": "roulette",
+    "sl": "slot",
+    "bj": "blackjack",
+    "du": "duel",
+    "tr": "trivia",
+    "dr": "drop",
+    "bt": "battle",
+    "ht": "battle",
+    "wr": "war",
+    "rp": "rpg",
+    "pt": "pet",
+    # Couple
+    "rn": "rings",
+    "mr": "marry",
+    "ur": "upgradering",
+    "dv": "divorce",
+    # Community & Server
+    "tk": "ticket",
+    "tka": "ticketadmin",
+    "wc": "welcome",
+    "gb": "goodbye",
+    "tv": "tempvoice",
+    "rpl": "rolepanel",
+    "pl": "poll",
+    "plc": "pollclose",
+    "sg": "suggest",
+    "bd": "birthday",
+    "ss": "serverstats",
+    # Admin / Dev
+    "ea": "econadmin",
+    "sa": "shopadmin",
+    "ad": "autodetect",
+    "ds": "devsettings",
+    "ms": "modstats",
+    "st": "strikes",
+    "mh": "modhistory",
+    "rs": "resetstrike",
+    "rlb": "resetleaderboard",
+    "rb": "remotebots",
+    "bl": "blacklistserver",
+    "ubl": "unblacklistserver",
+}
+
+
+def register_hidden_short_aliases(bot_instance: commands.Bot):
+    for alias, target_name in SHORT_COMMAND_ALIASES.items():
+        if alias in bot_instance.all_commands:
+            continue
+        cmd = bot_instance.get_command(target_name)
+        if cmd is not None:
+            bot_instance.all_commands[alias] = cmd
+
+
+
 class AetherBot(commands.Bot):
     async def setup_hook(self):
         try:
