@@ -1,5 +1,4 @@
 from core import *
-from economy_games import RPG_PETS
 
 # =========================================
 # PUBLIC COMMANDS
@@ -378,6 +377,7 @@ async def voicetime(ctx, member: discord.Member = None):
     embed.set_footer(text="ΛΞTHERBØT • VOICE TRACKER")
 
     await ctx.send(embed=embed)
+
 
 
 # =========================================
@@ -1480,6 +1480,8 @@ async def ticket_remove(ctx, member: discord.Member):
     await ctx.send(embed=make_econ_embed("✅ MEMBER DIKELUARKAN", f"{member.mention} telah dikeluarkan dari channel ticket ini.", color=ECON_COLOR_ACCENT))
 
 
+
+
 # =========================================
 # GIVEAWAY SYSTEM
 # =========================================
@@ -2045,42 +2047,344 @@ class SelfRoleButton(
             await interaction.response.send_message(f"Gagal mengubah role: {err}", ephemeral=True)
 
 
+def _fetch_guild_panels(guild_id: int):
+    with get_db() as db:
+        return db.execute(
+            "SELECT * FROM role_panels WHERE guild_id = ? ORDER BY id ASC",
+            (str(guild_id),)
+        ).fetchall()
+
+
+def _fetch_panel_items(panel_id: int):
+    with get_db() as db:
+        return db.execute(
+            "SELECT * FROM role_panel_items WHERE panel_id = ? ORDER BY id ASC",
+            (panel_id,)
+        ).fetchall()
+
+
+async def _dispatch_role_panel(guild: discord.Guild, panel_id: int, target_ch: discord.TextChannel) -> tuple[bool, str]:
+    with get_db() as db:
+        p = db.execute(
+            "SELECT * FROM role_panels WHERE id = ? AND guild_id = ?",
+            (panel_id, str(guild.id))
+        ).fetchone()
+    if not p:
+        return False, f"Panel ID `{panel_id}` tidak ditemukan."
+
+    items = _fetch_panel_items(panel_id)
+    if not items:
+        return False, "Panel masih kosong. Pilih role dulu sebelum mengirim."
+
+    view = discord.ui.View(timeout=None)
+    desc_lines = [p["description"], ""]
+    for it in items[:25]:
+        desc_lines.append(f"• <@&{it['role_id']}> — **{it['label']}**")
+        view.add_item(SelfRoleButton(int(it["role_id"]), it["label"]))
+
+    embed = make_econ_embed(f"🎭 {p['title']}", "\n".join(desc_lines), color=ECON_COLOR_ACCENT)
+    if guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+    embed.set_footer(text="ΛΞTHERBØT • Klik tombol di bawah untuk ambil / lepas role")
+
+    try:
+        await target_ch.send(embed=embed, view=view)
+        return True, f"Panel **{p['title']}** berhasil dikirim ke {target_ch.mention}!"
+    except discord.HTTPException as err:
+        return False, f"Gagal mengirim ke {target_ch.mention}: `{err}`"
+
+
+class RolePanelCreateModal(discord.ui.Modal, title="➕ Buat Panel Self-Role Baru"):
+    judul = discord.ui.TextInput(
+        label="Judul Panel",
+        placeholder="Contoh: Pilih Role Game / Notifikasi",
+        max_length=100,
+        required=True,
+    )
+    deskripsi = discord.ui.TextInput(
+        label="Deskripsi (Opsional)",
+        placeholder="Klik tombol di bawah untuk mengambil atau melepas role:",
+        style=discord.TextStyle.paragraph,
+        max_length=300,
+        required=False,
+    )
+
+    def __init__(self, parent_view: "RolePanelBuilderView"):
+        super().__init__()
+        self.parent_view = parent_view
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        title = self.judul.value.strip()[:100]
+        desc = (self.deskripsi.value or "").strip() or "Klik tombol di bawah untuk mengambil atau melepas role:"
+        with get_db_immediate() as db:
+            cur = db.execute(
+                "INSERT INTO role_panels (guild_id, title, description, created_at) VALUES (?, ?, ?, ?)",
+                (str(interaction.guild.id), title, desc, now_utc().isoformat())
+            )
+            pid = cur.lastrowid
+        self.parent_view.active_panel_id = pid
+        self.parent_view.last_action_note = f"✅ Panel baru **{title}** (`ID {pid}`) dibuat. Sekarang pilih role di dropdown!"
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class RolePanelSelectDropdown(discord.ui.Select):
+    def __init__(self, parent_view: "RolePanelBuilderView", panels, active_id: int | None):
+        self.parent_view = parent_view
+        options = []
+        for p in panels[:25]:
+            items = _fetch_panel_items(p["id"])
+            options.append(discord.SelectOption(
+                label=f"#{p['id']} — {p['title']}"[:100],
+                value=str(p["id"]),
+                description=f"{len(items)} role terpasang"[:100],
+                default=(p["id"] == active_id),
+            ))
+        super().__init__(placeholder="📂 Pilih panel yang ingin diatur...", min_values=1, max_values=1, options=options, row=0)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        self.parent_view.active_panel_id = int(self.values[0])
+        self.parent_view.last_action_note = f"📂 Beralih ke Panel ID `{self.parent_view.active_panel_id}`."
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class RolePanelRolePicker(discord.ui.RoleSelect):
+    def __init__(self, parent_view: "RolePanelBuilderView", row: int):
+        self.parent_view = parent_view
+        super().__init__(
+            placeholder="➕ Pilih 1 atau banyak role sekaligus untuk ditambahkan...",
+            min_values=1,
+            max_values=25,
+            row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+
+        guild = interaction.guild
+        if self.parent_view.active_panel_id is None:
+            with get_db_immediate() as db:
+                cur = db.execute(
+                    "INSERT INTO role_panels (guild_id, title, description, created_at) VALUES (?, ?, ?, ?)",
+                    (str(guild.id), "Pilih Role Kamu", "Klik tombol di bawah untuk mengambil atau melepas role:", now_utc().isoformat())
+                )
+                self.parent_view.active_panel_id = cur.lastrowid
+
+        pid = self.parent_view.active_panel_id
+        existing = _fetch_panel_items(pid)
+        existing_ids = {int(it["role_id"]) for it in existing}
+        me = guild.me
+
+        added, skipped = [], []
+        slots_left = max(0, 25 - len(existing_ids))
+        for role in self.values:
+            if role.is_default() or role.managed:
+                skipped.append(f"{role.name} (role sistem)")
+                continue
+            if me and role >= me.top_role:
+                skipped.append(f"{role.name} (posisi role di atas bot)")
+                continue
+            if role.id in existing_ids:
+                skipped.append(f"{role.name} (sudah ada)")
+                continue
+            if slots_left <= 0:
+                skipped.append(f"{role.name} (panel penuh maks 25)")
+                continue
+            with get_db_immediate() as db:
+                db.execute(
+                    """INSERT INTO role_panel_items (panel_id, role_id, label)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(panel_id, role_id) DO UPDATE SET label = excluded.label""",
+                    (pid, str(role.id), role.name[:80])
+                )
+            existing_ids.add(role.id)
+            slots_left -= 1
+            added.append(role.mention)
+
+        notes = []
+        if added:
+            notes.append(f"✅ Ditambahkan: {', '.join(added)}")
+        if skipped:
+            notes.append(f"⚠️ Dilewati: {', '.join(skipped[:5])}")
+        self.parent_view.last_action_note = "\n".join(notes) if notes else "Tidak ada perubahan."
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class RolePanelChannelPicker(discord.ui.ChannelSelect):
+    def __init__(self, parent_view: "RolePanelBuilderView", row: int):
+        self.parent_view = parent_view
+        super().__init__(
+            placeholder="📨 Pilih channel untuk langsung kirim panel...",
+            channel_types=[discord.ChannelType.text, discord.ChannelType.news],
+            min_values=1,
+            max_values=1,
+            row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if self.parent_view.active_panel_id is None:
+            return await interaction.response.send_message("❌ Buat panel & pilih role dulu.", ephemeral=True)
+        target_ch = interaction.guild.get_channel(self.values[0].id)
+        if target_ch is None:
+            return await interaction.response.send_message("❌ Channel tidak ditemukan.", ephemeral=True)
+        ok, msg = await _dispatch_role_panel(interaction.guild, self.parent_view.active_panel_id, target_ch)
+        self.parent_view.last_action_note = f"{'📨' if ok else '❌'} {msg}"
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class RolePanelBuilderView(discord.ui.View):
+    def __init__(self, guild: discord.Guild, author_id: int, active_panel_id: int | None = None):
+        super().__init__(timeout=180)
+        self.guild = guild
+        self.author_id = author_id
+        panels = _fetch_guild_panels(guild.id)
+        if active_panel_id is not None and any(p["id"] == active_panel_id for p in panels):
+            self.active_panel_id = active_panel_id
+        elif panels:
+            self.active_panel_id = panels[-1]["id"]
+        else:
+            self.active_panel_id = None
+        self.last_action_note = ""
+        self._refresh_components()
+
+    def _refresh_components(self):
+        self.clear_items()
+        panels = _fetch_guild_panels(self.guild.id)
+        if panels and (self.active_panel_id is None or not any(p["id"] == self.active_panel_id for p in panels)):
+            self.active_panel_id = panels[-1]["id"]
+        elif not panels:
+            self.active_panel_id = None
+
+        row_offset = 0
+        if panels:
+            self.add_item(RolePanelSelectDropdown(self, panels, self.active_panel_id))
+            row_offset = 1
+
+        self.add_item(RolePanelRolePicker(self, row=row_offset))
+        self.add_item(RolePanelChannelPicker(self, row=row_offset + 1))
+
+        btn_row = row_offset + 2
+        btn_new = discord.ui.Button(label="➕ Buat Panel Baru", style=discord.ButtonStyle.primary, row=btn_row)
+        btn_new.callback = self._on_new_panel
+        self.add_item(btn_new)
+
+        btn_send_here = discord.ui.Button(
+            label="📨 Kirim di Sini",
+            style=discord.ButtonStyle.success,
+            disabled=(self.active_panel_id is None),
+            row=btn_row,
+        )
+        btn_send_here.callback = self._on_send_here
+        self.add_item(btn_send_here)
+
+        btn_clear = discord.ui.Button(
+            label="🧹 Reset Role",
+            style=discord.ButtonStyle.secondary,
+            disabled=(self.active_panel_id is None),
+            row=btn_row,
+        )
+        btn_clear.callback = self._on_clear_roles
+        self.add_item(btn_clear)
+
+        btn_del = discord.ui.Button(
+            label="🗑️ Hapus Panel",
+            style=discord.ButtonStyle.danger,
+            disabled=(self.active_panel_id is None),
+            row=btn_row,
+        )
+        btn_del.callback = self._on_delete_panel
+        self.add_item(btn_del)
+
+    def build_embed(self) -> discord.Embed:
+        panels = _fetch_guild_panels(self.guild.id)
+        active = next((p for p in panels if p["id"] == self.active_panel_id), None)
+
+        if active:
+            items = _fetch_panel_items(active["id"])
+            roles_txt = ", ".join(f"<@&{it['role_id']}>" for it in items) if items else "*Belum ada role — pilih lewat dropdown di bawah*"
+            status_block = (
+                f"**Panel Aktif:** #{active['id']} — **{active['title']}**\n"
+                f"**Role Terpasang ({len(items)}/25):** {roles_txt}"
+            )
+        else:
+            status_block = (
+                "**Belum ada panel role.**\n"
+                "Klik **➕ Buat Panel Baru**, atau langsung pilih role di dropdown bawah untuk membuat panel otomatis!"
+            )
+
+        desc = (
+            "Atur Self-Role cukup lewat dropdown & tombol di bawah (tanpa perlu ketik perintah panjang):\n"
+            "1️⃣ **Pilih Role** dari dropdown (bisa pilih banyak sekaligus)\n"
+            "2️⃣ **Pilih Channel** untuk langsung kirim panel, atau klik **📨 Kirim di Sini**\n\n"
+            f"{status_block}\n\n"
+            "⚠️ *Pastikan posisi role **ΛΞTHERBØT** berada di atas role target di Server Settings → Roles.*"
+        )
+        if self.last_action_note:
+            desc += f"\n\n{self.last_action_note}"
+
+        embed = make_econ_embed("🎭 SELF-ROLE PANEL BUILDER", desc, color=ECON_COLOR_PRIMARY)
+        embed.set_footer(text=f"Total Panel: {len(panels)} • Perintah cepat: !rp")
+        return embed
+
+    async def _on_new_panel(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        await interaction.response.send_modal(RolePanelCreateModal(self))
+
+    async def _on_send_here(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if self.active_panel_id is None:
+            return await interaction.response.send_message("❌ Belum ada panel aktif.", ephemeral=True)
+        ok, msg = await _dispatch_role_panel(self.guild, self.active_panel_id, interaction.channel)
+        self.last_action_note = f"{'📨' if ok else '❌'} {msg}"
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_clear_roles(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if self.active_panel_id is None:
+            return await interaction.response.send_message("❌ Belum ada panel aktif.", ephemeral=True)
+        with get_db_immediate() as db:
+            db.execute("DELETE FROM role_panel_items WHERE panel_id = ?", (self.active_panel_id,))
+        self.last_action_note = f"🧹 Semua role di Panel ID `{self.active_panel_id}` dikosongkan."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_delete_panel(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("🔒 Khusus Administrator.", ephemeral=True)
+        if self.active_panel_id is None:
+            return await interaction.response.send_message("❌ Belum ada panel aktif.", ephemeral=True)
+        pid = self.active_panel_id
+        with get_db_immediate() as db:
+            db.execute("DELETE FROM role_panels WHERE id = ? AND guild_id = ?", (pid, str(self.guild.id)))
+            db.execute("DELETE FROM role_panel_items WHERE panel_id = ?", (pid,))
+        self.active_panel_id = None
+        self.last_action_note = f"🗑️ Panel ID `{pid}` dihapus."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+
 @bot.group(name="rolepanel", aliases=["rp"], invoke_without_command=True)
 @commands.has_permissions(administrator=True)
 async def rolepanel_cmd(ctx):
-    """Kelola panel Self-Role dengan tombol (Admin)."""
+    """Kelola panel Self-Role interaktif dengan tombol & dropdown (Admin)."""
     if ctx.guild is None:
         return
-    with get_db() as db:
-        panels = db.execute(
-            "SELECT * FROM role_panels WHERE guild_id = ? ORDER BY id ASC",
-            (str(ctx.guild.id),)
-        ).fetchall()
-    embed = make_econ_embed(
-        "🎭 SELF-ROLE PANEL",
-        "Buat panel tombol agar member bisa memilih role sendiri (misal notifikasi Update Robux atau role Game).",
-        color=ECON_COLOR_PRIMARY
-    )
-    if panels:
-        for p in panels:
-            with get_db() as db:
-                items = db.execute("SELECT role_id, label FROM role_panel_items WHERE panel_id = ?", (p["id"],)).fetchall()
-            roles_txt = ", ".join(f"<@&{it['role_id']}>" for it in items) if items else "Belum ada role"
-            embed.add_field(name=f"ID `{p['id']}` — {p['title']}", value=roles_txt, inline=False)
-    else:
-        embed.add_field(name="Belum Ada Panel", value="Buat dulu dengan `!rolepanel create <judul>`", inline=False)
-
-    embed.add_field(
-        name="Cara Setup",
-        value=(
-            "1. `!rolepanel create <judul>` — Buat panel baru\n"
-            "2. `!rolepanel add <id> <@role> [label]` — Tambah tombol role\n"
-            "3. `!rolepanel send <id> [#channel]` — Kirim panel ke channel\n"
-            "• Lainnya: `!rolepanel remove <id> <@role>`, `!rolepanel delete <id>`"
-        ),
-        inline=False
-    )
-    await ctx.send(embed=embed)
+    view = RolePanelBuilderView(ctx.guild, ctx.author.id)
+    await ctx.send(embed=view.build_embed(), view=view)
 
 
 @rolepanel_cmd.command(name="create")
@@ -2094,11 +2398,9 @@ async def rolepanel_create(ctx, *, judul: str):
             (str(ctx.guild.id), title, "Klik tombol di bawah untuk mengambil atau melepas role:", now_utc().isoformat())
         )
         pid = cur.lastrowid
-    await ctx.send(embed=make_econ_embed(
-        "✅ PANEL ROLE DIBUAT",
-        f"ID: **`{pid}`** | Judul: **{title}**\nTambahkan role dengan `!rolepanel add {pid} @Role`.",
-        color=ECON_COLOR_ACCENT
-    ))
+    view = RolePanelBuilderView(ctx.guild, ctx.author.id, active_panel_id=pid)
+    view.last_action_note = f"✅ Panel **{title}** (`ID {pid}`) siap! Pilih role lewat dropdown di bawah."
+    await ctx.send(embed=view.build_embed(), view=view)
 
 
 @rolepanel_cmd.command(name="add")
@@ -2145,27 +2447,11 @@ async def rolepanel_remove(ctx, panel_id: int, role: discord.Role):
 async def rolepanel_send(ctx, panel_id: int, channel: discord.TextChannel = None):
     """Kirim panel Self-Role ke channel."""
     target_ch = channel or ctx.channel
-    with get_db() as db:
-        p = db.execute("SELECT * FROM role_panels WHERE id = ? AND guild_id = ?", (panel_id, str(ctx.guild.id))).fetchone()
-        items = db.execute("SELECT * FROM role_panel_items WHERE panel_id = ? ORDER BY id ASC", (panel_id,)).fetchall()
-    if not p:
-        return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Panel ID `{panel_id}` tidak ditemukan.", ECON_COLOR_ERROR))
-    if not items:
-        return await ctx.send(embed=make_econ_embed("❌ PANEL KOSONG", f"Tambahkan role dulu dengan `!rolepanel add {panel_id} @Role`.", ECON_COLOR_ERROR))
-
-    view = discord.ui.View(timeout=None)
-    desc_lines = [p["description"], ""]
-    for it in items[:25]:
-        desc_lines.append(f"• <@&{it['role_id']}> — **{it['label']}**")
-        view.add_item(SelfRoleButton(int(it["role_id"]), it["label"]))
-
-    embed = make_econ_embed(f"🎭 {p['title']}", "\n".join(desc_lines), color=ECON_COLOR_ACCENT)
-    if ctx.guild.icon:
-        embed.set_thumbnail(url=ctx.guild.icon.url)
-    embed.set_footer(text="ΛΞTHERBØT • Self-Role System")
-    await target_ch.send(embed=embed, view=view)
+    ok, msg = await _dispatch_role_panel(ctx.guild, panel_id, target_ch)
+    if not ok:
+        return await ctx.send(embed=make_econ_embed("❌ GAGAL", msg, ECON_COLOR_ERROR))
     if target_ch.id != ctx.channel.id:
-        await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", f"Panel role dikirim ke {target_ch.mention}.", color=ECON_COLOR_ACCENT))
+        await ctx.send(embed=make_econ_embed("✅ PANEL TERKIRIM", msg, color=ECON_COLOR_ACCENT))
 
 
 @rolepanel_cmd.command(name="delete", aliases=["hapus"])
@@ -2179,6 +2465,8 @@ async def rolepanel_delete(ctx, panel_id: int):
     if cur.rowcount == 0:
         return await ctx.send(embed=make_econ_embed("❌ TIDAK DITEMUKAN", f"Panel ID `{panel_id}` tidak ditemukan.", ECON_COLOR_ERROR))
     await ctx.send(embed=make_econ_embed("✅ PANEL DIHAPUS", f"Panel ID `{panel_id}` telah dihapus.", color=ECON_COLOR_ACCENT))
+
+
 
 
 # =========================================
@@ -2563,6 +2851,8 @@ async def suggestadmin_approve(ctx, suggestion_id: int, *, catatan: str = None):
 async def suggestadmin_reject(ctx, suggestion_id: int, *, catatan: str = None):
     """Tandai saran sebagai Ditolak."""
     await _update_suggestion_status(ctx, suggestion_id, "rejected", catatan)
+
+
 
 
 # =========================================
