@@ -670,11 +670,13 @@ async def on_voice_state_update(member, before, after):
     await handle_tempvoice_update(member, before, after)
 
 
-
-
 @autodetect.error
 async def autodetect_error(ctx, error):
     if isinstance(error, commands.MissingPermissions):
         return await ctx.send(
             "🔒 Hanya administrator server yang bisa mengatur Auto Detect."
-          )
+        )
+    logger.exception("Auto Detect command error: %s", error)
+    await ctx.send(
+        "Terjadi kesalahan saat mengatur Auto Detect."
+                                    )
