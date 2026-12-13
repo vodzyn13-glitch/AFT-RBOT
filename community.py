@@ -1,4 +1,5 @@
 from core import *
+from economy_games import RPG_PETS
 
 # =========================================
 # PUBLIC COMMANDS
@@ -377,7 +378,6 @@ async def voicetime(ctx, member: discord.Member = None):
     embed.set_footer(text="ΛΞTHERBØT • VOICE TRACKER")
 
     await ctx.send(embed=embed)
-
 
 
 # =========================================
@@ -1480,8 +1480,6 @@ async def ticket_remove(ctx, member: discord.Member):
     await ctx.send(embed=make_econ_embed("✅ MEMBER DIKELUARKAN", f"{member.mention} telah dikeluarkan dari channel ticket ini.", color=ECON_COLOR_ACCENT))
 
 
-
-
 # =========================================
 # GIVEAWAY SYSTEM
 # =========================================
@@ -2183,8 +2181,6 @@ async def rolepanel_delete(ctx, panel_id: int):
     await ctx.send(embed=make_econ_embed("✅ PANEL DIHAPUS", f"Panel ID `{panel_id}` telah dihapus.", color=ECON_COLOR_ACCENT))
 
 
-
-
 # =========================================
 # AFK SYSTEM
 # =========================================
@@ -2567,8 +2563,6 @@ async def suggestadmin_approve(ctx, suggestion_id: int, *, catatan: str = None):
 async def suggestadmin_reject(ctx, suggestion_id: int, *, catatan: str = None):
     """Tandai saran sebagai Ditolak."""
     await _update_suggestion_status(ctx, suggestion_id, "rejected", catatan)
-
-
 
 
 # =========================================
