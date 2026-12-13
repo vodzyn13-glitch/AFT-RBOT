@@ -466,6 +466,10 @@ async def on_ready():
     if not process_birthdays.is_running():
         process_birthdays.start()
 
+    logger.info(
+        "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
+        "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
+    )
     logger.info("================================")
 
 
@@ -479,11 +483,6 @@ async def on_guild_join(guild: discord.Guild):
 async def on_guild_update(before: discord.Guild, after: discord.Guild):
     if before.name != after.name and is_auto_brand_enabled(after.id):
         await sync_bot_guild_nickname(after)
-    logger.info(
-        "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
-        "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
-    )
-    logger.info("================================")
 
 
 @bot.event
@@ -693,4 +692,4 @@ async def autodetect_error(ctx, error):
     if isinstance(error, commands.MissingPermissions):
         return await ctx.send(
             "🔒 Hanya administrator server yang bisa mengatur Auto Detect."
-                        )
+        )
