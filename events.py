@@ -693,3 +693,24 @@ async def autodetect_error(ctx, error):
         return await ctx.send(
             "🔒 Hanya administrator server yang bisa mengatur Auto Detect."
         )
+
+
+@bot.listen("on_member_join")
+async def on_member_join_intro_prompt(member: discord.Member):
+    if member.bot or is_server_blacklisted(member.guild.id):
+        return
+    from community import get_intro_settings, build_intro_panel_embed, build_intro_panel_view
+    cfg = get_intro_settings(member.guild.id)
+    if not cfg.get("auto_on_join") or not cfg.get("channel_id"):
+        return
+    ch = member.guild.get_channel(int(cfg["channel_id"]))
+    if ch is None:
+        return
+    try:
+        await ch.send(
+            content=f"Halo {member.mention}! Selamat datang di **{member.guild.name}**, isi intro dulu yuk ☺️",
+            embed=build_intro_panel_embed(member.guild),
+            view=build_intro_panel_view(),
+        )
+    except discord.HTTPException:
+        pass
