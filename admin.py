@@ -2965,6 +2965,72 @@ SERVER_BUILD_TEMPLATES = {
             },
         ],
     },
+    "clan_chaos": {
+        "name": "Clan & Nongkrong (Chaos Style)",
+        "emoji": "🔥",
+        "desc": "6 kategori, 22 channel: Staff Private, Info Rules, Welcome/Intro, Yapping, Share/Mabar & Voice.",
+        "categories": [
+            {
+                "name": "SISTEM & STAFF",
+                "readonly": True,
+                "private": True,
+                "channels": [
+                    ("text", "🤖", "bot-control"),
+                    ("text", "🛡️", "mod-log"),
+                    ("text", "📩", "saran-report"),
+                ],
+            },
+            {
+                "name": "INFO & RULES",
+                "readonly": True,
+                "channels": [
+                    ("text", "📜", "rules-clan"),
+                    ("text", "📢", "pengumuman"),
+                    ("text", "🖥️", "interface"),
+                    ("text", "🎭", "req-role"),
+                ],
+            },
+            {
+                "name": "WELCOME & MEMBER",
+                "readonly": False,
+                "channels": [
+                    ("text", "👋", "welcome"),
+                    ("text", "🚪", "goodbye"),
+                    ("text", "⚜️", "intro-member"),
+                ],
+            },
+            {
+                "name": "YAPPING & NONGKRONG",
+                "readonly": False,
+                "channels": [
+                    ("text", "💬", "typing-santai"),
+                    ("text", "🔥", "typing-with-brondong"),
+                    ("text", "😂", "meme-clip"),
+                    ("text", "👾", "bot-spam"),
+                ],
+            },
+            {
+                "name": "SHARE & MABAR",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎮", "share-link-mabar"),
+                    ("text", "🤝", "cari-tim"),
+                    ("text", "🎬", "share-video-foto"),
+                    ("text", "🎵", "code-musik"),
+                    ("text", "🔗", "share-link-undangan"),
+                ],
+            },
+            {
+                "name": "VOICE & TEMPVOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "☕", "Lounge Santai"),
+                    ("voice", "➕", "Creator Channel"),
+                    ("voice", "🔥", "INDIKOS {SERVER}"),
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -3107,11 +3173,17 @@ class ServerBuilderView(discord.ui.View):
         preview_lines = []
         for cat in tpl["categories"]:
             cat_title = _format_build_category(cat["name"], self.guild.name, self.style_key)
-            lock_tag = " *(Read-Only)*" if (cat["readonly"] and self.readonly_info) else ""
+            if cat.get("private"):
+                lock_tag = " *(Private Staff)*"
+            elif cat["readonly"] and self.readonly_info:
+                lock_tag = " *(Read-Only)*"
+            else:
+                lock_tag = ""
             preview_lines.append(f"**📁 {cat_title}**{lock_tag}")
             for ch_type, emoji, slug in cat["channels"]:
                 is_vc = (ch_type == "voice")
-                ch_name = _format_build_channel(emoji, slug, self.style_key, is_vc)
+                slug_resolved = slug.replace("{SERVER}", self.guild.name)
+                ch_name = _format_build_channel(emoji, slug_resolved, self.style_key, is_vc)
                 icon = "🔊" if is_vc else "#"
                 preview_lines.append(f"  `{icon}` `{ch_name}`")
 
@@ -3158,7 +3230,12 @@ class ServerBuilderView(discord.ui.View):
             cat_name = _format_build_category(cat_cfg["name"], guild.name, self.style_key)
             category = existing_cats.get(cat_name.casefold())
             overwrites = discord.utils.MISSING
-            if cat_cfg["readonly"] and self.readonly_info:
+            if cat_cfg.get("private"):
+                overwrites = {
+                    guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                    guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True, manage_channels=True),
+                }
+            elif cat_cfg["readonly"] and self.readonly_info:
                 overwrites = {
                     guild.default_role: discord.PermissionOverwrite(send_messages=False, add_reactions=True),
                     guild.me: discord.PermissionOverwrite(send_messages=True, embed_links=True, manage_channels=True),
@@ -3183,7 +3260,8 @@ class ServerBuilderView(discord.ui.View):
             existing_in_cat = {c.name.casefold() for c in category.channels}
             for ch_type, emoji, slug in cat_cfg["channels"]:
                 is_vc = (ch_type == "voice")
-                ch_name = _format_build_channel(emoji, slug, self.style_key, is_vc)
+                slug_resolved = slug.replace("{SERVER}", guild.name)
+                ch_name = _format_build_channel(emoji, slug_resolved, self.style_key, is_vc)
                 if ch_name.casefold() in existing_in_cat:
                     skipped_chs += 1
                     continue
