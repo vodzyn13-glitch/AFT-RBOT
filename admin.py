@@ -386,7 +386,7 @@ async def announceupdate(ctx, *, pesan: str):
     await ctx.send(embed=summary)
 
 
-@bot.command(name="globalannounce", aliases=["broadcastupdate"])
+@bot.command(name="globalannounce", aliases=["broadcastupdate"], hidden=True)
 @is_developer()
 async def globalannounce(ctx, *, pesan: str):
     """Broadcast pengumuman global ke semua server yang mengaktifkan update channel (Developer-only)."""
@@ -631,17 +631,21 @@ class DevConsoleView(discord.ui.View):
     def _sync_buttons(self):
         self.clear_items()
 
+        btn_stability = discord.ui.Button(label="🛡️ Stability & Backup", style=discord.ButtonStyle.success, row=0)
+        btn_stability.callback = self._on_stability_check
+        self.add_item(btn_stability)
+
         btn_remote = discord.ui.Button(label="🎛️ Kontrol Server & Bot", style=discord.ButtonStyle.primary, row=0)
         btn_remote.callback = self._on_remote
         self.add_item(btn_remote)
 
-        btn_bl = discord.ui.Button(label="🚫 Daftar Blacklist", style=discord.ButtonStyle.secondary, row=0)
-        btn_bl.callback = self._on_blacklist_list
-        self.add_item(btn_bl)
-
-        btn_bcast = discord.ui.Button(label="📢 Broadcast Update", style=discord.ButtonStyle.success, row=0)
+        btn_bcast = discord.ui.Button(label="📢 Broadcast Global", style=discord.ButtonStyle.primary, row=0)
         btn_bcast.callback = self._on_broadcast
         self.add_item(btn_bcast)
+
+        btn_bl = discord.ui.Button(label="🚫 Daftar Blacklist", style=discord.ButtonStyle.secondary, row=1)
+        btn_bl.callback = self._on_blacklist_list
+        self.add_item(btn_bl)
 
         m_on = is_maintenance_mode()
         btn_maint = discord.ui.Button(
@@ -656,13 +660,17 @@ class DevConsoleView(discord.ui.View):
         btn_time.callback = self._on_time_level
         self.add_item(btn_time)
 
-        btn_stats = discord.ui.Button(label="📊 Status Sistem", style=discord.ButtonStyle.secondary, row=1)
-        btn_stats.callback = self._on_sys_stats
-        self.add_item(btn_stats)
-
         btn_settings = discord.ui.Button(label="⚙️ Pengaturan Server (DM)", style=discord.ButtonStyle.primary, row=2)
         btn_settings.callback = self._on_dev_settings
         self.add_item(btn_settings)
+
+        btn_sync = discord.ui.Button(label="🔥 Sync Emoji Api & Cincin", style=discord.ButtonStyle.secondary, row=2)
+        btn_sync.callback = self._on_sync_emojis
+        self.add_item(btn_sync)
+
+        btn_stats = discord.ui.Button(label="📊 Status Sistem", style=discord.ButtonStyle.secondary, row=2)
+        btn_stats.callback = self._on_sys_stats
+        self.add_item(btn_stats)
 
     def build_embed(self) -> discord.Embed:
         m_txt = "🔴 **ON** (Hanya Developer yang bisa akses)" if is_maintenance_mode() else "🟢 **OFF** (Normal)"
@@ -680,20 +688,21 @@ class DevConsoleView(discord.ui.View):
             timestamp=now_utc()
         )
         embed.add_field(
-            name="🎛️ Kontrol Cepat via Tombol (DM Ready)",
+            name="🎛️ Semua Fitur Developer (1 Menu Terpusat)",
             value=(
-                "• **Kontrol Server & Bot** — pilih server, kick bot 1-per-1, atau blacklist\n"
-                "• **Broadcast Update** — kirim pengumuman ke semua server aktif\n"
-                "• **Maintenance Mode** — hentikan sementara akses user di semua server\n"
-                "• **Atur Jam / Level** — ubah jam voice/level owner di server mana pun"
+                "• **🛡️ Stability & Backup** — audit 150+ command, SQLite, permission & backup DB\n"
+                "• **🎛️ Kontrol Server & Bot** — remote server, kick bot, atau kelola server dari DM\n"
+                "• **📢 Broadcast Global** — kirim update ke semua server aktif (`!globalannounce`)\n"
+                "• **🚫 Daftar Blacklist & 🛠️ Maintenance** — blokir server / kunci akses sementara\n"
+                "• **⏱️ Atur Jam / Level & 🔥 Sync Emoji** — kelola voice, level & emoji animasi"
             ),
             inline=False
         )
         embed.add_field(
-            name="⌨️ Perintah Teks Developer",
+            name="⌨️ Shortcut Perintah Rahasia Developer",
             value=(
-                "`!dmcontrol [server_id]` • `!blacklistserver <id> [alasan]` • `!unblacklistserver <id>`\n"
-                "`!settime <jam>` • `!addtime <jam>` • `!setlevel <level>` • `!announceupdate <Judul | Isi>`"
+                "`!devcheck` • `!globalannounce` • `!dmcontrol [id]` • `!devsettings`\n"
+                "`!blacklistserver <id>` • `!unblacklistserver <id>` • `!settime` • `!setlevel` • `!syncfire`"
             ),
             inline=False
         )
@@ -783,7 +792,29 @@ class DevConsoleView(discord.ui.View):
         await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=(interaction.guild is not None))
 
 
-@bot.command(name="dev", aliases=["developer"])
+
+    async def _on_stability_check(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        await interaction.response.defer(ephemeral=(interaction.guild is not None))
+        from dev_diagnostics import run_full_diagnostics, DevDiagnosticView
+        pages = await run_full_diagnostics(bot, interaction.guild, auto_backup=True)
+        dview = DevDiagnosticView(bot, interaction.user.id, pages)
+        await interaction.followup.send(embed=pages[0], view=dview, ephemeral=(interaction.guild is not None))
+
+    async def _on_sync_emojis(self, interaction: discord.Interaction):
+        if interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        await interaction.response.defer(ephemeral=(interaction.guild is not None))
+        from streak_emojis import sync_streak_application_emojis
+        synced = await sync_streak_application_emojis(bot, force=True)
+        await interaction.followup.send(
+            f"✅ **Sinkronisasi Emoji Selesai!** `{len(synced)}` emotikon animasi (Api Streak + Api Beku + Cincin Nikah) aktif.",
+            ephemeral=(interaction.guild is not None),
+        )
+
+
+@bot.command(name="dev", aliases=["developer"], hidden=True)
 @is_developer()
 async def developer_console(ctx):
     """[Owner] Panel kontrol Developer interaktif (berfungsi di DM & Server, khusus Owner)."""
@@ -791,7 +822,7 @@ async def developer_console(ctx):
     await ctx.send(embed=view.build_embed(), view=view)
 
 
-@bot.command(name="settime")
+@bot.command(name="settime", hidden=True)
 @is_developer()
 async def settime(ctx, hours: float):
     if ctx.guild is None:
@@ -823,7 +854,7 @@ async def settime(ctx, hours: float):
     )
 
 
-@bot.command(name="addtime")
+@bot.command(name="addtime", hidden=True)
 @is_developer()
 async def addtime(ctx, hours: float):
     if ctx.guild is None:
@@ -858,7 +889,7 @@ async def addtime(ctx, hours: float):
     )
 
 
-@bot.command(name="setlevel")
+@bot.command(name="setlevel", hidden=True)
 @is_developer()
 async def setlevel(ctx, level: int):
     if ctx.guild is None:
@@ -1608,7 +1639,7 @@ async def stylechannels_undo(ctx):
 # SERVER BLACKLIST COMMANDS (OWNER ONLY)
 # =========================================
 
-@bot.command(name="blacklistserver", aliases=["blserver", "serverbl"])
+@bot.command(name="blacklistserver", aliases=["blserver", "serverbl"], hidden=True)
 @is_developer()
 async def blacklist_server_command(ctx, guild_id: str = None, *, alasan: str = "Melanggar ketentuan penggunaan ΛΞTHERBØT"):
     """[Owner] Blacklist server agar bot tidak bisa digunakan & semua sistem berhenti di server tersebut."""
@@ -1658,7 +1689,7 @@ async def blacklist_server_command(ctx, guild_id: str = None, *, alasan: str = "
     await ctx.send(embed=embed)
 
 
-@bot.command(name="unblacklistserver", aliases=["unblserver", "serverunbl"])
+@bot.command(name="unblacklistserver", aliases=["unblserver", "serverunbl"], hidden=True)
 @is_developer()
 async def unblacklist_server_command(ctx, guild_id: str = None):
     """[Owner] Hapus server dari daftar blacklist agar bot bisa digunakan kembali."""
@@ -1685,7 +1716,7 @@ async def unblacklist_server_command(ctx, guild_id: str = None):
     ))
 
 
-@bot.command(name="blacklistlist", aliases=["bllist", "serverbllist"])
+@bot.command(name="blacklistlist", aliases=["bllist", "serverbllist"], hidden=True)
 @is_developer()
 async def blacklist_list_command(ctx):
     """[Owner] Lihat daftar seluruh server yang sedang diblacklist."""
@@ -2144,7 +2175,7 @@ class ResetLeaderboardMenuView(discord.ui.View):
         self.add_item(ResetLeaderboardMenuButton(author_id, "all", "Reset Semua Leaderboard", "🔥", discord.ButtonStyle.danger, row=1))
 
 
-@bot.command(name="resetleaderboard", aliases=["resetlb", "clearlb"])
+@bot.command(name="resetleaderboard", aliases=["resetlb", "clearlb"], hidden=True)
 @is_developer()
 async def reset_leaderboard_command(ctx):
     """[Developer] Reset data leaderboard (Voice, AETH Cash, RPG, Couple, atau Semua)."""
@@ -2159,7 +2190,7 @@ async def reset_leaderboard_command(ctx):
     await ctx.send(embed=embed, view=ResetLeaderboardMenuView(ctx.author.id))
 
 
-@bot.command(name="remotebots", aliases=["dmcontrol", "servercontrol", "kickbot"])
+@bot.command(name="remotebots", aliases=["dmcontrol", "servercontrol", "kickbot"], hidden=True)
 @is_developer()
 async def remote_bots_command(ctx, guild_id: str = None):
     """[Owner] Panel interaktif via DM/Server untuk memilih & meng-kick bot/member satu per satu di server target."""
@@ -2482,7 +2513,7 @@ class DevSettingsView(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
 
-@bot.command(name="devsettings", aliases=["dmsettings", "serversettings"])
+@bot.command(name="devsettings", aliases=["dmsettings", "serversettings"], hidden=True)
 @is_developer()
 async def dev_settings_command(ctx, guild_id: str = None):
     """[Developer] Pengaturan fitur per-server (Auto Detect, Welcome, Goodbye, Blacklist) dari DM atau Server."""
