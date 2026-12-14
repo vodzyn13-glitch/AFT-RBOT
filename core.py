@@ -656,14 +656,21 @@ def init_database():
             last_completed_date TEXT,
             freeze_count INTEGER NOT NULL DEFAULT 1,
             relation_label TEXT,
+            interaction_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT,
             status TEXT NOT NULL DEFAULT 'active',
             updated_at TEXT NOT NULL,
             PRIMARY KEY (guild_id, user1_id, user2_id)
         )""")
-        try:
-            db.execute("ALTER TABLE pair_streaks ADD COLUMN relation_label TEXT")
-        except sqlite3.OperationalError:
-            pass
+        for col_sql in (
+            "ALTER TABLE pair_streaks ADD COLUMN relation_label TEXT",
+            "ALTER TABLE pair_streaks ADD COLUMN interaction_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE pair_streaks ADD COLUMN created_at TEXT",
+        ):
+            try:
+                db.execute(col_sql)
+            except sqlite3.OperationalError:
+                pass
 
         db.execute("""CREATE TABLE IF NOT EXISTS marriages (
             user_id TEXT PRIMARY KEY,
@@ -3873,4 +3880,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-    ]
+        ]
