@@ -4131,10 +4131,19 @@ async def record_pair_streak_activity(
                         ),
                         color=tier_color,
                     )
+                    from streak_emojis import build_streak_card_file
+                    m1 = guild.get_member(u1_id)
+                    m2 = guild.get_member(u2_id)
+                    row_now = _get_pair_streak(guild.id, u1_id, u2_id)
+                    rel_now = row_now["relation_label"] if row_now and "relation_label" in row_now.keys() else None
+                    card_file = await build_streak_card_file(m1, m2, new_cnt, tier_name, rel_now) if (m1 and m2) else None
+                    send_kwargs = {"embed": emb}
+                    if card_file:
+                        emb.set_image(url="attachment://streak_card.gif")
+                        send_kwargs["file"] = card_file
                     if new_cnt == 3:
-                        await channel.send(embed=emb, view=StreakRelationView(guild.id, u1_id, u2_id))
-                    else:
-                        await channel.send(embed=emb)
+                        send_kwargs["view"] = StreakRelationView(guild.id, u1_id, u2_id, rel_now)
+                    await channel.send(**send_kwargs)
                 elif used_frz:
                     await channel.send(
                         f"🧊 **Streak Freeze** menyelamatkan api <@{u1_id}> × <@{u2_id}>! Sekarang **{badge} {new_cnt} hari ({tier_name})**.",
@@ -4191,6 +4200,14 @@ class StreakInviteView(discord.ui.View):
             ),
             color=ECON_COLOR_ACCENT,
         )
+        from streak_emojis import build_streak_card_file
+        u_sender = interaction.guild.get_member(self.sender_id) if interaction.guild else None
+        if u_sender is not None:
+            card_file = await build_streak_card_file(u_sender, interaction.user, 1, "STARTER", None)
+            if card_file:
+                emb.set_image(url="attachment://streak_card.gif")
+                await interaction.response.edit_message(embed=emb, attachments=[card_file], view=None)
+                return
         await interaction.response.edit_message(embed=emb, view=None)
 
     @discord.ui.button(label="❌ Tolak", style=discord.ButtonStyle.danger)
@@ -4261,7 +4278,12 @@ async def streak_cmd(ctx, partner: discord.Member = None):
             ),
             color=tier_color,
         )
+        from streak_emojis import build_streak_card_file
+        card_file = await build_streak_card_file(ctx.author, partner, cnt, tier_name, rel_label)
         view = StreakRelationView(ctx.guild.id, ctx.author.id, partner.id, rel_label) if cnt >= 3 else None
+        if card_file:
+            emb.set_image(url="attachment://streak_card.gif")
+            return await ctx.send(embed=emb, file=card_file, view=view)
         return await ctx.send(embed=emb, view=view)
 
     view = StreakInviteView(ctx.guild.id, ctx.author.id, partner.id)
@@ -4277,6 +4299,12 @@ async def streak_cmd(ctx, partner: discord.Member = None):
     )
     await ctx.send(content=partner.mention, embed=emb, view=view)
 
+
+
+@streak_cmd.command(name="profil", aliases=["profile", "card", "kartu"])
+async def streak_profil(ctx, partner: discord.Member):
+    """Lihat kartu profil streak animasi berdua dengan teman/pasangan."""
+    await ctx.invoke(streak_cmd, partner=partner)
 
 @streak_cmd.command(name="list", aliases=["cek", "status"])
 async def streak_list(ctx):
