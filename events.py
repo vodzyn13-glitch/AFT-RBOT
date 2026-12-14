@@ -731,3 +731,19 @@ async def on_message_sticky_intro(message: discord.Message):
     if message.author.id == bot.user.id and message.components:
         return
     await refresh_sticky_intro_panel(message.guild, message.channel, force=False)
+
+
+@bot.listen("on_message")
+async def on_message_pair_streak(message: discord.Message):
+    if message.guild is None or message.author.bot or is_server_blacklisted(message.guild.id):
+        return
+    if not isinstance(message.channel, discord.TextChannel):
+        return
+    from community import record_pair_streak_activity
+    await record_pair_streak_activity(message.guild, message.author.id, message.channel)
+
+
+@bot.listen("on_ready")
+async def on_ready_sync_streak_emojis():
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
