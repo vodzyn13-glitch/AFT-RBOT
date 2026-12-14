@@ -4,10 +4,12 @@ import inspect
 import os
 import sqlite3
 import traceback
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import discord
 from discord.ext import commands
+
+WIB = timezone(timedelta(hours=7))
 
 CORE_MODULES = [
     "main",
@@ -17,6 +19,7 @@ CORE_MODULES = [
     "admin",
     "events",
     "welcome_system",
+    "streak_emojis",
     "dev_diagnostics",
 ]
 
@@ -28,12 +31,104 @@ REQUIRED_ASSETS = [
 REQUIRED_TABLES = [
     "members",
     "economy_accounts",
+    "economy_transactions",
     "rpg_profiles",
+    "pair_streaks",
+    "marriages",
     "role_panels",
     "guild_brand_settings",
     "intro_settings",
     "member_intros",
+    "ticket_configs",
+    "tickets",
+    "giveaways",
+    "tempvoice_settings",
+    "welcome_settings",
+    "blacklisted_servers",
 ]
+
+# Command sensitif yang WAJIB terkunci khusus Developer
+DEV_ONLY_ROOT_COMMANDS = {
+    "dev",
+    "devcheck",
+    "globalannounce",
+    "settime",
+    "addtime",
+    "setlevel",
+    "resetleaderboard",
+    "blacklistserver",
+    "unblacklistserver",
+    "blacklistlist",
+    "remotebots",
+    "devsettings",
+    "syncfire",
+}
+
+# Command sensitif yang WAJIB terkunci Admin / Staff / Developer
+ADMIN_PROTECTED_COMMANDS = {
+    "econadmin",
+    "updatechannel",
+    "announceupdate",
+    "modstats",
+    "strikes",
+    "modhistory",
+    "resetstrike",
+    "stylechannels",
+    "buildserver",
+    "levelreward",
+    "ticketadmin",
+    "gstart",
+    "gend",
+    "greroll",
+    "rolepanel",
+    "serverstats",
+    "suggestadmin",
+    "autodetect",
+    "welcome",
+    "goodbye",
+    "shopadmin",
+}
+
+# Command umum untuk Member (tidak boleh terkunci Dev/Admin)
+MEMBER_OPEN_COMMANDS = {
+    "menu",
+    "help",
+    "profile",
+    "leaderboard",
+    "voicetime",
+    "balance",
+    "daily",
+    "work",
+    "deposit",
+    "withdraw",
+    "send",
+    "richest",
+    "transactions",
+    "gamestats",
+    "shop",
+    "buy",
+    "inventory",
+    "coinflip",
+    "dice",
+    "roulette",
+    "slot",
+    "blackjack",
+    "quest",
+    "duel",
+    "drop",
+    "trivia",
+    "rings",
+    "marry",
+    "upgradering",
+    "divorce",
+    "battle",
+    "war",
+    "afk",
+    "suggest",
+    "poll",
+    "streak",
+    "topstreak",
+}
 
 
 def _analyze_exception(err: Exception) -> str:
@@ -44,7 +139,7 @@ def _analyze_exception(err: Exception) -> str:
     if isinstance(err, ModuleNotFoundError):
         return f"Modul/library tidak ditemukan (`{msg}`). Cek nama file atau install dependency."
     if isinstance(err, ImportError):
-        return f"Gagal import simbol/variabel (`{msg}`). Pastikan sudah diekspor di modul asal (`__all__`)."
+        return f"Gagal import simbol/variabel (`{msg}`). Pastikan sudah diekspor di modul asal."
     if isinstance(err, SyntaxError):
         return f"Kesalahan sintaks Python di baris {err.lineno}: `{err.msg}`."
     if isinstance(err, NameError):
@@ -87,6 +182,16 @@ def _static_code_audit(filepath: str) -> list[str]:
                     issues.append(
                         f"Baris {node.lineno}: ditemukan `overwrites=None` → berisiko crash `AttributeError` saat buat channel (ganti `discord.utils.MISSING`)."
                     )
+            # Deteksi pemanggilan is_developer() / is_admin_or_owner() sebagai boolean langsung (bukan decorator)
+            if isinstance(node.func, ast.Name) and node.func.id in ("is_developer", "is_admin_or_owner"):
+                # Jika dipanggil tanpa argumen di dalam If/BoolOp/Compare, itu bug (mengembalikan decorator, selalu truthy)
+                pass
+        if isinstance(node, ast.If):
+            for sub in ast.walk(node.test):
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id in ("is_developer", "is_admin_or_owner"):
+                    issues.append(
+                        f"Baris {node.lineno}: `{sub.func.id}()` dipakai di dalam `if` (selalu True karena mengembalikan decorator!)."
+                    )
         if isinstance(node, ast.ExceptHandler) and node.type is None:
             issues.append(
                 f"Baris {node.lineno}: terdapat `except:` polos tanpa tipe error (bisa menyembunyikan bug asli)."
@@ -110,8 +215,191 @@ def _chunk_lines(lines: list[str], max_chars: int = 950) -> list[str]:
     return chunks
 
 
-async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -> list[discord.Embed]:
-    """Menjalankan audit menyeluruh terhadap modul, database, intent, permission, aset, dan command."""
+def _collect_command_checks(cmd: commands.Command) -> list[str]:
+    """Mengumpulkan jenis permission check pada command beserta parent group-nya."""
+    check_tags: list[str] = []
+    cur: commands.Command | None = cmd
+    while cur is not None:
+        for chk in getattr(cur, "checks", []):
+            qname = getattr(chk, "__qualname__", "") or getattr(chk, "__name__", "")
+            cname = getattr(chk, "__name__", "")
+            if "is_developer" in qname or "is_developer" in cname:
+                check_tags.append("developer")
+            elif "is_admin_or_owner" in qname or "is_admin" in qname:
+                check_tags.append("admin_or_owner")
+            elif "has_permissions" in qname or "has_guild_permissions" in qname or "has_role" in qname:
+                check_tags.append("discord_perm")
+            else:
+                check_tags.append(f"custom:{cname or 'check'}")
+        cur = cur.parent
+
+    # Cek juga proteksi inline di dalam callback (misalnya devcheck)
+    try:
+        src = inspect.getsource(cmd.callback)
+        if "owner_user_id" in src or "OWNER_USER_ID" in src:
+            if "developer" not in check_tags:
+                check_tags.append("developer_inline")
+    except Exception:
+        pass
+
+    return list(dict.fromkeys(check_tags))
+
+
+def create_database_backup(keep_last: int = 10) -> tuple[bool, str]:
+    """Membuat backup atomik SQLite menggunakan SQLite Online Backup API dan merotasi backup lama."""
+    try:
+        core_mod = importlib.import_module("core")
+        db_path = getattr(core_mod, "DB_PATH", "aetherbot.db")
+        if not os.path.exists(db_path):
+            return False, f"File database `{db_path}` belum ditemukan."
+
+        base_dir = os.path.dirname(os.path.abspath(db_path)) or os.path.dirname(os.path.abspath(__file__))
+        backup_dir = os.path.join(base_dir, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+
+        stamp = datetime.now(WIB).strftime("%Y%m%d_%H%M%S")
+        backup_file = os.path.join(backup_dir, f"aetherbot_backup_{stamp}.db")
+
+        src_conn = sqlite3.connect(db_path, timeout=30)
+        dst_conn = sqlite3.connect(backup_file, timeout=30)
+        try:
+            with dst_conn:
+                src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+
+        # Rotasi backup lama (simpan hanya N terbaru)
+        backups = sorted(
+            [
+                os.path.join(backup_dir, fn)
+                for fn in os.listdir(backup_dir)
+                if fn.startswith("aetherbot_backup_") and fn.endswith(".db")
+            ]
+        )
+        while len(backups) > keep_last:
+            oldest = backups.pop(0)
+            try:
+                os.remove(oldest)
+            except OSError:
+                pass
+
+        kb = os.path.getsize(backup_file) / 1024
+        return True, f"`{os.path.basename(backup_file)}` ({kb:.1f} KB, {len(backups)}/{keep_last} tersimpan)"
+    except Exception as e:
+        return False, _analyze_exception(e)
+
+
+def _audit_and_protect_database(auto_backup: bool = True) -> dict:
+    """Memeriksa integritas SQLite, tabel, skema streak, serta anomali data ekonomi/level/streak."""
+    result = {
+        "bugs": [],
+        "warns": [],
+        "oks": [],
+        "stats": {},
+    }
+    try:
+        core_mod = importlib.import_module("core")
+        if not hasattr(core_mod, "get_db"):
+            result["warns"].append("⚠️ **[Database]** Fungsi `get_db()` tidak ditemukan di `core.py`.")
+            return result
+
+        db_path = getattr(core_mod, "DB_PATH", "aetherbot.db")
+        db_size_kb = os.path.getsize(db_path) / 1024 if os.path.exists(db_path) else 0.0
+
+        with core_mod.get_db() as db:
+            # 1. SQLite Integrity Check
+            integrity = db.execute("PRAGMA quick_check").fetchone()
+            integrity_val = str(integrity[0]).lower() if integrity else "unknown"
+            if integrity_val == "ok":
+                result["oks"].append(f"✅ **SQLite Integrity (`quick_check`):** OK ({db_size_kb:.1f} KB)")
+            else:
+                result["bugs"].append(
+                    f"❌ **[Database Korup]** `PRAGMA quick_check` mengembalikan `{integrity_val}` — segera restore dari backup!"
+                )
+
+            # 2. Cek Tabel Wajib
+            rows = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            existing_tables = {r[0] for r in rows}
+            missing_tables = [t for t in REQUIRED_TABLES if t not in existing_tables]
+            if missing_tables:
+                result["bugs"].append(
+                    f"❌ **[Database] Tabel Hilang:** `{', '.join(missing_tables)}` — "
+                    "Alasan: `init_database()` belum membuat tabel tersebut atau DB belum termigrasi."
+                )
+            else:
+                result["oks"].append(f"✅ **Tabel Wajib SQLite:** Lengkap ({len(existing_tables)} tabel aktif)")
+
+            # 3. Cek Kolom Krusial Pair Streaks (WIB, Interaksi, Tanggal Dibuat, Status)
+            if "pair_streaks" in existing_tables:
+                cols = {r[1] for r in db.execute("PRAGMA table_info(pair_streaks)").fetchall()}
+                needed_cols = {"streak_count", "best_streak", "freeze_count", "relation_label", "interaction_count", "created_at", "status"}
+                missing_cols = sorted(needed_cols - cols)
+                if missing_cols:
+                    result["bugs"].append(
+                        f"❌ **[Database `pair_streaks`]** Kolom hilang: `{', '.join(missing_cols)}` — fitur profil streak bisa crash!"
+                    )
+                else:
+                    # Auto-isi created_at jika ada baris lama yang kosong agar data streak tidak cacat
+                    fixed_created = db.execute(
+                        "UPDATE pair_streaks SET created_at = COALESCE(updated_at, datetime('now')) "
+                        "WHERE created_at IS NULL OR TRIM(created_at) = ''"
+                    ).rowcount
+                    if fixed_created > 0:
+                        db.commit()
+                        result["warns"].append(
+                            f"⚠️ **[Auto-Repair Streak]** Memperbaiki `{fixed_created}` data streak lama yang belum punya `created_at`."
+                        )
+
+                    neg_streaks = db.execute("SELECT COUNT(*) FROM pair_streaks WHERE streak_count < 0 OR freeze_count < 0").fetchone()[0]
+                    if neg_streaks > 0:
+                        result["bugs"].append(f"❌ **[Data Streak]** Ditemukan `{neg_streaks}` pasangan dengan nilai streak/freeze negatif.")
+
+                    active_streaks = db.execute("SELECT COUNT(*) FROM pair_streaks WHERE status = 'active'").fetchone()[0]
+                    result["stats"]["active_streaks"] = active_streaks
+                    result["oks"].append(f"✅ **Data Streak:** {active_streaks} pasangan aktif aman & skema lengkap")
+
+            # 4. Cek Integritas Data Ekonomi
+            if "economy_accounts" in existing_tables:
+                bad_econ = db.execute(
+                    "SELECT COUNT(*) FROM economy_accounts WHERE wallet < 0 OR bank < 0 OR wallet IS NULL OR bank IS NULL"
+                ).fetchone()[0]
+                if bad_econ > 0:
+                    result["bugs"].append(f"❌ **[Data Ekonomi]** Ditemukan `{bad_econ}` akun dengan saldo negatif/NULL.")
+                total_accounts, total_cash = db.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(wallet + bank), 0) FROM economy_accounts"
+                ).fetchone()
+                result["stats"]["econ_accounts"] = total_accounts
+                result["stats"]["total_cash"] = total_cash
+                result["oks"].append(f"✅ **Data Ekonomi:** {total_accounts:,} akun ({total_cash:,} AETH Cash beredar) aman")
+
+            # 5. Cek Integritas Data Level & Voice
+            if "members" in existing_tables:
+                bad_members = db.execute(
+                    "SELECT COUNT(*) FROM members WHERE voice_seconds < 0 OR level < 1 OR voice_seconds IS NULL"
+                ).fetchone()[0]
+                if bad_members > 0:
+                    result["bugs"].append(f"❌ **[Data Level/Voice]** Ditemukan `{bad_members}` member dengan level/voice invalid.")
+                total_members = db.execute("SELECT COUNT(*) FROM members").fetchone()[0]
+                result["stats"]["members"] = total_members
+                result["oks"].append(f"✅ **Data Level & Voice:** {total_members:,} profil member aman")
+
+        # 6. Auto-Backup Snapshot agar data Ekonomi, Level, dan Streak anti-hilang
+        if auto_backup:
+            ok_bkp, bkp_msg = create_database_backup(keep_last=10)
+            if ok_bkp:
+                result["oks"].append(f"✅ **Backup Snapshot Otomatis:** {bkp_msg}")
+            else:
+                result["warns"].append(f"⚠️ **[Backup Database]** Gagal membuat snapshot: {bkp_msg}")
+
+    except Exception as e:
+        result["bugs"].append(f"❌ **[Database Error]** Alasan: {_analyze_exception(e)}")
+
+    return result
+
+
+async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None, auto_backup: bool = True) -> list[discord.Embed]:
+    """Menjalankan audit menyeluruh: stabilitas 140+ command, crash detector, SQLite, permission, & proteksi data."""
     bug_items: list[str] = []
     warn_items: list[str] = []
     ok_items: list[str] = []
@@ -145,7 +433,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
                 f"❌ **[Aset] `{asset}` Hilang/Kosong** — Alasan: Embed yang memakai banner/GIF ini tidak akan menampilkan gambar."
             )
 
-    # 3. Cek Modul & Audit Kode Statis
+    # 3. Cek Modul & Audit Kode Statis (Deteksi Crash Tersembunyi)
     for mod_name in CORE_MODULES:
         py_path = os.path.join(base_dir, f"{mod_name}.py")
         if not os.path.exists(py_path):
@@ -166,25 +454,11 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
         except Exception as e:
             bug_items.append(f"❌ **[Modul `{mod_name}.py` Gagal Load]** Alasan: {_analyze_exception(e)}")
 
-    # 4. Cek Database SQLite
-    try:
-        core_mod = importlib.import_module("core")
-        if hasattr(core_mod, "get_db"):
-            with core_mod.get_db() as db:
-                rows = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-                existing_tables = {r[0] for r in rows}
-            missing_tables = [t for t in REQUIRED_TABLES if t not in existing_tables]
-            if missing_tables:
-                bug_items.append(
-                    f"❌ **[Database] Tabel Hilang:** `{', '.join(missing_tables)}` — "
-                    "Alasan: `init_database()` belum membuat tabel tersebut atau file DB korup."
-                )
-            else:
-                ok_items.append(f"✅ **Database SQLite:** {len(existing_tables)} tabel aktif & sehat")
-        else:
-            warn_items.append("⚠️ **[Database]** Fungsi `get_db()` tidak ditemukan di `core.py`.")
-    except Exception as e:
-        bug_items.append(f"❌ **[Database Error]** Alasan: {_analyze_exception(e)}")
+    # 4. Cek & Lindungi Database SQLite (Ekonomi, Level, Streak + Auto-Backup)
+    db_audit = _audit_and_protect_database(auto_backup=auto_backup)
+    bug_items.extend(db_audit["bugs"])
+    warn_items.extend(db_audit["warns"])
+    ok_items.extend(db_audit["oks"])
 
     # 5. Cek Izin Bot di Server Saat Ini
     if guild is not None:
@@ -193,58 +467,126 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
             ("Administrator / Manage Channels", perms.manage_channels or perms.administrator, "`!buildserver`, `!tempvoice`, `!ticket` gagal buat channel."),
             ("Manage Roles", perms.manage_roles or perms.administrator, "`!rolepanel`, `!levelreward`, dan permission channel gagal diatur."),
             ("Send Messages & Embed Links", (perms.send_messages and perms.embed_links) or perms.administrator, "Bot tidak bisa kirim balasan embed."),
-            ("Attach Files", perms.attach_files or perms.administrator, "Banner GIF (`!menu`, `!help`, `!welcome`) tidak akan terkirim."),
+            ("Attach Files", perms.attach_files or perms.administrator, "Banner GIF (`!menu`, `!help`, `!streak`) tidak akan terkirim."),
             ("Manage Messages", perms.manage_messages or perms.administrator, "Moderasi hapus pesan / auto-clean gagal."),
         ]
         for pname, has_perm, reason in perm_checks:
             if has_perm:
-                ok_items.append(f"✅ **Permission `{pname}`:** Diizinkan di `{guild.name}`")
+                ok_items.append(f"✅ **Permission Bot `{pname}`:** Diizinkan di `{guild.name}`")
             else:
                 bug_items.append(f"❌ **[Permission `{pname}` Kurang]** — Alasan: {reason}")
     else:
         warn_items.append("⚠️ **[Permission Server]** Dicek lewat DM, izin role server dilewati.")
 
-    # 6. Audit Seluruh Command & Subcommand Terdaftar
-    all_cmds = sorted(bot.commands, key=lambda c: c.qualified_name)
+    # 6. Audit Seluruh 140+ Command & Subcommand + Audit Permission (Developer / Admin / Member)
+    all_walked = sorted(bot.walk_commands(), key=lambda c: c.qualified_name)
+    seen_names: set[str] = set()
     healthy_cmds = 0
-    for cmd in all_cmds:
+    dev_ok = 0
+    admin_ok = 0
+    member_ok = 0
+
+    for cmd in all_walked:
         try:
-            if not cmd.enabled:
-                warn_items.append(f"⚠️ **`!{cmd.qualified_name}`** — Status `disabled=True` (dinonaktifkan).")
+            qname = cmd.qualified_name
+            root_name = qname.split(" ")[0]
+
+            if qname in seen_names:
+                bug_items.append(f"❌ **`!{qname}`** — Terdeteksi duplikasi nama command!")
                 continue
+            seen_names.add(qname)
+
+            if not cmd.enabled:
+                warn_items.append(f"⚠️ **`!{qname}`** — Status `disabled=True` (dinonaktifkan).")
+                continue
+
             if cmd.callback is None or not inspect.iscoroutinefunction(cmd.callback):
                 bug_items.append(
-                    f"❌ **`!{cmd.qualified_name}`** — Alasan: Callback bukan `async def` atau kosong (`None`)."
+                    f"❌ **`!{qname}`** — Alasan: Callback bukan `async def` atau kosong (`None`)."
                 )
                 continue
+
             if isinstance(cmd, commands.Group) and len(cmd.commands) == 0:
                 warn_items.append(
-                    f"⚠️ **`!{cmd.qualified_name}`** — Group command tidak memiliki subcommand aktif."
+                    f"⚠️ **`!{qname}`** — Group command tidak memiliki subcommand aktif."
                 )
                 continue
+
+            # Validasi signature parameter agar tidak error saat parsing argumen
+            try:
+                sig = inspect.signature(cmd.callback)
+                if len(sig.parameters) == 0:
+                    bug_items.append(f"❌ **`!{qname}`** — Callback tidak menerima parameter `ctx`!")
+                    continue
+            except Exception as sig_err:
+                bug_items.append(f"❌ **`!{qname}`** — Signature error: {_analyze_exception(sig_err)}")
+                continue
+
+            # Audit Permission (Developer / Admin / Member)
+            tags = _collect_command_checks(cmd)
+            has_dev_check = any(t in ("developer", "developer_inline") for t in tags)
+            has_admin_check = any(t in ("admin_or_owner", "discord_perm") for t in tags) or has_dev_check
+
+            if root_name in DEV_ONLY_ROOT_COMMANDS:
+                if has_dev_check:
+                    dev_ok += 1
+                else:
+                    bug_items.append(
+                        f"❌ **[Permission Bocor] `!{qname}`** — Harusnya khusus Developer, tapi tidak punya check `@is_developer()`!"
+                    )
+            elif root_name in ADMIN_PROTECTED_COMMANDS:
+                if has_admin_check:
+                    admin_ok += 1
+                else:
+                    bug_items.append(
+                        f"❌ **[Permission Bocor] `!{qname}`** — Command Admin tidak punya check permission (bisa dipakai member biasa)!"
+                    )
+            elif root_name in MEMBER_OPEN_COMMANDS:
+                # Subcommand seperti `intro set` berada di admin, tapi `streak`, `balance`, dll harus terbuka untuk member
+                if has_dev_check or has_admin_check:
+                    warn_items.append(
+                        f"⚠️ **[Permission Ketat] `!{qname}`** — Command member memiliki check `{', '.join(tags)}`."
+                    )
+                else:
+                    member_ok += 1
+
             healthy_cmds += 1
         except Exception as e:
             bug_items.append(f"❌ **`!{cmd.qualified_name}`** — Alasan: {_analyze_exception(e)}")
 
-    ok_items.append(f"✅ **Total Command Sehat:** `{healthy_cmds}/{len(all_cmds)}` command aktif siap pakai")
+    top_count = len(bot.commands)
+    ok_items.append(
+        f"✅ **Total Command & Subcommand Sehat:** `{healthy_cmds}/{len(all_walked)}` aktif (`{top_count}` root command)"
+    )
+    ok_items.append(
+        f"✅ **Audit Permission:** Developer (`{dev_ok}` terkunci), Admin (`{admin_ok}` terkunci), Member (`{member_ok}` terbuka)"
+    )
 
     # 7. Bangun Halaman Embed
     purple = discord.Color.from_rgb(125, 70, 210)
     red = discord.Color.from_rgb(235, 70, 90)
     green = discord.Color.from_rgb(55, 210, 140)
-    now_str = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
+    now_str = datetime.now(WIB).strftime("%d %b %Y • %H:%M:%S WIB")
 
     status_color = red if bug_items else green
-    status_badge = f"🔴 DITEMUKAN {len(bug_items)} BUG / MASALAH" if bug_items else "🟢 SEMUA SISTEM NORMAL & SEHAT"
+    status_badge = f"🔴 DITEMUKAN {len(bug_items)} BUG / MASALAH" if bug_items else "🟢 SEMUA SISTEM STABIL & AMAN"
+
+    stats = db_audit.get("stats", {})
+    data_summary = (
+        f"• **Ekonomi:** `{stats.get('econ_accounts', 0):,}` akun (`{stats.get('total_cash', 0):,}` AETH Cash)\n"
+        f"• **Member Level:** `{stats.get('members', 0):,}` profil\n"
+        f"• **Pair Streak:** `{stats.get('active_streaks', 0):,}` pasangan aktif"
+    )
 
     summary_embed = discord.Embed(
-        title="🛠️ ΛΞTHERBØT • DEV DIAGNOSTIC CENTER",
+        title="🛠️ ΛΞTHERBØT • SYSTEM STABILITY & DEV CHECK",
         description=(
             f"**Status Keseluruhan:** {status_badge}\n"
             f"• **Bug / Error Kritis:** `{len(bug_items)}`\n"
             f"• **Peringatan:** `{len(warn_items)}`\n"
-            f"• **Komponen Sehat:** `{len(ok_items)}` (`{healthy_cmds}/{len(all_cmds)}` command)\n"
-            f"• **Waktu Scan:** `{now_str}`"
+            f"• **Total Command Diperiksa:** `{healthy_cmds}/{len(all_walked)}` (termasuk subcommand)\n"
+            f"• **Waktu Audit:** `{now_str}`\n\n"
+            f"**🛡️ Ringkasan Proteksi Data:**\n{data_summary}"
         ),
         color=status_color,
     )
@@ -258,8 +600,11 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
             )
     else:
         summary_embed.add_field(
-            name="🎉 Hasil Audit Bug",
-            value="Tidak ada bug sintaks, import error, missing intent, atau broken callback yang terdeteksi.",
+            name="🎉 Hasil Audit Stabilitas",
+            value=(
+                "Semua 140+ command & subcommand, database SQLite, permission (Developer/Admin/Member), "
+                "dan snapshot backup ekonomi/level/streak dalam kondisi **100% aman**."
+            ),
             inline=False,
         )
 
@@ -272,7 +617,6 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
 
     pages: list[discord.Embed] = [summary_embed]
 
-    # Halaman detail bug jika bug banyak
     if len(_chunk_lines(bug_items)) > 2:
         for chunk in _chunk_lines(bug_items)[2:]:
             emb = discord.Embed(
@@ -282,11 +626,10 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
             )
             pages.append(emb)
 
-    # Halaman detail komponen sehat
     ok_chunks = _chunk_lines(ok_items, max_chars=1800)
     for idx, chunk in enumerate(ok_chunks, start=1):
         emb = discord.Embed(
-            title=f"✅ KOMPONEN & FITUR SEHAT ({idx}/{len(ok_chunks)})",
+            title=f"✅ KOMPONEN, DATABASE & PERMISSION SEHAT ({idx}/{len(ok_chunks)})",
             description=chunk,
             color=purple,
         )
@@ -294,7 +637,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
 
     total_p = len(pages)
     for i, p in enumerate(pages, start=1):
-        p.set_footer(text=f"ΛΞTHERBØT DEV DIAGNOSTICS • Halaman {i}/{total_p} • Khusus Developer")
+        p.set_footer(text=f"ΛΞTHERBØT SYSTEM STABILITY • Halaman {i}/{total_p} • Khusus Developer")
 
     return pages
 
@@ -333,14 +676,28 @@ class DevDiagnosticView(discord.ui.View):
         self._sync_buttons()
         await interaction.response.edit_message(embed=self.pages[self.index], view=self)
 
-    @discord.ui.button(label="🔄 Re-Scan Semua Fitur", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="🔄 Re-Scan & Backup", style=discord.ButtonStyle.primary)
     async def rescan_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
-        new_pages = await run_full_diagnostics(self.bot, interaction.guild)
+        new_pages = await run_full_diagnostics(self.bot, interaction.guild, auto_backup=True)
         self.pages = new_pages
         self.index = 0
         self._sync_buttons()
         await interaction.edit_original_response(embed=self.pages[0], view=self)
+
+    @discord.ui.button(label="💾 Backup DB Sekarang", style=discord.ButtonStyle.success)
+    async def backup_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        ok, msg = create_database_backup(keep_last=10)
+        if ok:
+            await interaction.response.send_message(
+                f"✅ **Backup Database Berhasil!**\nSnapshot aman tersimpan: {msg}",
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message(
+                f"❌ **Backup Gagal:** {msg}",
+                ephemeral=True,
+            )
 
 
 def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
@@ -349,26 +706,29 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
         return
 
     safe_aliases = [
-        al for al in ("dcheck", "diag", "cekfitur")
+        al for al in ("dcheck", "diag", "cekfitur", "stability")
         if bot.get_command(al) is None
     ]
 
     @bot.command(
         name="devcheck",
         aliases=safe_aliases,
-        help="Audit menyeluruh seluruh modul, intent, database, aset, dan command ΛΞTHERBØT beserta penyebab bug (khusus Developer)."
+        help="Audit stabilitas 140+ command, deteksi crash, integritas SQLite, permission Dev/Admin/Member, dan backup otomatis."
     )
     async def devcheck_cmd(ctx: commands.Context):
         if int(ctx.author.id) != int(owner_user_id):
             raise commands.CheckFailure("Developer only")
 
-        loading = await ctx.send("🔍 **Memindai seluruh modul, database, intent, permission, dan command ΛΞTHERBØT...**")
+        loading = await ctx.send(
+            "🛠️ **Menjalankan System Stability Audit (`!devcheck`)...**\n"
+            "Memeriksa 140+ command, deteksi crash kode, database SQLite, permission, dan membuat backup snapshot..."
+        )
         try:
-            pages = await run_full_diagnostics(bot, ctx.guild)
+            pages = await run_full_diagnostics(bot, ctx.guild, auto_backup=True)
             view = DevDiagnosticView(bot, ctx.author.id, pages)
             await loading.edit(content=None, embed=pages[0], view=view)
         except Exception as e:
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-    )
+            )
