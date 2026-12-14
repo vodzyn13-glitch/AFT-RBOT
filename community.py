@@ -4358,33 +4358,62 @@ async def streak_list(ctx):
 
         lines.append(f"{badge} **`{cnt} hari`** *({tier_name})* • <@{partner_id}>{rel_tag} — {st}")
 
+    from streak_emojis import build_streak_board_file
+    board_entries = []
+    for idx, r in enumerate(rows[:5], start=1):
+        is_u1 = (r["user1_id"] == uid_str)
+        pid = int(r["user2_id"] if is_u1 else r["user1_id"])
+        pmem = ctx.guild.get_member(pid)
+        pname = pmem.display_name if pmem else f"User {pid}"
+        cnt = int(r["streak_count"] or 0)
+        rel = r["relation_label"] if "relation_label" in r.keys() else None
+        last_comp = r["last_completed_date"]
+        st_short = "MENYALA" if last_comp == today else ("MENUNGGU" if (last_comp == yesterday or cnt == 0) else "PADAM")
+        board_entries.append({
+            "rank": f"#{idx}",
+            "label": pname,
+            "meta": f"{rel} • {st_short}" if rel else st_short,
+            "count": cnt,
+        })
+
     emb = make_econ_embed(
         f"🔥 DAFTAR STREAK • {ctx.author.display_name}",
-        "\n".join(lines) + "\n\nKetik `!streak @teman` untuk detail/pilih hubungan atau `!streak top` untuk leaderboard.",
+        "\n".join(lines) + "\n\nKetik `!streak @teman` untuk kartu profil berdua atau `!streak top` untuk peringkat 1–5.",
         color=ECON_COLOR_PRIMARY,
     )
+    board_file = await build_streak_board_file(
+        f"DAFTAR STREAK • {ctx.author.display_name.upper()[:18]}",
+        f"{len(rows)} STREAK AKTIF  •  AETHERBOT",
+        board_entries,
+        filename="streak_list.gif",
+        accent_rgb=(135, 80, 245),
+    )
+    if board_file:
+        emb.set_image(url="attachment://streak_list.gif")
+        return await ctx.send(embed=emb, file=board_file)
     await ctx.send(embed=emb)
 
 
 @streak_cmd.command(name="top", aliases=["lb", "leaderboard"])
 async def streak_top(ctx):
-    """Lihat pasangan streak tertinggi di server."""
+    """Lihat 5 peringkat pasangan streak tertinggi di server (1–5)."""
     if ctx.guild is None:
         return
-    from streak_emojis import sync_streak_application_emojis
+    from streak_emojis import sync_streak_application_emojis, build_streak_board_file
     await sync_streak_application_emojis(bot)
     with get_db() as db:
         rows = db.execute(
             """SELECT * FROM pair_streaks
             WHERE guild_id = ? AND status = 'active' AND streak_count > 0
-            ORDER BY streak_count DESC, best_streak DESC LIMIT 10""",
+            ORDER BY streak_count DESC, best_streak DESC LIMIT 5""",
             (str(ctx.guild.id),),
         ).fetchall()
 
     if not rows:
-        return await ctx.send(embed=make_econ_embed("🏆 TOP STREAK SERVER", "Belum ada streak aktif di server ini.", ECON_COLOR_DARK))
+        return await ctx.send(embed=make_econ_embed("🏆 TOP 5 STREAK SERVER", "Belum ada streak aktif di server ini.", ECON_COLOR_DARK))
 
     lines = []
+    board_entries = []
     for idx, r in enumerate(rows, start=1):
         cnt = int(r["streak_count"] or 0)
         badge, tier_name, _ = _streak_tier_info(cnt)
@@ -4392,7 +4421,29 @@ async def streak_top(ctx):
         rel_tag = f" `[{rel}]`" if rel else ""
         lines.append(f"**#{idx}** {badge} **`{cnt} hari`** *({tier_name})* — <@{r['user1_id']}> × <@{r['user2_id']}>{rel_tag}")
 
-    await ctx.send(embed=make_econ_embed(f"🏆 TOP STREAK • {ctx.guild.name}", "\n".join(lines), color=ECON_COLOR_ACCENT))
+        m1 = ctx.guild.get_member(int(r["user1_id"]))
+        m2 = ctx.guild.get_member(int(r["user2_id"]))
+        n1 = m1.display_name[:12] if m1 else f"U{str(r['user1_id'])[-4:]}"
+        n2 = m2.display_name[:12] if m2 else f"U{str(r['user2_id'])[-4:]}"
+        board_entries.append({
+            "rank": f"#{idx}",
+            "label": f"{n1} × {n2}",
+            "meta": rel or tier_name,
+            "count": cnt,
+        })
+
+    emb = make_econ_embed(f"🏆 TOP 5 STREAK • {ctx.guild.name}", "\n".join(lines), color=ECON_COLOR_ACCENT)
+    board_file = await build_streak_board_file(
+        f"TOP 5 STREAK • {ctx.guild.name.upper()[:18]}",
+        "PERINGKAT PASANGAN STREAK TERTINGGI",
+        board_entries,
+        filename="streak_top.gif",
+        accent_rgb=(250, 185, 55),
+    )
+    if board_file:
+        emb.set_image(url="attachment://streak_top.gif")
+        return await ctx.send(embed=emb, file=board_file)
+    await ctx.send(embed=emb)
 
 
 @streak_cmd.command(name="restore", aliases=["pulihkan", "buyfreeze"])
