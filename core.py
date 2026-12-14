@@ -2944,86 +2944,82 @@ HELP_CATEGORIES = [
         "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce",
         "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist"
     ]),
-    ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, temp voice, self-role, AFK, poll, birthday, saran, stats & moderasi.", [
-        "welcome", "goodbye", "tempvoice", "rolepanel", "afk", "birthday",
+    ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, intro, temp voice, self-role, server builder, AFK, poll, birthday, saran, stats & moderasi.", [
+        "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
         "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
-        "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
+        "buildserver", "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
-    ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, blacklist & remote control server.", [
-        "econadmin", "announceupdate", "dev", "settime", "addtime", "setlevel",
+    ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, DM settings, blacklist & remote control server.", [
+        "econadmin", "announceupdate", "dev", "devsettings", "settime", "addtime", "setlevel",
         "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots", "resetleaderboard"
     ]),
 ]
 
 
-def build_help_category_embed(bot_instance: commands.Bot, category_key: str) -> discord.Embed:
+HELP_SLIDE_CATEGORIES = [c for c in HELP_CATEGORIES if c[0] != "overview"]
+HELP_COMMANDS_PER_PAGE = 8
+
+
+def _get_valid_category_commands(bot_instance: commands.Bot, category_key: str) -> list[commands.Command]:
+    selected = next((c for c in HELP_SLIDE_CATEGORIES if c[0] == category_key), HELP_SLIDE_CATEGORIES[0])
+    _, _, _, names = selected
+    cmds = []
+    for name in names:
+        command = bot_instance.get_command(name)
+        if command is not None and not command.hidden:
+            cmds.append(command)
+    return cmds
+
+
+def build_help_category_embed(bot_instance: commands.Bot, category_key: str, page: int = 0) -> discord.Embed:
     purple = discord.Color.from_rgb(125, 70, 210)
     if category_key == "overview":
-        embed = discord.Embed(
-            title="✦ ΛΞTHERBØT • COMMAND CENTER",
-            description=(
-                "Selamat datang di pusat bantuan **ΛΞTHERBØT**.\n"
-                "Pilih kategori pada **dropdown di bawah** untuk melihat daftar command lengkapnya.\n"
-                "Gunakan `!help <command>` untuk detail satu perintah."
-            ),
-            color=purple,
-            timestamp=now_utc()
-        )
-        for key, label, desc, cmds in HELP_CATEGORIES:
-            if key == "overview":
-                continue
-            preview = ", ".join(f"`!{c}`" for c in cmds[:5])
-            if len(cmds) > 5:
-                preview += f" (+{len(cmds) - 5} lainnya)"
-            embed.add_field(name=label, value=f"{desc}\n{preview}", inline=False)
-        embed.set_footer(text="ΛΞTHERBØT • INTERACTIVE HELP")
-        return embed
+        category_key = HELP_SLIDE_CATEGORIES[0][0]
 
-    selected = next((c for c in HELP_CATEGORIES if c[0] == category_key), HELP_CATEGORIES[0])
-    _, label, desc, names = selected
+    cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == category_key), 0)
+    _, label, desc, _ = HELP_SLIDE_CATEGORIES[cat_idx]
+    total_cats = len(HELP_SLIDE_CATEGORIES)
+
+    valid_cmds = _get_valid_category_commands(bot_instance, category_key)
+    total_cmds = len(valid_cmds)
+    total_pages = max(1, (total_cmds + HELP_COMMANDS_PER_PAGE - 1) // HELP_COMMANDS_PER_PAGE)
+    page = max(0, min(page, total_pages - 1))
+    page_cmds = valid_cmds[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]
+
+    slide_dots = " ".join("◆" if i == cat_idx else "◇" for i in range(total_cats))
     embed = discord.Embed(
         title=f"✦ {label}",
-        description=desc,
+        description=(
+            f"{desc}\n"
+            f"`Slide {cat_idx + 1}/{total_cats}` {slide_dots} • `Halaman {page + 1}/{total_pages}` • **{total_cmds} Command**"
+        ),
         color=purple,
         timestamp=now_utc()
     )
 
     lines = []
-    for name in names:
-        command = bot_instance.get_command(name)
-        if command is None or command.hidden:
-            continue
+    for command in page_cmds:
+        doc = command.short_doc or f"Jalankan !{command.name}"
         if isinstance(command, commands.Group):
-            lines.append(f"`!{command.name}` — {command.short_doc or f'Pengaturan {command.name.title()}'}")
-            for subcommand in sorted(command.commands, key=lambda c: c.name):
-                if not subcommand.hidden:
-                    lines.append(
-                        f"  ↳ `!{command.name} {subcommand.name}` — {subcommand.short_doc or 'Subcommand'}"
-                    )
+            subs = sorted(c.name for c in command.commands if not c.hidden)
+            sub_text = ", ".join(f"`{s}`" for s in subs[:6])
+            if len(subs) > 6:
+                sub_text += f" *+{len(subs) - 6}*"
+            entry = f"**`!{command.name}`** — {doc}"
+            if sub_text:
+                entry += f"\n↳ *Sub:* {sub_text}"
+            lines.append(entry)
         else:
-            lines.append(f"`!{command.name}` — {command.short_doc or 'Jalankan perintah'}")
+            lines.append(f"**`!{command.name}`** — {doc}")
 
-    chunk = ""
-    part = 1
-    for line in lines:
-        if len(chunk) + len(line) + 1 > 1000:
-            embed.add_field(
-                name="Daftar Perintah" if part == 1 else f"Daftar Perintah ({part})",
-                value=chunk,
-                inline=False
-            )
-            chunk = line
-            part += 1
-        else:
-            chunk = f"{chunk}\n{line}" if chunk else line
-    if chunk:
-        embed.add_field(
-            name="Daftar Perintah" if part == 1 else f"Daftar Perintah ({part})",
-            value=chunk,
-            inline=False
-        )
-
-    embed.set_footer(text="ΛΞTHERBØT • INTERACTIVE HELP")
+    embed.add_field(
+        name=f"📋 Daftar Perintah (Hal. {page + 1}/{total_pages})",
+        value="\n\n".join(lines) if lines else "Belum ada perintah tersedia di kategori ini.",
+        inline=False
+    )
+    embed.set_footer(
+        text=f"ΛΞTHERBØT • Slide {cat_idx + 1}/{total_cats} ({label}) • Hal {page + 1}/{total_pages} • Klik tombol untuk jalankan"
+    )
     return embed
 
 
@@ -3288,19 +3284,22 @@ class HelpCommandModal(discord.ui.Modal):
 
 
 class HelpCategorySelect(discord.ui.Select):
-    def __init__(self, bot_instance: commands.Bot, current_cat: str = "overview"):
+    def __init__(self, bot_instance: commands.Bot, current_cat: str = "economy"):
         self.bot_instance = bot_instance
+        if current_cat == "overview":
+            current_cat = HELP_SLIDE_CATEGORIES[0][0]
+        cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
         options = [
             discord.SelectOption(
-                label=label,
+                label=f"{i + 1}. {label}",
                 value=key,
                 description=desc[:100],
                 default=(key == current_cat)
             )
-            for key, label, desc, _ in HELP_CATEGORIES
+            for i, (key, label, desc, _) in enumerate(HELP_SLIDE_CATEGORIES)
         ]
         super().__init__(
-            placeholder="1. Pilih kategori command ΛΞTHERBØT...",
+            placeholder=f"📂 Pilih Kategori (Slide {cat_idx + 1}/{len(HELP_SLIDE_CATEGORIES)})...",
             min_values=1,
             max_values=1,
             options=options,
@@ -3309,8 +3308,8 @@ class HelpCategorySelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         cat_key = self.values[0]
-        embed = build_help_category_embed(self.bot_instance, cat_key)
-        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, cat_key)
+        embed = build_help_category_embed(self.bot_instance, cat_key, page=0)
+        new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, cat_key, page=0)
         await interaction.response.edit_message(embed=embed, view=new_view)
 
 
@@ -3532,7 +3531,7 @@ class HelpQuickButton(discord.ui.Button):
         self.cat_key = cat_key
 
     async def callback(self, interaction: discord.Interaction):
-        embed = build_help_category_embed(self.bot_instance, self.cat_key)
+        embed = build_help_category_embed(self.bot_instance, self.cat_key, page=0)
         new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key, page=0)
         await interaction.response.edit_message(embed=embed, view=new_view)
 
@@ -3545,7 +3544,7 @@ class HelpPageButton(discord.ui.Button):
         self.target_page = target_page
 
     async def callback(self, interaction: discord.Interaction):
-        embed = build_help_category_embed(self.bot_instance, self.cat_key)
+        embed = build_help_category_embed(self.bot_instance, self.cat_key, page=self.target_page)
         new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key, page=self.target_page)
         await interaction.response.edit_message(embed=embed, view=new_view)
 
@@ -3571,41 +3570,36 @@ class HelpCommandButton(discord.ui.Button):
 
 
 class HelpCategoryView(discord.ui.View):
-    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "overview", page: int = 0):
+    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "economy", page: int = 0):
         super().__init__(timeout=180)
         self.orig_ctx = orig_ctx
         self.author_id = orig_ctx.author.id
+        if current_cat == "overview":
+            current_cat = HELP_SLIDE_CATEGORIES[0][0]
+
+        cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
+        total_cats = len(HELP_SLIDE_CATEGORIES)
+        prev_cat_key = HELP_SLIDE_CATEGORIES[(cat_idx - 1) % total_cats][0]
+        next_cat_key = HELP_SLIDE_CATEGORIES[(cat_idx + 1) % total_cats][0]
+
         self.add_item(HelpCategorySelect(bot_instance, current_cat))
 
-        if current_cat == "overview":
-            self.add_item(HelpSearchButton(bot_instance, row=1))
-            self.add_item(HelpQuickButton(bot_instance, "💎 Economy", "economy", discord.ButtonStyle.secondary, row=1))
-            self.add_item(HelpQuickButton(bot_instance, "🎮 Games & RPG", "games", discord.ButtonStyle.secondary, row=1))
-            self.add_item(HelpQuickButton(bot_instance, "🛍️ Shop", "shop", discord.ButtonStyle.secondary, row=1))
-            self.add_item(HelpQuickButton(bot_instance, "📊 Profil & Ticket", "level_ticket", discord.ButtonStyle.secondary, row=2))
-            self.add_item(HelpQuickButton(bot_instance, "👋 Server & Mod", "server", discord.ButtonStyle.secondary, row=2))
-            self.add_item(HelpQuickButton(bot_instance, "⚙️ Admin & Dev", "admin_dev", discord.ButtonStyle.secondary, row=2))
-        else:
-            selected = next((c for c in HELP_CATEGORIES if c[0] == current_cat), None)
-            raw_names = selected[3] if selected else []
-            valid_names = [
-                n for n in raw_names
-                if (cmd := bot_instance.get_command(n)) is not None and not cmd.hidden
-            ]
-            per_page = 15
-            total_pages = max(1, (len(valid_names) + per_page - 1) // per_page)
-            page = max(0, min(page, total_pages - 1))
-            page_names = valid_names[page * per_page:(page + 1) * per_page]
+        valid_cmds = _get_valid_category_commands(bot_instance, current_cat)
+        total_pages = max(1, (len(valid_cmds) + HELP_COMMANDS_PER_PAGE - 1) // HELP_COMMANDS_PER_PAGE)
+        page = max(0, min(page, total_pages - 1))
+        page_names = [c.name for c in valid_cmds[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]]
 
-            self.add_item(HelpQuickButton(bot_instance, "🏠 Overview", "overview", discord.ButtonStyle.secondary, row=1))
-            self.add_item(HelpSearchButton(bot_instance, row=1))
-            if total_pages > 1:
-                self.add_item(HelpPageButton(bot_instance, current_cat, page - 1, "◀️ Prev", disabled=(page == 0), row=1))
-                self.add_item(HelpPageButton(bot_instance, current_cat, page + 1, f"Next ({page + 1}/{total_pages}) ▶️", disabled=(page >= total_pages - 1), row=1))
+        # Row 1: Slide kategori (kiri/kanan) + halaman dalam kategori + cari command
+        self.add_item(HelpQuickButton(bot_instance, "⏮️ Kat. Prev", prev_cat_key, discord.ButtonStyle.secondary, row=1))
+        self.add_item(HelpPageButton(bot_instance, current_cat, max(0, page - 1), "◀️ Hal.", disabled=(page == 0), row=1))
+        self.add_item(HelpSearchButton(bot_instance, row=1))
+        self.add_item(HelpPageButton(bot_instance, current_cat, min(total_pages - 1, page + 1), "Hal. ▶️", disabled=(page >= total_pages - 1), row=1))
+        self.add_item(HelpQuickButton(bot_instance, "Kat. Next ⏭️", next_cat_key, discord.ButtonStyle.secondary, row=1))
 
-            for idx, cmd_name in enumerate(page_names):
-                btn_row = 2 + (idx // 5)
-                self.add_item(HelpCommandButton(cmd_name, row=btn_row))
+        # Row 2..3: Tombol cepat command pada halaman aktif
+        for idx, cmd_name in enumerate(page_names):
+            btn_row = 2 + (idx // 5)
+            self.add_item(HelpCommandButton(cmd_name, row=btn_row))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -3653,8 +3647,9 @@ class DashboardHelpButton(discord.ui.Button):
         ctx_copy = await self.view.bot_instance.get_context(self.view.orig_ctx.message)
         ctx_copy.author = interaction.user
         ctx_copy.channel = interaction.channel
-        embed = build_help_category_embed(self.view.bot_instance, "overview")
-        view = HelpCategoryView(self.view.bot_instance, ctx_copy, "overview")
+        first_cat = HELP_SLIDE_CATEGORIES[0][0]
+        embed = build_help_category_embed(self.view.bot_instance, first_cat, page=0)
+        view = HelpCategoryView(self.view.bot_instance, ctx_copy, first_cat, page=0)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
 
@@ -3676,9 +3671,10 @@ class AetherHelp(commands.HelpCommand):
     PURPLE = discord.Color.from_rgb(125, 70, 210)
 
     async def send_bot_help(self, mapping):
-        embed = build_help_category_embed(self.context.bot, "overview")
+        first_cat = HELP_SLIDE_CATEGORIES[0][0]
+        embed = build_help_category_embed(self.context.bot, first_cat, page=0)
         banner = get_banner_gif_file()
-        view = HelpCategoryView(self.context.bot, self.context, "overview")
+        view = HelpCategoryView(self.context.bot, self.context, first_cat, page=0)
         if banner:
             embed.set_image(url="attachment://aetherbot_banner.gif")
             await self.get_destination().send(embed=embed, view=view, file=banner)
@@ -3846,4 +3842,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
