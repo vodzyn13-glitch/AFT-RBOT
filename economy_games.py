@@ -2109,7 +2109,7 @@ async def trivia_command(ctx):
 
 class MarryView(discord.ui.View):
     def __init__(self, proposer: discord.Member, target: discord.Member, guild_id: int, ring_key: str):
-        super().__init__(timeout=90)
+        super().__init__(timeout=3600)
         self.proposer = proposer
         self.target = target
         self.guild_id = guild_id
