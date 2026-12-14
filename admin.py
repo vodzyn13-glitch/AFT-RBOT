@@ -250,7 +250,7 @@ async def updatechannel(ctx):
             "`!updatechannel set [#channel]` — atur channel pengumuman\n"
             "`!updatechannel off` — nonaktifkan pengumuman update\n"
             "`!updatechannel test` — kirim tes pengumuman ke channel\n"
-            "`!announceupdate <Judul | Isi>` — kirim update ke semua server (Owner)"
+            "`!announceupdate <Judul | Isi>` — kirim pengumuman khusus server ini (Admin/Owner)"
         ),
         color=ECON_COLOR_PRIMARY
     )
@@ -336,10 +336,60 @@ async def updatechannel_test(ctx):
     await ctx.send(embed=confirm)
 
 
-@bot.command(name="announceupdate", aliases=["broadcastupdate"])
-@is_developer()
+@bot.command(name="announceupdate", aliases=["announce", "pengumuman"])
+@is_admin_or_owner()
 async def announceupdate(ctx, *, pesan: str):
-    """Kirim pengumuman update ke semua channel update yang aktif (Owner-only)."""
+    """Kirim pengumuman khusus di server ini saja (per-server, tidak terkirim ke server lain)."""
+    if ctx.guild is None:
+        return await send_econ_error(
+            ctx,
+            "Perintah `!announceupdate` hanya untuk pengumuman **per server**.\n"
+            "Jalankan di dalam server tujuan, atau gunakan `!globalannounce <Judul | Isi>` jika memang ingin broadcast global (Developer)."
+        )
+
+    if "|" in pesan:
+        raw_title, raw_body = pesan.split("|", 1)
+        title = raw_title.strip() or f"PENGUMUMAN • {ctx.guild.name}"
+        body = raw_body.strip()
+    else:
+        title = f"PENGUMUMAN • {ctx.guild.name}"
+        body = pesan.strip()
+
+    if not body:
+        return await send_econ_error(ctx, "Isi pengumuman tidak boleh kosong.")
+
+    setting = get_update_channel_setting(ctx.guild.id)
+    if not setting or not setting["enabled"] or not setting["channel_id"]:
+        return await send_econ_error(
+            ctx,
+            "Channel pengumuman server ini belum diatur atau nonaktif. Gunakan `!updatechannel set #channel` terlebih dahulu."
+        )
+
+    channel = ctx.guild.get_channel(int(setting["channel_id"]))
+    if channel is None:
+        return await send_econ_error(
+            ctx,
+            "Channel pengumuman yang tersimpan tidak ditemukan. Atur ulang dengan `!updatechannel set #channel`."
+        )
+
+    embed = build_update_embed(title, body, author=ctx.author)
+    try:
+        await channel.send(embed=embed)
+    except discord.HTTPException as err:
+        return await send_econ_error(ctx, f"Gagal mengirim pengumuman ke {channel.mention}: `{err}`")
+
+    summary = make_econ_embed(
+        "📢 PENGUMUMAN SERVER TERKIRIM",
+        f"Pengumuman berhasil dikirim ke {channel.mention} (khusus server **{ctx.guild.name}**).",
+        color=ECON_COLOR_ACCENT
+    )
+    await ctx.send(embed=summary)
+
+
+@bot.command(name="globalannounce", aliases=["broadcastupdate"])
+@is_developer()
+async def globalannounce(ctx, *, pesan: str):
+    """Broadcast pengumuman global ke semua server yang mengaktifkan update channel (Developer-only)."""
     if "|" in pesan:
         raw_title, raw_body = pesan.split("|", 1)
         title = raw_title.strip() or "ΛΞTHERBØT SYSTEM UPDATE"
@@ -375,11 +425,11 @@ async def announceupdate(ctx, *, pesan: str):
             await channel.send(embed=embed)
             sent_count += 1
         except discord.HTTPException as err:
-            logger.warning("Failed update announcement in guild %s: %s", guild.id, err)
+            logger.warning("Failed global announcement in guild %s: %s", guild.id, err)
             failed_count += 1
 
     summary = make_econ_embed(
-        "📢 BROADCAST UPDATE SELESAI",
+        "📢 BROADCAST GLOBAL SELESAI",
         (
             f"Terkirim ke **{sent_count}** server"
             + (f" • Gagal: **{failed_count}**" if failed_count else "")
