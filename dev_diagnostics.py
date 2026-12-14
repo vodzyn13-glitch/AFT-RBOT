@@ -2,12 +2,13 @@ import ast
 import importlib
 import inspect
 import os
+import sqlite3
 import traceback
-from datetime import datetime
+from datetime import datetime, timezone
+
 import discord
 from discord.ext import commands
 
-# Daftar modul aktual di proyek ΛΞTHERBØT kamu
 CORE_MODULES = [
     "main",
     "core",
@@ -16,43 +17,56 @@ CORE_MODULES = [
     "admin",
     "events",
     "welcome_system",
+    "dev_diagnostics",
 ]
 
 REQUIRED_ASSETS = [
     "aetherbot_banner.gif",
+    "aetherbot_games.gif",
+    "slot_spin.gif",
+]
+
+REQUIRED_TABLES = [
+    "users",
+    "role_panels",
+    "guild_brand_settings",
+    "intro_settings",
+    "member_intros",
 ]
 
 
 def _analyze_exception(err: Exception) -> str:
-    """Menerjemahkan error Python/Discord menjadi alasan bug yang jelas & solusi cepat."""
+    """Menerjemahkan exception Python/Discord menjadi alasan bug yang jelas & solusi cepat."""
     err_type = type(err).__name__
     msg = str(err)
 
     if isinstance(err, ModuleNotFoundError):
-        return f"Modul/library tidak ditemukan (`{msg}`). Cek nama file atau `pip install`."
+        return f"Modul/library tidak ditemukan (`{msg}`). Cek nama file atau install dependency."
     if isinstance(err, ImportError):
-        return f"Gagal import simbol/variabel (`{msg}`). Pastikan fungsi/variabel sudah diekspor di modul asal."
+        return f"Gagal import simbol/variabel (`{msg}`). Pastikan sudah diekspor di modul asal (`__all__`)."
     if isinstance(err, SyntaxError):
         return f"Kesalahan sintaks Python di baris {err.lineno}: `{err.msg}`."
     if isinstance(err, NameError):
-        return f"Variabel/fungsi belum didefinisikan (`{msg}`). Biasanya lupa import atau typo nama."
+        return f"Variabel/fungsi belum didefinisikan (`{msg}`). Kemungkinan lupa import atau salah ketik."
     if isinstance(err, AttributeError):
         if "NoneType" in msg and "items" in msg:
             return "Parameter `overwrites=None` dikirim ke Discord API (seharusnya `discord.utils.MISSING`)."
-        return f"Atribut/method tidak ada (`{msg}`). Cek versi `discord.py` atau tipe objek."
+        return f"Atribut/method tidak ditemukan (`{msg}`). Cek tipe objek atau versi `discord.py`."
     if isinstance(err, discord.Forbidden):
-        return "Bot kekurangan izin Discord (`Missing Permissions`). Cek role & permission bot di server."
+        return "Bot kekurangan izin Discord (`Missing Permissions`). Naikkan posisi role & cek permission bot."
     if isinstance(err, discord.HTTPException):
-        return f"Gagal kirim ke API Discord (HTTP {err.status}): `{err.text}` (cek ukuran file/embed)."
+        return f"Gagal kirim ke API Discord (HTTP {err.status}): `{err.text}`."
     if isinstance(err, TypeError):
-        return f"Argumen fungsi tidak cocok (`{msg}`). Periksa parameter command/view."
+        return f"Argumen fungsi tidak cocok (`{msg}`). Periksa signature parameter callback/modal."
+    if isinstance(err, sqlite3.Error):
+        return f"Error database SQLite (`{msg}`). Cek skema tabel atau file database."
 
     return f"`{err_type}`: {msg}"
 
 
 def _static_code_audit(filepath: str) -> list[str]:
-    """Memindai potensi bug tersembunyi di dalam kode sumber tanpa menjalankannya."""
-    issues = []
+    """Memindai potensi bug tersembunyi di file Python tanpa mengeksekusinya."""
+    issues: list[str] = []
     if not os.path.exists(filepath):
         return [f"File `{filepath}` tidak ditemukan di direktori bot."]
 
@@ -66,13 +80,217 @@ def _static_code_audit(filepath: str) -> list[str]:
         return [f"Gagal membaca file: {_analyze_exception(e)}"]
 
     if "overwrites=None" in source:
-        issues.append("Ditemukan `overwrites=None` (berisiko crash `AttributeError` saat buat channel/kategori).")
+        issues.append(
+            "Ditemukan `overwrites=None` → berisiko crash `AttributeError: 'NoneType' object has no attribute 'items'` saat buat channel."
+        )
 
     for node in ast.walk(tree):
         if isinstance(node, ast.ExceptHandler) and node.type is None:
-            issues.append(f"Baris {node.lineno}: `except:` polos tanpa tipe error (bisa menutupi bug asli).")
+            issues.append(
+                f"Baris {node.lineno}: terdapat `except:` polos tanpa tipe error (bisa menyembunyikan bug asli)."
+            )
 
     return issues
+
+
+def _chunk_lines(lines: list[str], max_chars: int = 950) -> list[str]:
+    chunks: list[str] = []
+    current = ""
+    for line in lines:
+        if len(current) + len(line) + 1 > max_chars:
+            if current:
+                chunks.append(current)
+            current = line[:max_chars]
+        else:
+            current = f"{current}\n{line}" if current else line
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -> list[discord.Embed]:
+    """Menjalankan audit menyeluruh terhadap modul, database, intent, permission, aset, dan command."""
+    bug_items: list[str] = []
+    warn_items: list[str] = []
+    ok_items: list[str] = []
+
+    # 1. Cek Intents Discord
+    intents_map = [
+        ("Message Content", bot.intents.message_content, "Prefix `!` tidak akan terbaca oleh bot."),
+        ("Server Members", bot.intents.members, "Event join/leave (Welcome, Goodbye, Intro, Level Role) tidak akan jalan."),
+        ("Guilds", bot.intents.guilds, "Data server, channel, dan role tidak dapat diakses."),
+        ("Voice States", bot.intents.voice_states, "Pelacakan jam voice & TempVoice tidak akan berfungsi."),
+    ]
+    for label, enabled, impact in intents_map:
+        if enabled:
+            ok_items.append(f"✅ **Intent {label}:** Aktif")
+        else:
+            bug_items.append(f"❌ **[Intent] {label} OFF** — Alasan: {impact}")
+
+    # 2. Cek Aset & File Media
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for asset in REQUIRED_ASSETS:
+        asset_path = os.path.join(base_dir, asset)
+        if os.path.exists(asset_path) and os.path.getsize(asset_path) > 0:
+            kb = os.path.getsize(asset_path) / 1024
+            ok_items.append(f"✅ **Aset `{asset}`:** Siap ({kb:.1f} KB)")
+        else:
+            bug_items.append(
+                f"❌ **[Aset] `{asset}` Hilang/Kosong** — Alasan: Embed yang memakai banner/GIF ini akan gagal mengirim gambar."
+            )
+
+    # 3. Cek Modul & Audit Kode Statis
+    for mod_name in CORE_MODULES:
+        py_path = os.path.join(base_dir, f"{mod_name}.py")
+        if not os.path.exists(py_path):
+            warn_items.append(f"⚠️ **[Modul] `{mod_name}.py`** tidak ditemukan di direktori.")
+            continue
+
+        for iss in _static_code_audit(py_path):
+            bug_items.append(f"❌ **[Code Audit `{mod_name}.py`]** {iss}")
+
+        try:
+            mod = importlib.import_module(mod_name)
+            if mod_name == "core" and not hasattr(mod, "_active_games"):
+                bug_items.append(
+                    "❌ **[Modul `core.py`]** Variabel `_active_games` tidak diekspor — Alasan: Mini-games bisa crash `NameError`."
+                )
+            else:
+                ok_items.append(f"✅ **Modul `{mod_name}.py`:** Valid & ter-load")
+        except Exception as e:
+            bug_items.append(f"❌ **[Modul `{mod_name}.py` Gagal Load]** Alasan: {_analyze_exception(e)}")
+
+    # 4. Cek Database SQLite
+    try:
+        core_mod = importlib.import_module("core")
+        if hasattr(core_mod, "get_db"):
+            with core_mod.get_db() as db:
+                rows = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                existing_tables = {r[0] for r in rows}
+            missing_tables = [t for t in REQUIRED_TABLES if t not in existing_tables]
+            if missing_tables:
+                bug_items.append(
+                    f"❌ **[Database] Tabel Hilang:** `{', '.join(missing_tables)}` — "
+                    "Alasan: `init_database()` belum membuat tabel tersebut atau file DB korup."
+                )
+            else:
+                ok_items.append(f"✅ **Database SQLite:** {len(existing_tables)} tabel aktif & sehat")
+        else:
+            warn_items.append("⚠️ **[Database]** Fungsi `get_db()` tidak ditemukan di `core.py`.")
+    except Exception as e:
+        bug_items.append(f"❌ **[Database Error]** Alasan: {_analyze_exception(e)}")
+
+    # 5. Cek Izin Bot di Server Saat Ini
+    if guild is not None:
+        perms = guild.me.guild_permissions
+        perm_checks = [
+            ("Administrator / Manage Channels", perms.manage_channels or perms.administrator, "`!buildserver`, `!tempvoice`, `!ticket` gagal buat channel."),
+            ("Manage Roles", perms.manage_roles or perms.administrator, "`!rolepanel`, `!levelreward`, dan permission channel gagal diatur."),
+            ("Send Messages & Embed Links", (perms.send_messages and perms.embed_links) or perms.administrator, "Bot tidak bisa kirim balasan embed."),
+            ("Attach Files", perms.attach_files or perms.administrator, "Banner GIF (`!menu`, `!help`, `!welcome`) tidak akan terkirim."),
+            ("Manage Messages", perms.manage_messages or perms.administrator, "Moderasi hapus pesan / auto-clean gagal."),
+        ]
+        for pname, has_perm, reason in perm_checks:
+            if has_perm:
+                ok_items.append(f"✅ **Permission `{pname}`:** Diizinkan di `{guild.name}`")
+            else:
+                bug_items.append(f"❌ **[Permission `{pname}` Kurang]** — Alasan: {reason}")
+    else:
+        warn_items.append("⚠️ **[Permission Server]** Dicek lewat DM, izin role server dilewati.")
+
+    # 6. Audit Seluruh Command & Subcommand Terdaftar
+    all_cmds = sorted(bot.commands, key=lambda c: c.qualified_name)
+    healthy_cmds = 0
+    for cmd in all_cmds:
+        try:
+            if not cmd.enabled:
+                warn_items.append(f"⚠️ **`!{cmd.qualified_name}`** — Status `disabled=True` (dinonaktifkan).")
+                continue
+            if cmd.callback is None or not inspect.iscoroutinefunction(cmd.callback):
+                bug_items.append(
+                    f"❌ **`!{cmd.qualified_name}`** — Alasan: Callback bukan `async def` atau kosong (`None`)."
+                )
+                continue
+            if isinstance(cmd, commands.Group) and len(cmd.commands) == 0:
+                warn_items.append(
+                    f"⚠️ **`!{cmd.qualified_name}`** — Group command tidak memiliki subcommand aktif."
+                )
+                continue
+            healthy_cmds += 1
+        except Exception as e:
+            bug_items.append(f"❌ **`!{cmd.qualified_name}`** — Alasan: {_analyze_exception(e)}")
+
+    ok_items.append(f"✅ **Total Command Sehat:** `{healthy_cmds}/{len(all_cmds)}` command aktif siap pakai")
+
+    # 7. Bangun Halaman Embed
+    purple = discord.Color.from_rgb(125, 70, 210)
+    red = discord.Color.from_rgb(235, 70, 90)
+    green = discord.Color.from_rgb(55, 210, 140)
+    now_str = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
+
+    status_color = red if bug_items else green
+    status_badge = f"🔴 DITEMUKAN {len(bug_items)} BUG / MASALAH" if bug_items else "🟢 SEMUA SISTEM NORMAL & SEHAT"
+
+    summary_embed = discord.Embed(
+        title="🛠️ ΛΞTHERBØT • DEV DIAGNOSTIC CENTER",
+        description=(
+            f"**Status Keseluruhan:** {status_badge}\n"
+            f"• **Bug / Error Kritis:** `{len(bug_items)}`\n"
+            f"• **Peringatan:** `{len(warn_items)}`\n"
+            f"• **Komponen Sehat:** `{len(ok_items)}` (`{healthy_cmds}/{len(all_cmds)}` command)\n"
+            f"• **Waktu Scan:** `{now_str}`"
+        ),
+        color=status_color,
+    )
+
+    if bug_items:
+        for idx, chunk in enumerate(_chunk_lines(bug_items)[:2], start=1):
+            summary_embed.add_field(
+                name=f"🐛 Daftar Bug & Alasan ({idx})" if idx > 1 else "🐛 Daftar Bug & Alasan",
+                value=chunk,
+                inline=False,
+            )
+    else:
+        summary_embed.add_field(
+            name="🎉 Hasil Audit Bug",
+            value="Tidak ada bug sintaks, import error, missing intent, atau broken callback yang terdeteksi.",
+            inline=False,
+        )
+
+    if warn_items:
+        summary_embed.add_field(
+            name="⚠️ Peringatan",
+            value=_chunk_lines(warn_items)[0],
+            inline=False,
+        )
+
+    pages: list[discord.Embed] = [summary_embed]
+
+    # Halaman detail bug jika bug banyak
+    if len(_chunk_lines(bug_items)) > 2:
+        for chunk in _chunk_lines(bug_items)[2:]:
+            emb = discord.Embed(
+                title="🐛 DETAIL BUG LANJUTAN",
+                description=chunk,
+                color=red,
+            )
+            pages.append(emb)
+
+    # Halaman detail komponen sehat
+    ok_chunks = _chunk_lines(ok_items, max_chars=1800)
+    for idx, chunk in enumerate(ok_chunks, start=1):
+        emb = discord.Embed(
+            title=f"✅ KOMPONEN & FITUR SEHAT ({idx}/{len(ok_chunks)})",
+            description=chunk,
+            color=purple,
+        )
+        pages.append(emb)
+
+    total_p = len(pages)
+    for i, p in enumerate(pages, start=1):
+        p.set_footer(text=f"ΛΞTHERBØT DEV DIAGNOSTICS • Halaman {i}/{total_p} • Khusus Developer")
+
+    return pages
 
 
 class DevDiagnosticView(discord.ui.View):
@@ -91,7 +309,8 @@ class DevDiagnosticView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
             await interaction.response.send_message(
-                "❌ Panel diagnostik ini khusus Developer yang memanggil perintah.", ephemeral=True
+                "🔒 Panel diagnostik ini khusus Developer yang memanggilnya.",
+                ephemeral=True,
             )
             return False
         return True
@@ -118,187 +337,26 @@ class DevDiagnosticView(discord.ui.View):
         await interaction.edit_original_response(embed=self.pages[0], view=self)
 
 
-async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -> list[discord.Embed]:
-    """Menjalankan audit menyeluruh pada modul, command, intent, permission, dan aset."""
-    ok_items: list[str] = []
-    bug_items: list[str] = []
-    warn_items: list[str] = []
+def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
+    """Mendaftarkan perintah khusus Developer: !devcheck (dengan alias aman otomatis)."""
+    if bot.get_command("devcheck"):
+        return
 
-    # 1. Cek Intents & Sistem Inti
-    if not bot.intents.message_content:
-        bug_items.append(
-            "**[Intent] Message Content OFF** → Prefix `!` tidak akan terbaca. "
-            "Aktifkan `Message Content Intent` di Discord Developer Portal & `core.py`."
-        )
-    else:
-        ok_items.append("**[Intent]** Message Content aktif")
+    safe_aliases = [
+        al for al in ("dcheck", "diag", "cekfitur")
+        if bot.get_command(al) is None
+    ]
 
-    if not bot.intents.members:
-        bug_items.append(
-            "**[Intent] Server Members OFF** → Fitur **Welcome, Goodbye, Auto-Sambut Intro & Level Role** "
-            "tidak akan terpicu saat member join/leave."
-        )
-    else:
-        ok_items.append("**[Intent]** Server Members aktif")
-
-    # 2. Cek Aset & File
-    for asset in REQUIRED_ASSETS:
-        if os.path.exists(asset) and os.path.getsize(asset) > 0:
-            size_kb = os.path.getsize(asset) / 1024
-            ok_items.append(f"**[Aset]** `{asset}` siap ({size_kb:.1f} KB)")
-        else:
-            bug_items.append(
-                f"**[Aset] `{asset}` Hilang/Kosong** → `!menu`, `!help`, dan notif Level Up akan gagal kirim banner."
-            )
-
-    # 3. Cek Import & Static Audit tiap Modul
-    for mod_name in CORE_MODULES:
-        py_file = f"{mod_name}.py"
-        if not os.path.exists(py_file):
-            warn_items.append(f"**[Modul]** `{py_file}` tidak ditemukan di direktori.")
-            continue
-
-        static_issues = _static_code_audit(py_file)
-        for iss in static_issues:
-            bug_items.append(f"**[Code Audit `{py_file}`]** {iss}")
-
-        try:
-            mod = importlib.import_module(mod_name)
-            if mod_name == "core" and not hasattr(mod, "_active_games"):
-                bug_items.append(
-                    "**[Modul `core.py`]** Variabel `_active_games` tidak ditemukan → "
-                    "Mini games (`!duel`, `!blackjack`, dll.) akan crash `NameError`/`ImportError`."
-                )
-            else:
-                ok_items.append(f"**[Modul]** `{py_file}` valid & ter-load")
-        except Exception as e:
-            bug_items.append(f"**[Modul `{py_file}` Gagal Load]** Alasan: {_analyze_exception(e)}")
-
-    # 4. Cek Seluruh Perintah Terdaftar
-    all_cmds = sorted(bot.commands, key=lambda c: c.qualified_name)
-    healthy_cmds = 0
-
-    for cmd in all_cmds:
-        try:
-            if not cmd.enabled:
-                warn_items.append(f"**[`!{cmd.qualified_name}`]** Status `disabled=True` (sengaja dimatikan).")
-                continue
-            if cmd.callback is None:
-                bug_items.append(f"**[`!{cmd.qualified_name}`]** Callback kosong (`None`) → Command tidak akan merespons.")
-                continue
-            if not inspect.iscoroutinefunction(cmd.callback):
-                bug_items.append(
-                    f"**[`!{cmd.qualified_name}`]** Fungsi bukan `async def` → Akan error `TypeError: object NoneType can't be used in 'await'`."
-                )
-                continue
-            if isinstance(cmd, commands.Group) and len(cmd.commands) == 0:
-                warn_items.append(f"**[`!{cmd.qualified_name}`]** Group command tidak memiliki subcommand terdaftar.")
-                continue
-
-            healthy_cmds += 1
-        except Exception as e:
-            bug_items.append(f"**[`!{cmd.qualified_name}`]** Rusak: {_analyze_exception(e)}")
-
-    # 5. Cek Permission Bot di Server Aktif
-    if guild and guild.me:
-        perms = guild.me.guild_permissions
-        critical_perms = {
-            "manage_channels": "Fitur `!buildserver`, `!tempvoice`, `!stylechannels` akan gagal `Forbidden`.",
-            "manage_roles": "Fitur `!rolepanel`, `!levelreward`, `!shop` (Custom Role) akan gagal `Forbidden`.",
-            "embed_links": "Semua tampilan menu & dashboard embed tidak akan muncul.",
-            "attach_files": "Banner GIF (`!menu`, `!help`) dan kartu animasi `!welcome` gagal terkirim.",
-            "manage_messages": "Auto-moderasi (`!autodetect`) dan pembersihan pesan akan gagal.",
-        }
-        for perm_name, reason in critical_perms.items():
-            if not getattr(perms, perm_name, False):
-                bug_items.append(f"**[Permission `{perm_name}` OFF]** {reason}")
-            else:
-                ok_items.append(f"**[Perm]** `{perm_name}` OK")
-
-    # Susun Embed Laporan Multi-Halaman
-    timestamp = datetime.now().strftime("%d %b %Y • %H:%M:%S")
-    status_badge = "🟢 ALL SYSTEMS HEALTHY" if not bug_items else f"🔴 {len(bug_items)} BUG TERDETEKSI"
-
-    pages: list[discord.Embed] = []
-
-    # Halaman 1: Ringkasan & Daftar Bug + Penyebabnya
-    summary = discord.Embed(
-        title="🛡️ ΛΞTHERBØT // DEV SYSTEM DIAGNOSTICS",
-        description=(
-            f"**Status Keseluruhan:** {status_badge}\n"
-            f"• **Command Aktif & Valid:** `{healthy_cmds}/{len(all_cmds)}`\n"
-            f"• **Bug / Error Ditemukan:** `{len(bug_items)}`\n"
-            f"• **Peringatan Ringan:** `{len(warn_items)}`\n"
-            f"• **Latensi Gateway:** `{round(bot.latency * 1000)} ms`"
-        ),
-        color=0x00F5D4 if not bug_items else 0xFF2A6D,
+    @bot.command(
+        name="devcheck",
+        aliases=safe_aliases,
+        help="Audit menyeluruh seluruh modul, intent, database, aset, dan command ΛΞTHERBØT beserta penyebab bug (khusus Developer)."
     )
-
-    if bug_items:
-        bug_text = "\n\n".join(bug_items[:8])
-        summary.add_field(
-            name="🐞 Daftar Fitur Bermasalah & Penyebab Bug",
-            value=bug_text[:1024],
-            inline=False,
-        )
-    else:
-        summary.add_field(
-            name="✅ Tidak Ada Bug Terdeteksi",
-            value="Seluruh modul, intent, aset banner, permission, dan command callback lolos pemeriksaan.",
-            inline=False,
-        )
-
-    if warn_items:
-        summary.add_field(
-            name="⚠️ Catatan / Peringatan",
-            value="\n".join(warn_items[:5])[:1024],
-            inline=False,
-        )
-
-    summary.set_footer(text=f"ΛΞTHERBØT Dev Console • Slide 1/2 • {timestamp}")
-    pages.append(summary)
-
-    # Halaman 2: Checklist Komponen Sehat
-    healthy_embed = discord.Embed(
-        title="📋 CHECKLIST KOMPONEN & COMMAND SEHAT",
-        description="\n".join(ok_items[:20]) if ok_items else "Belum ada komponen lolos.",
-        color=0x7B2CBF,
-    )
-    cmd_names = ", ".join(f"`!{c.qualified_name}`" for c in all_cmds[:35])
-    if len(all_cmds) > 35:
-        cmd_names += f" ... (+{len(all_cmds) - 35} lainnya)"
-    healthy_embed.add_field(
-        name=f"⚡ Daftar Command Terdaftar ({len(all_cmds)})",
-        value=cmd_names or "Tidak ada command.",
-        inline=False,
-    )
-    healthy_embed.set_footer(text=f"ΛΞTHERBØT Dev Console • Slide 2/2 • {timestamp}")
-    pages.append(healthy_embed)
-
-    return pages
-
-
-def setup_dev_diagnostics(bot: commands.Bot, dev_check_fn=None):
-    """Mendaftarkan perintah khusus Developer: !devcheck (!dc)"""
-
-    @bot.command(name="devcheck", aliases=["dc", "diag", "cekfitur"])
     async def devcheck_cmd(ctx: commands.Context):
-        # Memakai fungsi cek developer dari core.py jika tersedia, atau fallback ke app_info owner
-        is_dev = False
-        if callable(dev_check_fn):
-            try:
-                res = dev_check_fn(ctx.author)
-                is_dev = await res if inspect.isawaitable(res) else bool(res)
-            except TypeError:
-                res = dev_check_fn(ctx.author.id)
-                is_dev = await res if inspect.isawaitable(res) else bool(res)
-        else:
-            is_dev = await bot.is_owner(ctx.author)
-
-        if not is_dev:
+        if int(ctx.author.id) != int(owner_user_id):
             raise commands.CheckFailure("Developer only")
 
-        loading = await ctx.send("🔍 **Memindai seluruh modul, intent, permission, dan command ΛΞTHERBØT...**")
+        loading = await ctx.send("🔍 **Memindai seluruh modul, database, intent, permission, dan command ΛΞTHERBØT...**")
         try:
             pages = await run_full_diagnostics(bot, ctx.guild)
             view = DevDiagnosticView(bot, ctx.author.id, pages)
