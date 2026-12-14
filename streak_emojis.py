@@ -520,3 +520,131 @@ async def build_streak_card_file(
         relation_label,
     )
     return discord.File(buf, filename="streak_card.gif")
+
+
+def render_streak_board_gif_sync(
+    title: str,
+    subtitle: str,
+    entries: list[dict],
+    accent_rgb: tuple[int, int, int] = (165, 95, 255),
+) -> io.BytesIO:
+    """Render kartu GIF mewah untuk !streak list atau !streak top (maks 5 baris)."""
+    W = 760
+    rows = entries[:5]
+    H = max(240, 118 + len(rows) * 44)
+
+    bg = Image.new("RGBA", (W, H), (8, 6, 18, 255))
+    bdraw = ImageDraw.Draw(bg)
+    for y in range(H):
+        t = y / (H - 1)
+        bdraw.line([(0, y), (W, y)], fill=(
+            int(10 + accent_rgb[0] * 0.08 * (1 - t)),
+            int(8 + accent_rgb[1] * 0.06 * t),
+            int(24 + accent_rgb[2] * 0.12 * (1 - t)),
+            255,
+        ))
+    for gx in range(0, W, 38):
+        bdraw.line([(gx, 0), (gx, H)], fill=(*accent_rgb, 14), width=1)
+    for gy in range(0, H, 30):
+        bdraw.line([(0, gy), (W, gy)], fill=(*accent_rgb, 14), width=1)
+
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((W // 2 - 190, -30, W // 2 + 190, 130), fill=(*accent_rgb, 80))
+    glow = glow.filter(ImageFilter.GaussianBlur(30))
+    bg = Image.alpha_composite(bg, glow)
+
+    ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ud = ImageDraw.Draw(ui)
+    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=22, fill=(10, 8, 24, 180), outline=(*accent_rgb, 150), width=2)
+
+    tf = _load_pil_font(20, True)
+    sf = _load_pil_font(12, True)
+    rf = _load_pil_font(15, True)
+    df = _load_pil_font(13, True)
+
+    tb = ud.textbbox((0, 0), title, font=tf)
+    ud.text(((W - (tb[2] - tb[0])) // 2, 24), title, font=tf, fill=(255, 255, 255, 255))
+    sb = ud.textbbox((0, 0), subtitle, font=sf)
+    ud.text(((W - (sb[2] - sb[0])) // 2, 50), subtitle, font=sf, fill=(195, 225, 255, 220))
+
+    y_pos = 80
+    for idx, item in enumerate(rows):
+        cnt = int(item.get("count", 0))
+        _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
+        ud.rounded_rectangle((28, y_pos, W - 28, y_pos + 36), radius=10, fill=(18, 15, 38, 220), outline=(*m_rgb, 130), width=1)
+
+        # Rank / badge pill
+        rank_txt = item.get("rank", f"#{idx + 1}")
+        ud.rounded_rectangle((36, y_pos + 6, 78, y_pos + 30), radius=7, fill=(*o_rgb, 210))
+        rb = ud.textbbox((0, 0), rank_txt, font=df)
+        ud.text((57 - (rb[2] - rb[0]) // 2, y_pos + 10), rank_txt, font=df, fill=(255, 255, 255, 255))
+
+        # Main label (partner or pair)
+        label_txt = item.get("label", "-")[:30]
+        ud.text((92, y_pos + 9), label_txt, font=rf, fill=(245, 245, 255, 255))
+
+        # Relation / Status tag
+        meta_txt = item.get("meta", "")[:22]
+        if meta_txt:
+            mb = ud.textbbox((0, 0), meta_txt, font=df)
+            ud.text((W - 155 - (mb[2] - mb[0]), y_pos + 10), meta_txt, font=df, fill=(*c_rgb, 235))
+
+        # Days count on right
+        day_txt = f"{cnt} HARI"
+        db = ud.textbbox((0, 0), day_txt, font=rf)
+        ud.rounded_rectangle((W - 142, y_pos + 6, W - 36, y_pos + 30), radius=8, fill=(*m_rgb, 55), outline=(*c_rgb, 190), width=1)
+        ud.text((W - 89 - (db[2] - db[0]) // 2, y_pos + 9), day_txt, font=rf, fill=(255, 255, 255, 255))
+
+        y_pos += 44
+
+    static_img = Image.alpha_composite(bg, ui)
+
+    FRAMES = 14
+    frames: list[Image.Image] = []
+    for f in range(FRAMES):
+        t = f / FRAMES
+        ang = 2 * math.pi * t
+        pulse = 0.5 + 0.5 * math.sin(ang)
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+
+        # Diagonal shimmer across the board
+        sx = int(-60 + t * (W + 120))
+        d.line([(sx - 35, H - 16), (sx + 35, 16)], fill=(255, 255, 255, 24), width=18)
+
+        # Corner accent pulse
+        ca = int(165 + 85 * pulse)
+        for (cx0, cy0, dx, dy) in [(12, 12, 1, 1), (W - 12, 12, -1, 1), (12, H - 12, 1, -1), (W - 12, H - 12, -1, -1)]:
+            d.line([(cx0, cy0 + dy * 20), (cx0, cy0), (cx0 + dx * 20, cy0)], fill=(*accent_rgb, ca), width=3)
+
+        # Mini animated flame dot on each row
+        for idx, item in enumerate(rows):
+            cnt = int(item.get("count", 0))
+            _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
+            ry = 80 + idx * 44 + 18
+            rx = W - 130
+            sway = math.sin(ang + idx) * 2
+            d.polygon([(rx + sway, ry - 7), (rx + 5, ry + 1), (rx, ry + 6), (rx - 5, ry + 1)], fill=(*c_rgb, 245))
+
+        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
+        frames.append(comp)
+
+    buf = io.BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=65, loop=0, optimize=True)
+    buf.seek(0)
+    return buf
+
+
+async def build_streak_board_file(
+    title: str,
+    subtitle: str,
+    entries: list[dict],
+    filename: str = "streak_board.gif",
+    accent_rgb: tuple[int, int, int] = (165, 95, 255),
+) -> discord.File | None:
+    import asyncio
+    if not entries:
+        return None
+    buf = await asyncio.to_thread(render_streak_board_gif_sync, title, subtitle, entries, accent_rgb)
+    return discord.File(buf, filename=filename)
