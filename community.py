@@ -3942,24 +3942,29 @@ def _streak_yesterday_wib(days_ago: int = 1) -> str:
     return (datetime.now(STREAK_WIB_TZ) - timedelta(days=days_ago)).strftime("%Y-%m-%d")
 
 
-def _streak_tier_info(count: int) -> tuple[str, str, discord.Color]:
-    """Kembalikan (emotikon_api_animasi, nama_tier, warna_embed) sesuai 6 tier evolusi."""
+def _streak_tier_info(count: int, is_frozen: bool = False) -> tuple[str, str, discord.Color]:
+    """Kembalikan (emotikon_api_animasi, nama_tier, warna_embed) sesuai tier evolusi atau status beku."""
     from streak_emojis import get_streak_emoji
     if count >= 365:
-        return get_streak_emoji("aether_fire_immortal", "🔵🔥"), "IMMORTAL [MAX]", discord.Color.from_rgb(35, 145, 255)
-    if count >= 200:
-        return get_streak_emoji("aether_fire_mythic", "🟣🔥"), "MYTHIC", discord.Color.from_rgb(168, 70, 245)
-    if count >= 100:
-        return get_streak_emoji("aether_fire_legendary", "🩷🔥"), "LEGENDARY", discord.Color.from_rgb(245, 65, 165)
-    if count >= 30:
-        return get_streak_emoji("aether_fire_epic", "🔴🔥"), "EPIC", discord.Color.from_rgb(235, 65, 65)
-    if count >= 10:
-        return get_streak_emoji("aether_fire_rare", "🟠🔥"), "RARE", discord.Color.from_rgb(255, 138, 35)
-    if count >= 3:
-        return get_streak_emoji("aether_fire_uncommon", "🟡🔥"), "UNCOMMON", discord.Color.from_rgb(250, 205, 45)
-    if count >= 1:
-        return get_streak_emoji("aether_fire_starter", "🔥"), "STARTER", discord.Color.from_rgb(255, 165, 70)
-    return "🕯️", "PADAM", ECON_COLOR_DARK
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_immortal", "🔵🔥"), "IMMORTAL [MAX]", discord.Color.from_rgb(35, 145, 255)
+    elif count >= 200:
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_mythic", "🟣🔥"), "MYTHIC", discord.Color.from_rgb(168, 70, 245)
+    elif count >= 100:
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_legendary", "🩷🔥"), "LEGENDARY", discord.Color.from_rgb(245, 65, 165)
+    elif count >= 30:
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_epic", "🔴🔥"), "EPIC", discord.Color.from_rgb(235, 65, 65)
+    elif count >= 10:
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_rare", "🟠🔥"), "RARE", discord.Color.from_rgb(255, 138, 35)
+    elif count >= 3:
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_uncommon", "🟡🔥"), "UNCOMMON", discord.Color.from_rgb(250, 205, 45)
+    elif count >= 1:
+        base_emoji, base_name, base_col = get_streak_emoji("aether_fire_starter", "🔥"), "STARTER", discord.Color.from_rgb(255, 165, 70)
+    else:
+        return "🕯️", "PADAM", ECON_COLOR_DARK
+
+    if is_frozen:
+        return get_streak_emoji("aether_fire_frozen", "🧊🔥"), f"BEKU • {base_name}", discord.Color.from_rgb(95, 215, 255)
+    return base_emoji, base_name, base_col
 
 
 def _streak_tier_badge(count: int) -> str:
@@ -4317,6 +4322,7 @@ async def streak_cmd(ctx, partner: discord.Member = None):
         author_done = (existing["user1_last_date"] == today) if ctx.author.id == u1_id else (existing["user2_last_date"] == today)
         partner_done = (existing["user2_last_date"] == today) if ctx.author.id == u1_id else (existing["user1_last_date"] == today)
 
+        is_frozen = (cnt > 0 and last_comp != today)
         if last_comp == today:
             day_status = "🟢 **Api hari ini sudah menyala!**"
         elif last_comp == yesterday or cnt == 0:
@@ -4325,11 +4331,12 @@ async def streak_cmd(ctx, partner: discord.Member = None):
                 waiting.append(ctx.author.mention)
             if not partner_done:
                 waiting.append(partner.mention)
-            day_status = f"⏳ **Menunggu chat hari ini dari:** {', '.join(waiting) if waiting else 'Keduanya'}"
+            wait_str = ", ".join(waiting) if waiting else "Keduanya"
+            day_status = f"❄️ **Streak Beku (Ganti Hari)!** Menunggu chat hari ini dari: {wait_str}"
         else:
-            day_status = f"💨 **Api padam!** Gunakan `!streak restore {partner.mention}` untuk memulihkan."
+            day_status = f"🧊 **Api Membeku / Padam!** Gunakan `!streak restore {partner.mention}` untuk mencairkan."
 
-        badge, tier_name, tier_color = _streak_tier_info(cnt)
+        badge, tier_name, tier_color = _streak_tier_info(cnt, is_frozen=is_frozen)
         rel_emoji = next((e for l, e, _ in STREAK_RELATION_OPTIONS if l == rel_label), "✨") if rel_label else ""
         rel_txt = f"{rel_emoji} **{rel_label}**" if rel_label else ("*Pilih di dropdown bawah!*" if cnt >= 3 else "*Terbuka di Hari ke-3*")
         keys = existing.keys()
@@ -4358,6 +4365,7 @@ async def streak_cmd(ctx, partner: discord.Member = None):
             ctx.author, partner, cnt, tier_name, rel_label,
             created_str=created_str, interactions=inter_cnt,
             lv1=lv1, lv2=lv2, cash1=cash1, cash2=cash2,
+            is_frozen=is_frozen,
         )
         view = StreakRelationView(ctx.guild.id, ctx.author.id, partner.id, rel_label) if cnt >= 3 else None
         if card_file:
@@ -4416,10 +4424,11 @@ async def streak_list(ctx):
         is_u1 = (r["user1_id"] == uid_str)
         partner_id = int(r["user2_id"] if is_u1 else r["user1_id"])
         cnt = int(r["streak_count"] or 0)
-        badge, tier_name, _ = _streak_tier_info(cnt)
+        last_comp = r["last_completed_date"]
+        is_frozen = (cnt > 0 and last_comp != today)
+        badge, tier_name, _ = _streak_tier_info(cnt, is_frozen=is_frozen)
         rel = r["relation_label"] if "relation_label" in r.keys() else None
         rel_tag = f" `[{rel}]`" if rel else ""
-        last_comp = r["last_completed_date"]
         self_done = (r["user1_last_date"] == today) if is_u1 else (r["user2_last_date"] == today)
         partner_done = (r["user2_last_date"] == today) if is_u1 else (r["user1_last_date"] == today)
 
@@ -4427,13 +4436,13 @@ async def streak_list(ctx):
             st = "✅ Menyala"
         elif last_comp == yesterday or cnt == 0:
             if not self_done and not partner_done:
-                st = "⏳ Keduanya belum chat"
+                st = "❄️ Beku • Keduanya belum chat"
             elif not self_done:
-                st = "⏳ Kamu belum chat"
+                st = "❄️ Beku • Kamu belum chat"
             else:
-                st = "⏳ Menunggu partner"
+                st = "❄️ Beku • Menunggu partner"
         else:
-            st = "💨 Padam (`!streak restore`)"
+            st = "🧊 Beku/Padam (`!streak restore`)"
 
         lines.append(f"{badge} **`{cnt} hari`** *({tier_name})* • <@{partner_id}>{rel_tag} — {st}")
 
@@ -4481,9 +4490,11 @@ async def streak_top(ctx):
         return await ctx.send(embed=make_econ_embed("🏆 TOP STREAK SERVER", "Belum ada streak aktif di server ini.", ECON_COLOR_DARK))
 
     lines = []
+    today = _streak_today_wib()
     for idx, r in enumerate(rows, start=1):
         cnt = int(r["streak_count"] or 0)
-        badge, tier_name, _ = _streak_tier_info(cnt)
+        is_frozen = (cnt > 0 and r["last_completed_date"] != today)
+        badge, tier_name, _ = _streak_tier_info(cnt, is_frozen=is_frozen)
         rel = r["relation_label"] if "relation_label" in r.keys() else None
         rel_tag = f" `[{rel}]`" if rel else ""
         lines.append(f"**#{idx}** {badge} **`{cnt} hari`** *({tier_name})* — <@{r['user1_id']}> × <@{r['user2_id']}>{rel_tag}")
