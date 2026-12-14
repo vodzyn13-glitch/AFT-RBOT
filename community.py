@@ -3457,29 +3457,54 @@ async def refresh_sticky_intro_panel(
     guild: discord.Guild,
     channel: discord.TextChannel,
     force: bool = False,
+    content: str | None = None,
 ):
-    """Hapus panel intro lama dan kirim ulang di paling bawah agar tidak tenggelam oleh chat."""
+    """Hapus semua panel intro lama di channel dan kirim 1 panel baru di paling bawah."""
     lock = _intro_sticky_locks.setdefault(channel.id, asyncio.Lock())
     async with lock:
         import time as _t
         now_ts = _t.monotonic()
-        if not force and (now_ts - _intro_sticky_last_ts.get(channel.id, 0.0)) < 3.0:
+        if not force and (now_ts - _intro_sticky_last_ts.get(channel.id, 0.0)) < 4.0:
             return
 
         cfg = get_intro_settings(guild.id)
         if not force and not cfg.get("sticky_enabled", True):
             return
 
+        # Jika panel sticky sudah menjadi pesan paling bawah dan tidak dipaksa kirim ulang, lewati
         old_msg_id = cfg.get("sticky_message_id")
+        if not force and old_msg_id and channel.last_message_id and str(channel.last_message_id) == str(old_msg_id):
+            return
+
+        deleted_ids: set[int] = set()
         if old_msg_id:
             try:
                 old_msg = await channel.fetch_message(int(old_msg_id))
                 await old_msg.delete()
+                deleted_ids.add(old_msg.id)
             except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
                 pass
 
+        # Bersihkan duplikat panel intro lama yang mungkin menumpuk di chat terbaru
+        try:
+            bot_id = bot.user.id if bot.user else None
+            async for msg in channel.history(limit=20):
+                if msg.id in deleted_ids:
+                    continue
+                if bot_id and msg.author.id == bot_id and msg.components and msg.embeds:
+                    title_upper = (msg.embeds[0].title or "").upper()
+                    if "INTRO MEMBER" in title_upper:
+                        try:
+                            await msg.delete()
+                            deleted_ids.add(msg.id)
+                        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                            pass
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+
         try:
             sent = await channel.send(
+                content=content,
                 embed=build_intro_panel_embed(guild),
                 view=build_intro_panel_view(),
             )
@@ -3613,7 +3638,7 @@ class IntroMemberModal(discord.ui.Modal, title="⚜️ Form Intro Member"):
             )
             cfg_now = get_intro_settings(guild.id)
             if cfg_now.get("sticky_enabled", True) and str(target_ch.id) == str(cfg_now.get("channel_id")):
-                await refresh_sticky_intro_panel(guild, target_ch, force=True)
+                await refresh_sticky_intro_panel(guild, target_ch, force=False)
         except discord.HTTPException as err:
             await interaction.response.send_message(f"❌ Gagal mengirim intro ke {target_ch.mention}: `{err}`", ephemeral=True)
 
@@ -3759,9 +3784,10 @@ class IntroSetupView(discord.ui.View):
         target_ch = self.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None
         if target_ch is None:
             target_ch = interaction.channel
+            set_intro_channel(self.guild.id, target_ch.id)
         try:
             await refresh_sticky_intro_panel(self.guild, target_ch, force=True)
-            self.last_note = f"📨 Panel intro dikirim ke {target_ch.mention} (mode sticky aktif)."
+            self.last_note = f"📨 Panel intro dikirim ke {target_ch.mention} (channel intro & sticky otomatis aktif)."
         except discord.HTTPException as err:
             self.last_note = f"❌ Gagal mengirim panel: `{err}`"
         self._refresh_components()
@@ -3817,6 +3843,8 @@ async def intro_send_panel(ctx, channel: discord.TextChannel = None):
     """Kirim panel Intro Member ke channel."""
     cfg = get_intro_settings(ctx.guild.id)
     target = channel or (ctx.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None) or ctx.channel
+    if not cfg.get("channel_id") or channel is not None:
+        set_intro_channel(ctx.guild.id, target.id)
     await refresh_sticky_intro_panel(ctx.guild, target, force=True)
     if target.id != ctx.channel.id:
         await ctx.send(embed=make_econ_embed("✅ PANEL INTRO TERKIRIM", f"Panel intro dikirim ke {target.mention}.", color=ECON_COLOR_ACCENT))
