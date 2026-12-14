@@ -23,11 +23,12 @@ CORE_MODULES = [
 REQUIRED_ASSETS = [
     "aetherbot_banner.gif",
     "aetherbot_games.gif",
-    "slot_spin.gif",
 ]
 
 REQUIRED_TABLES = [
-    "users",
+    "members",
+    "economy_accounts",
+    "rpg_profiles",
     "role_panels",
     "guild_brand_settings",
     "intro_settings",
@@ -79,12 +80,13 @@ def _static_code_audit(filepath: str) -> list[str]:
     except Exception as e:
         return [f"Gagal membaca file: {_analyze_exception(e)}"]
 
-    if "overwrites=None" in source:
-        issues.append(
-            "Ditemukan `overwrites=None` → berisiko crash `AttributeError: 'NoneType' object has no attribute 'items'` saat buat channel."
-        )
-
     for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "overwrites" and isinstance(kw.value, ast.Constant) and kw.value.value is None:
+                    issues.append(
+                        f"Baris {node.lineno}: ditemukan `overwrites=None` → berisiko crash `AttributeError` saat buat channel (ganti `discord.utils.MISSING`)."
+                    )
         if isinstance(node, ast.ExceptHandler) and node.type is None:
             issues.append(
                 f"Baris {node.lineno}: terdapat `except:` polos tanpa tipe error (bisa menyembunyikan bug asli)."
@@ -130,13 +132,17 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
     # 2. Cek Aset & File Media
     base_dir = os.path.dirname(os.path.abspath(__file__))
     for asset in REQUIRED_ASSETS:
-        asset_path = os.path.join(base_dir, asset)
-        if os.path.exists(asset_path) and os.path.getsize(asset_path) > 0:
-            kb = os.path.getsize(asset_path) / 1024
+        candidates = [
+            os.path.join(base_dir, asset),
+            os.path.join(base_dir, "assets", asset),
+        ]
+        found_path = next((c for c in candidates if os.path.exists(c) and os.path.getsize(c) > 0), None)
+        if found_path:
+            kb = os.path.getsize(found_path) / 1024
             ok_items.append(f"✅ **Aset `{asset}`:** Siap ({kb:.1f} KB)")
         else:
             bug_items.append(
-                f"❌ **[Aset] `{asset}` Hilang/Kosong** — Alasan: Embed yang memakai banner/GIF ini akan gagal mengirim gambar."
+                f"❌ **[Aset] `{asset}` Hilang/Kosong** — Alasan: Embed yang memakai banner/GIF ini tidak akan menampilkan gambar."
             )
 
     # 3. Cek Modul & Audit Kode Statis
@@ -365,4 +371,4 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-            )
+    )
