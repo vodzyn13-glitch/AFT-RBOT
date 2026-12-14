@@ -2998,9 +2998,11 @@ HELP_CATEGORIES = [
         "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
         "buildserver", "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
-    ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, DM settings, blacklist & remote control server.", [
-        "econadmin", "announceupdate", "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
-        "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots", "resetleaderboard"
+    ("admin_owner", "🛡️ Admin & Owner Server", "Pengaturan ekonomi admin, pengumuman server, moderasi, builder, dan manajemen server oleh Admin & Owner Server.", [
+        "econadmin", "announceupdate", "updatechannel", "shopadmin", "ticketadmin",
+        "levelreward", "rolepanel", "tempvoice", "serverstats", "suggestadmin",
+        "buildserver", "stylechannels", "autodetect", "modstats", "strikes",
+        "modhistory", "resetstrike", "welcome", "goodbye", "intro"
     ]),
 ]
 
@@ -3425,10 +3427,19 @@ def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[
         for n in names:
             cmd_to_cat[n] = label
 
+    hidden_dev_names = {
+        "dev", "developer", "devcheck", "dcheck", "diag", "cekfitur", "stability",
+        "globalannounce", "broadcastupdate", "settime", "addtime", "setlevel",
+        "resetleaderboard", "resetlb", "clearlb", "blacklistserver", "blserver",
+        "serverbl", "unblacklistserver", "unblserver", "serverunbl",
+        "blacklistlist", "bllist", "serverbllist", "remotebots", "dmcontrol",
+        "servercontrol", "kickbot", "devsettings", "dmsettings", "serversettings",
+        "syncfire", "syncapi",
+    }
     results = []
     seen = set()
     for cmd in sorted(bot_instance.commands, key=lambda c: c.name):
-        if cmd.hidden or cmd.name in seen:
+        if cmd.hidden or cmd.name in hidden_dev_names or cmd.name in seen:
             continue
         cat_label = cmd_to_cat.get(cmd.name, "Lainnya")
         haystack = " ".join([
