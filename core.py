@@ -645,6 +645,26 @@ def init_database():
         )""")
 
         # Marriage / Couple table
+        db.execute("""CREATE TABLE IF NOT EXISTS pair_streaks (
+            guild_id TEXT NOT NULL,
+            user1_id TEXT NOT NULL,
+            user2_id TEXT NOT NULL,
+            streak_count INTEGER NOT NULL DEFAULT 0,
+            best_streak INTEGER NOT NULL DEFAULT 0,
+            user1_last_date TEXT,
+            user2_last_date TEXT,
+            last_completed_date TEXT,
+            freeze_count INTEGER NOT NULL DEFAULT 1,
+            relation_label TEXT,
+            status TEXT NOT NULL DEFAULT 'active',
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (guild_id, user1_id, user2_id)
+        )""")
+        try:
+            db.execute("ALTER TABLE pair_streaks ADD COLUMN relation_label TEXT")
+        except sqlite3.OperationalError:
+            pass
+
         db.execute("""CREATE TABLE IF NOT EXISTS marriages (
             user_id TEXT PRIMARY KEY,
             partner_id TEXT NOT NULL,
@@ -2951,7 +2971,7 @@ HELP_CATEGORIES = [
         "shop", "buy", "inventory", "shopadmin"
     ]),
     ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, cincin nikah, level reward, ticket, dan giveaway.", [
-        "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce",
+        "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce", "streak",
         "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist"
     ]),
     ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, intro, temp voice, self-role, server builder, AFK, poll, birthday, saran, stats & moderasi.", [
@@ -3787,6 +3807,7 @@ SHORT_COMMAND_ALIASES = {
     "bs": "buildserver",
     "ms": "modstats",
     "st": "strikes",
+    "stk": "streak",
     "mh": "modhistory",
     "rs": "resetstrike",
     "rlb": "resetleaderboard",
@@ -3852,4 +3873,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+    ]
