@@ -3,6 +3,7 @@ import community  # noqa: F401
 import economy_games  # noqa: F401
 import admin  # noqa: F401
 import events  # noqa: F401
+from dev_diagnostics import setup_dev_diagnostics
 
 
 # =========================================
@@ -48,7 +49,7 @@ COMMAND_INTENT_KEYWORDS = {
 # Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "shopadmin", "ticketadmin", "suggestadmin",
-    "announceupdate", "dev", "devsettings", "settime", "addtime", "setlevel",
+    "announceupdate", "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
@@ -121,7 +122,7 @@ async def on_command_error(ctx, error):
 
     if isinstance(error, commands.CheckFailure):
         if ctx.command and ctx.command.name.casefold() in {
-            "dev", "devsettings", "settime", "addtime", "setlevel",
+            "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
             "modstats", "strikes", "modhistory", "resetstrike",
             "announceupdate", "resetleaderboard"
         }:
@@ -152,6 +153,7 @@ if __name__ == "__main__":
     init_database()
     load_blacklisted_guilds_cache()
     register_hidden_short_aliases(bot)
+    setup_dev_diagnostics(bot, globals().get("is_developer"))
 
     print("================================")
     print("       ΛΞTHERBØT SYSTEM READY")
@@ -160,11 +162,4 @@ if __name__ == "__main__":
     print("Voice Log : OK")
     print("Level     : OK (negative balance enabled)")
     print("Economy   : OK (AETH Cash Global)")
-    print("Shop      : OK (5 Items + Auto Expiry)")
-    print("Extras    : OK (Quest, Duel, LevelReward, Ticket, Giveaway, TempVoice, RolePanel, AFK, Stats, Suggest, Birthday, Poll, Drop, Trivia, Couple, RPG/Pet/War)")
-    print("Moderation: OK")
-    print("AutoDetect: CONFIGURABLE")
-    print("Developer : OWNER ID ONLY")
-    print("================================")
-
-    bot.run(TOKEN)
+    print("Shop      : OK (
