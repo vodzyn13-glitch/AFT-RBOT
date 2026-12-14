@@ -2950,7 +2950,7 @@ HELP_CATEGORIES = [
         "buildserver", "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
     ("admin_dev", "⚙️ Admin & Developer", "Pengaturan ekonomi admin, broadcast update, DM settings, blacklist & remote control server.", [
-        "econadmin", "announceupdate", "dev", "devsettings", "settime", "addtime", "setlevel",
+        "econadmin", "announceupdate", "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
         "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots", "resetleaderboard"
     ]),
 ]
@@ -3842,4 +3842,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+        ]
