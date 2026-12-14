@@ -3389,17 +3389,23 @@ def get_intro_settings(guild_id: int) -> dict:
                 (str(guild_id),)
             ).fetchone()
         if not row:
-            return {"channel_id": None, "auto_on_join": False}
-        return {"channel_id": row["channel_id"], "auto_on_join": bool(row["auto_on_join"])}
+            return {"channel_id": None, "auto_on_join": False, "sticky_enabled": True, "sticky_message_id": None}
+        keys = row.keys()
+        return {
+            "channel_id": row["channel_id"],
+            "auto_on_join": bool(row["auto_on_join"]),
+            "sticky_enabled": bool(row["sticky_enabled"]) if "sticky_enabled" in keys else True,
+            "sticky_message_id": row["sticky_message_id"] if "sticky_message_id" in keys else None,
+        }
     except Exception:
-        return {"channel_id": None, "auto_on_join": False}
+        return {"channel_id": None, "auto_on_join": False, "sticky_enabled": True, "sticky_message_id": None}
 
 
 def set_intro_channel(guild_id: int, channel_id: int | None):
     with get_db_immediate() as db:
         db.execute(
-            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, updated_at)
-            VALUES (?, ?, 0, ?)
+            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, sticky_enabled, updated_at)
+            VALUES (?, ?, 0, 1, ?)
             ON CONFLICT(guild_id) DO UPDATE SET
             channel_id = excluded.channel_id,
             updated_at = excluded.updated_at""",
@@ -3410,13 +3416,77 @@ def set_intro_channel(guild_id: int, channel_id: int | None):
 def set_intro_auto_on_join(guild_id: int, enabled: bool):
     with get_db_immediate() as db:
         db.execute(
-            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, updated_at)
-            VALUES (?, NULL, ?, ?)
+            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, sticky_enabled, updated_at)
+            VALUES (?, NULL, ?, 1, ?)
             ON CONFLICT(guild_id) DO UPDATE SET
             auto_on_join = excluded.auto_on_join,
             updated_at = excluded.updated_at""",
             (str(guild_id), int(enabled), now_utc().isoformat())
         )
+
+
+def set_intro_sticky_enabled(guild_id: int, enabled: bool):
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, sticky_enabled, updated_at)
+            VALUES (?, NULL, 0, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            sticky_enabled = excluded.sticky_enabled,
+            updated_at = excluded.updated_at""",
+            (str(guild_id), int(enabled), now_utc().isoformat())
+        )
+
+
+def set_intro_sticky_message(guild_id: int, message_id: int | None):
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO intro_settings (guild_id, channel_id, auto_on_join, sticky_enabled, sticky_message_id, updated_at)
+            VALUES (?, NULL, 0, 1, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            sticky_message_id = excluded.sticky_message_id,
+            updated_at = excluded.updated_at""",
+            (str(guild_id), str(message_id) if message_id else None, now_utc().isoformat())
+        )
+
+
+_intro_sticky_locks: dict[int, asyncio.Lock] = {}
+_intro_sticky_last_ts: dict[int, float] = {}
+
+
+async def refresh_sticky_intro_panel(
+    guild: discord.Guild,
+    channel: discord.TextChannel,
+    force: bool = False,
+):
+    """Hapus panel intro lama dan kirim ulang di paling bawah agar tidak tenggelam oleh chat."""
+    lock = _intro_sticky_locks.setdefault(channel.id, asyncio.Lock())
+    async with lock:
+        import time as _t
+        now_ts = _t.monotonic()
+        if not force and (now_ts - _intro_sticky_last_ts.get(channel.id, 0.0)) < 3.0:
+            return
+
+        cfg = get_intro_settings(guild.id)
+        if not force and not cfg.get("sticky_enabled", True):
+            return
+
+        old_msg_id = cfg.get("sticky_message_id")
+        if old_msg_id:
+            try:
+                old_msg = await channel.fetch_message(int(old_msg_id))
+                await old_msg.delete()
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
+                pass
+
+        try:
+            sent = await channel.send(
+                embed=build_intro_panel_embed(guild),
+                view=build_intro_panel_view(),
+            )
+            set_intro_sticky_message(guild.id, sent.id)
+            _intro_sticky_last_ts[channel.id] = _t.monotonic()
+        except discord.HTTPException:
+            pass
 
 
 def build_blank_intro_text(guild_name: str) -> str:
@@ -3541,6 +3611,9 @@ class IntroMemberModal(discord.ui.Modal, title="⚜️ Form Intro Member"):
                 f"✅ Intro kamu berhasil dikirim ke {target_ch.mention}!",
                 ephemeral=True,
             )
+            cfg_now = get_intro_settings(guild.id)
+            if cfg_now.get("sticky_enabled", True) and str(target_ch.id) == str(cfg_now.get("channel_id")):
+                await refresh_sticky_intro_panel(guild, target_ch, force=True)
         except discord.HTTPException as err:
             await interaction.response.send_message(f"❌ Gagal mengirim intro ke {target_ch.mention}: `{err}`", ephemeral=True)
 
@@ -3649,7 +3722,16 @@ class IntroSetupView(discord.ui.View):
         btn_auto.callback = self._on_toggle_auto
         self.add_item(btn_auto)
 
-        btn_fill = discord.ui.Button(label="📝 Isi Intro Saya", style=discord.ButtonStyle.secondary, row=1)
+        sticky_on = cfg.get("sticky_enabled", True)
+        btn_sticky = discord.ui.Button(
+            label=f"📌 Sticky Anti-Tenggelam: {'ON' if sticky_on else 'OFF'}",
+            style=discord.ButtonStyle.success if sticky_on else discord.ButtonStyle.secondary,
+            row=1,
+        )
+        btn_sticky.callback = self._on_toggle_sticky
+        self.add_item(btn_sticky)
+
+        btn_fill = discord.ui.Button(label="📝 Isi Intro Saya", style=discord.ButtonStyle.secondary, row=2)
         btn_fill.callback = self._on_fill
         self.add_item(btn_fill)
 
@@ -3658,10 +3740,12 @@ class IntroSetupView(discord.ui.View):
         ch = self.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None
         ch_txt = ch.mention if ch else "*Belum diatur (akan kirim di channel saat ini)*"
         auto_txt = "🟢 **ON** (Otomatis kirim kartu intro saat member baru join)" if cfg["auto_on_join"] else "⚫ **OFF**"
+        sticky_txt = "🟢 **ON** (Panel tombol selalu dipindah ke paling bawah chat)" if cfg.get("sticky_enabled", True) else "⚫ **OFF**"
         desc = (
             f"Atur fitur **Intro Member** untuk server **{self.guild.name}**:\n\n"
             f"• **Channel Intro:** {ch_txt}\n"
-            f"• **Auto Sambut Member Baru:** {auto_txt}\n\n"
+            f"• **Auto Sambut Member Baru:** {auto_txt}\n"
+            f"• **Sticky Anti-Tenggelam:** {sticky_txt}\n\n"
             f"**Preview Format:**\n```text\n{build_blank_intro_text(self.guild.name)}\n```"
         )
         if self.last_note:
@@ -3676,10 +3760,20 @@ class IntroSetupView(discord.ui.View):
         if target_ch is None:
             target_ch = interaction.channel
         try:
-            await target_ch.send(embed=build_intro_panel_embed(self.guild), view=build_intro_panel_view())
-            self.last_note = f"📨 Panel intro dikirim ke {target_ch.mention}."
+            await refresh_sticky_intro_panel(self.guild, target_ch, force=True)
+            self.last_note = f"📨 Panel intro dikirim ke {target_ch.mention} (mode sticky aktif)."
         except discord.HTTPException as err:
             self.last_note = f"❌ Gagal mengirim panel: `{err}`"
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_sticky(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        cfg = get_intro_settings(self.guild.id)
+        new_val = not cfg.get("sticky_enabled", True)
+        set_intro_sticky_enabled(self.guild.id, new_val)
+        self.last_note = f"📌 **Sticky Anti-Tenggelam** diubah menjadi **{'ON' if new_val else 'OFF'}**."
         self._refresh_components()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
@@ -3723,7 +3817,7 @@ async def intro_send_panel(ctx, channel: discord.TextChannel = None):
     """Kirim panel Intro Member ke channel."""
     cfg = get_intro_settings(ctx.guild.id)
     target = channel or (ctx.guild.get_channel(int(cfg["channel_id"])) if cfg["channel_id"] else None) or ctx.channel
-    await target.send(embed=build_intro_panel_embed(ctx.guild), view=build_intro_panel_view())
+    await refresh_sticky_intro_panel(ctx.guild, target, force=True)
     if target.id != ctx.channel.id:
         await ctx.send(embed=make_econ_embed("✅ PANEL INTRO TERKIRIM", f"Panel intro dikirim ke {target.mention}.", color=ECON_COLOR_ACCENT))
 
@@ -3741,6 +3835,21 @@ async def intro_auto(ctx, mode: str = "status"):
         return await ctx.send(embed=make_econ_embed("👋 AUTO INTRO: OFF", "Sambutan intro otomatis saat join dinonaktifkan.", color=ECON_COLOR_DARK))
     cfg = get_intro_settings(ctx.guild.id)
     await ctx.send(embed=make_econ_embed("👋 STATUS AUTO INTRO", f"Saat ini: **{'ON' if cfg['auto_on_join'] else 'OFF'}** (`!intro auto on` / `off`).", color=ECON_COLOR_PRIMARY))
+
+
+@intro_cmd.command(name="sticky")
+@is_admin_or_owner()
+async def intro_sticky(ctx, mode: str = "status"):
+    """Aktifkan / nonaktifkan panel intro sticky agar tidak tenggelam oleh chat."""
+    m = mode.casefold()
+    if m == "on":
+        set_intro_sticky_enabled(ctx.guild.id, True)
+        return await ctx.send(embed=make_econ_embed("📌 STICKY INTRO: ON", "Panel intro akan otomatis selalu berada di chat paling bawah.", color=ECON_COLOR_ACCENT))
+    if m == "off":
+        set_intro_sticky_enabled(ctx.guild.id, False)
+        return await ctx.send(embed=make_econ_embed("📌 STICKY INTRO: OFF", "Mode sticky panel intro dinonaktifkan.", color=ECON_COLOR_DARK))
+    cfg = get_intro_settings(ctx.guild.id)
+    await ctx.send(embed=make_econ_embed("📌 STATUS STICKY INTRO", f"Saat ini: **{'ON' if cfg.get('sticky_enabled', True) else 'OFF'}** (`!intro sticky on` / `off`).", color=ECON_COLOR_PRIMARY))
 
 
 @intro_cmd.command(name="lihat", aliases=["view", "cek"])
