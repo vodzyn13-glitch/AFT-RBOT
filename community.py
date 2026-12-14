@@ -4589,7 +4589,7 @@ async def streak_stop(ctx, partner: discord.Member):
     await ctx.send(embed=make_econ_embed("💨 STREAK DIHENTIKAN", f"Streak antara {ctx.author.mention} dan {partner.mention} telah dihentikan.", ECON_COLOR_DARK))
 
 
-@bot.command(name="syncfire", aliases=["syncapi"])
+@bot.command(name="syncfire", aliases=["syncapi"], hidden=True)
 @is_developer()
 async def sync_fire_emojis_cmd(ctx):
     """[Developer] Upload & sinkronkan 6 emotikon api animasi berwarna via Discord Application Emoji API."""
