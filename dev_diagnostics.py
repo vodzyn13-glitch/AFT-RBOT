@@ -7,19 +7,17 @@ from datetime import datetime
 import discord
 from discord.ext import commands
 
-# Daftar modul utama ΛΞTHERBØT yang akan diaudit
+# Daftar modul aktual di proyek ΛΞTHERBØT kamu
 CORE_MODULES = [
     "main",
     "core",
-    "admin",
-    "welcome_system",
-    "economy",
-    "games",
-    "rpg",
     "community",
+    "economy_games",
+    "admin",
+    "events",
+    "welcome_system",
 ]
 
-# Daftar aset & file data penting
 REQUIRED_ASSETS = [
     "aetherbot_banner.gif",
 ]
@@ -67,12 +65,10 @@ def _static_code_audit(filepath: str) -> list[str]:
     except Exception as e:
         return [f"Gagal membaca file: {_analyze_exception(e)}"]
 
-    # Cek pola bug umum pada discord.py
     if "overwrites=None" in source:
         issues.append("Ditemukan `overwrites=None` (berisiko crash `AttributeError` saat buat channel/kategori).")
 
     for node in ast.walk(tree):
-        # Cek bare except yang menyembunyikan error
         if isinstance(node, ast.ExceptHandler) and node.type is None:
             issues.append(f"Baris {node.lineno}: `except:` polos tanpa tipe error (bisa menutupi bug asli).")
 
@@ -132,7 +128,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
     if not bot.intents.message_content:
         bug_items.append(
             "**[Intent] Message Content OFF** → Prefix `!` tidak akan terbaca. "
-            "Aktifkan `Message Content Intent` di Discord Developer Portal & `main.py`."
+            "Aktifkan `Message Content Intent` di Discord Developer Portal & `core.py`."
         )
     else:
         ok_items.append("**[Intent]** Message Content aktif")
@@ -159,7 +155,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
     for mod_name in CORE_MODULES:
         py_file = f"{mod_name}.py"
         if not os.path.exists(py_file):
-            warn_items.append(f"**[Modul]** `{py_file}` tidak ada (dilewati jika fitur digabung ke file lain).")
+            warn_items.append(f"**[Modul]** `{py_file}` tidak ditemukan di direktori.")
             continue
 
         static_issues = _static_code_audit(py_file)
@@ -195,8 +191,6 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
                     f"**[`!{cmd.qualified_name}`]** Fungsi bukan `async def` → Akan error `TypeError: object NoneType can't be used in 'await'`."
                 )
                 continue
-
-            # Cek subcommands jika Group (seperti !rolepanel, !intro, !ticket)
             if isinstance(cmd, commands.Group) and len(cmd.commands) == 0:
                 warn_items.append(f"**[`!{cmd.qualified_name}`]** Group command tidak memiliki subcommand terdaftar.")
                 continue
@@ -205,7 +199,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
         except Exception as e:
             bug_items.append(f"**[`!{cmd.qualified_name}`]** Rusak: {_analyze_exception(e)}")
 
-    # 5. Cek Permission Bot di Server Aktif (jika dijalankan di dalam guild)
+    # 5. Cek Permission Bot di Server Aktif
     if guild and guild.me:
         perms = guild.me.guild_permissions
         critical_perms = {
@@ -223,7 +217,6 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
 
     # Susun Embed Laporan Multi-Halaman
     timestamp = datetime.now().strftime("%d %b %Y • %H:%M:%S")
-    total_checked = healthy_cmds + len(bug_items)
     status_badge = "🟢 ALL SYSTEMS HEALTHY" if not bug_items else f"🔴 {len(bug_items)} BUG TERDETEKSI"
 
     pages: list[discord.Embed] = []
@@ -285,13 +278,25 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None) -
     return pages
 
 
-def setup_dev_diagnostics(bot: commands.Bot, developer_ids: set[int]):
+def setup_dev_diagnostics(bot: commands.Bot, dev_check_fn=None):
     """Mendaftarkan perintah khusus Developer: !devcheck (!dc)"""
 
     @bot.command(name="devcheck", aliases=["dc", "diag", "cekfitur"])
     async def devcheck_cmd(ctx: commands.Context):
-        if ctx.author.id not in developer_ids:
-            return await ctx.send("⛔ Perintah ini khusus **Developer ΛΞTHERBØT**.")
+        # Memakai fungsi cek developer dari core.py jika tersedia, atau fallback ke app_info owner
+        is_dev = False
+        if callable(dev_check_fn):
+            try:
+                res = dev_check_fn(ctx.author)
+                is_dev = await res if inspect.isawaitable(res) else bool(res)
+            except TypeError:
+                res = dev_check_fn(ctx.author.id)
+                is_dev = await res if inspect.isawaitable(res) else bool(res)
+        else:
+            is_dev = await bot.is_owner(ctx.author)
+
+        if not is_dev:
+            raise commands.CheckFailure("Developer only")
 
         loading = await ctx.send("🔍 **Memindai seluruh modul, intent, permission, dan command ΛΞTHERBØT...**")
         try:
