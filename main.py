@@ -11,7 +11,6 @@ from dev_diagnostics import setup_dev_diagnostics
 # =========================================
 
 COMMAND_INTENT_KEYWORDS = {
-    # Bahasa Indonesia & sinonim populer
     "bantuan": "help", "perintah": "help", "cmd": "help", "commands": "help",
     "dasbor": "menu", "panel": "menu", "beranda": "menu",
     "profil": "profile", "saya": "profile", "akun": "profile", "status": "profile",
@@ -46,7 +45,6 @@ COMMAND_INTENT_KEYWORDS = {
     "tiket": "ticket",
 }
 
-# Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "shopadmin", "ticketadmin", "suggestadmin",
     "announceupdate", "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
@@ -62,7 +60,6 @@ def _auto_detect_command_name(bot_instance: commands.Bot, invoked: str) -> str |
     if not token:
         return None
 
-    # 1. Exact short alias or intent keyword
     if token in SHORT_COMMAND_ALIASES:
         target = SHORT_COMMAND_ALIASES[token]
         if bot_instance.get_command(target):
@@ -72,24 +69,20 @@ def _auto_detect_command_name(bot_instance: commands.Bot, invoked: str) -> str |
         if bot_instance.get_command(target):
             return target
 
-    # Pool command aman untuk prefix / fuzzy auto-detect
     safe_cmds = sorted({
         cmd.name for cmd in bot_instance.commands
         if not cmd.hidden and cmd.name not in _AUTO_DETECT_PROTECTED
     })
 
-    # 2. Unique prefix match (minimal 2 huruf, misal !profi -> profile)
     if len(token) >= 2:
         prefix_matches = [name for name in safe_cmds if name.startswith(token)]
         if len(prefix_matches) == 1:
             return prefix_matches[0]
 
-    # 3. Fuzzy typo match (misal !balnce -> balance, !leadrboard -> leaderboard)
     if len(token) >= 3:
         close = difflib.get_close_matches(token, safe_cmds, n=1, cutoff=0.72)
         if close:
             return close[0]
-        # Cek juga kecocokan dekat terhadap keyword intent
         kw_close = difflib.get_close_matches(token, list(COMMAND_INTENT_KEYWORDS.keys()), n=1, cutoff=0.78)
         if kw_close:
             target = COMMAND_INTENT_KEYWORDS[kw_close[0]]
@@ -130,19 +123,13 @@ async def on_command_error(ctx, error):
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
-        return await ctx.send(
-            "Argumen belum lengkap. Periksa format perintah."
-        )
+        return await ctx.send("Argumen belum lengkap. Periksa format perintah.")
 
     if isinstance(error, commands.BadArgument):
-        return await ctx.send(
-            "Format input tidak valid."
-        )
+        return await ctx.send("Format input tidak valid.")
 
     logger.exception("Unhandled command error: %s", error)
-    await ctx.send(
-        "Terjadi kesalahan saat menjalankan perintah."
-    )
+    await ctx.send("Terjadi kesalahan saat menjalankan perintah.")
 
 
 # =========================================
@@ -155,11 +142,22 @@ if __name__ == "__main__":
     register_hidden_short_aliases(bot)
     setup_dev_diagnostics(bot, globals().get("is_developer"))
 
-    print("================================")
-    print("       ΛΞTHERBØT SYSTEM READY")
-    print("================================")
-    print("Database  : OK (existing data preserved)")
-    print("Voice Log : OK")
-    print("Level     : OK (negative balance enabled)")
-    print("Economy   : OK (AETH Cash Global)")
-    print("Shop      : OK (
+    startup_lines = [
+        "================================",
+        "       ΛΞTHERBØT SYSTEM READY",
+        "================================",
+        "Database  : OK",
+        "Voice Log : OK",
+        "Level     : OK",
+        "Economy   : OK",
+        "Shop      : OK",
+        "Extras    : OK",
+        "Moderation: OK",
+        "AutoDetect: CONFIGURABLE",
+        "DevCheck  : READY (!devcheck)",
+        "Developer : OWNER ID ONLY",
+        "================================",
+    ]
+    print("\n".join(startup_lines))
+
+    bot.run(TOKEN)
