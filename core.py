@@ -2676,6 +2676,18 @@ def _get_marriage_ring(user_id: int, db=None) -> dict | None:
     return {"key": r_key, **MARRIAGE_RINGS[r_key]}
 
 
+def get_ring_display_emoji(ring_key: str) -> str:
+    """Ambil emotikon cincin: cincin paling murah ('silver') emot biasa, lainnya emot sistem beranimasi."""
+    fallback = MARRIAGE_RINGS.get(ring_key, {}).get("emoji", "💍")
+    if ring_key == "silver":
+        return fallback
+    try:
+        from streak_emojis import get_ring_emoji
+        return get_ring_emoji(ring_key, fallback)
+    except Exception:
+        return fallback
+
+
 def _format_ring_effects(ring: dict) -> str:
     parts = [f"+{ring['daily_work_pct']}% Daily & Work"]
     if ring.get("voice_pct", 0) > 0:
