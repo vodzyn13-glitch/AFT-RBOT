@@ -52,7 +52,7 @@ _AUTO_DETECT_PROTECTED = {
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
-    "stylechannels", "updatechannel", "modstats", "modhistory",
+    "stylechannels", "buildserver", "updatechannel", "modstats", "modhistory",
 }
 
 
