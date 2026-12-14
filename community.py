@@ -296,6 +296,181 @@ def _build_leaderboard_embed(
     return embed
 
 
+
+
+async def _build_leaderboard_payload(
+    guild: discord.Guild | None,
+    author: discord.abc.User,
+    tab: str = "voice",
+    scope: str = "server",
+) -> tuple[discord.Embed, discord.File | None]:
+    """Bangun embed + file GIF Podium 3D untuk tab Voice, AETH Cash, RPG, dan Couple."""
+    from streak_emojis import build_universal_podium_file, _compact_num
+    embed = _build_leaderboard_embed(guild, author, tab, scope)
+    is_server = (scope == "server" and guild is not None)
+    scope_tag = "SERVER" if is_server else "GLOBAL"
+    subtitle = f"LEADERBOARD • {guild.name[:20] if is_server else 'GLOBAL NETWORK'}"
+    fname = f"leaderboard_{tab}.gif"
+
+    items: list[dict] = []
+    title = "Top Voice"
+    accent = (45, 212, 191)
+    highest_text = "0"
+    highest_label = "HIGHEST"
+    your_rank_text = "—"
+    your_rank_label = "YOUR RANK"
+
+    if tab == "cash":
+        title = "Top AETH Cash"
+        accent = (55, 210, 140)
+        highest_label = "TOP CASH"
+        with get_db() as db:
+            rows = db.execute(
+                "SELECT user_id, wallet, bank, (wallet + bank) AS total FROM economy_accounts WHERE (wallet + bank) > 0 ORDER BY total DESC, wallet DESC"
+            ).fetchall()
+        ranking = []
+        for row in rows:
+            uid = int(row["user_id"])
+            if is_server and guild.get_member(uid) is None:
+                continue
+            ranking.append((uid, int(row["wallet"]), int(row["bank"]), int(row["total"])))
+        rk = next((i for i, x in enumerate(ranking, 1) if x[0] == author.id), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if ranking:
+            highest_text = _compact_num(ranking[0][3])
+        for uid, w, b, tot in ranking[:10]:
+            items.append({
+                "uid": uid,
+                "label": _resolve_lb_user_name(guild, uid),
+                "val_text": _compact_num(tot),
+                "meta": f"W:{_compact_num(w)} • B:{_compact_num(b)}",
+                "color": (55, 210, 140),
+            })
+
+    elif tab == "rpg":
+        title = "Top RPG"
+        accent = (245, 95, 75)
+        highest_label = "TOP LEVEL"
+        with get_db() as db:
+            rows = db.execute(
+                "SELECT user_id, rpg_level, xp, wins, monsters_slain FROM rpg_profiles ORDER BY rpg_level DESC, xp DESC, monsters_slain DESC"
+            ).fetchall()
+        ranking = []
+        for row in rows:
+            uid = int(row["user_id"])
+            if is_server and guild.get_member(uid) is None:
+                continue
+            ranking.append((uid, int(row["rpg_level"]), int(row["monsters_slain"]), int(row["wins"])))
+        rk = next((i for i, x in enumerate(ranking, 1) if x[0] == author.id), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if ranking:
+            highest_text = f"Lv.{ranking[0][1]}"
+        for uid, lvl, slain, wins in ranking[:10]:
+            items.append({
+                "uid": uid,
+                "label": _resolve_lb_user_name(guild, uid),
+                "val_text": f"Lv.{lvl}",
+                "meta": f"{slain} MONSTER • {wins} WIN",
+                "color": (245, 95, 75),
+            })
+
+    elif tab == "couple":
+        title = "Top Couple"
+        accent = (245, 85, 165)
+        highest_label = "TOP RING"
+        your_rank_label = "YOUR COUPLE"
+        with get_db() as db:
+            rows = db.execute("SELECT user_id, partner_id, married_at, ring_key FROM marriages").fetchall()
+        seen_pairs = set()
+        couples = []
+        for row in rows:
+            u1, u2 = int(row["user_id"]), int(row["partner_id"])
+            pair = tuple(sorted((u1, u2)))
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            if is_server and (guild.get_member(pair[0]) is None and guild.get_member(pair[1]) is None):
+                continue
+            r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+            ring = MARRIAGE_RINGS[r_key]
+            couples.append((pair[0], pair[1], r_key, ring, row["married_at"]))
+        couples.sort(key=lambda it: (it[3]["price"], it[4]), reverse=True)
+        rk = next((i for i, it in enumerate(couples, 1) if author.id in (it[0], it[1])), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if couples:
+            highest_text = couples[0][2].upper()
+        for u1, u2, r_key, ring, _ in couples[:10]:
+            n1 = _resolve_lb_user_name(guild, u1)[:14]
+            n2 = _resolve_lb_user_name(guild, u2)[:14]
+            items.append({
+                "u1_id": u1,
+                "u2_id": u2,
+                "label": f"{n1} & {n2}",
+                "val_text": _compact_num(ring["price"]),
+                "meta": ring["name"].replace(" Ring", ""),
+                "color": (245, 85, 165),
+            })
+
+    else:
+        title = "Top Voice"
+        accent = (250, 185, 55)
+        highest_label = "TOP LEVEL"
+        with get_db() as db:
+            rows = db.execute("SELECT user_id, voice_seconds FROM members").fetchall()
+        ranking = []
+        for row in rows:
+            uid = int(row["user_id"])
+            if is_server:
+                mem = guild.get_member(uid)
+                if mem is None or mem.bot:
+                    continue
+                tot = get_voice_total(uid, guild.id)
+                nm = discord.utils.escape_markdown(mem.display_name)
+            else:
+                usr = (guild.get_member(uid) if guild else None) or bot.get_user(uid)
+                if usr and usr.bot:
+                    continue
+                tot = int(row["voice_seconds"])
+                nm = discord.utils.escape_markdown(usr.display_name) if usr else f"User #{uid}"
+            ranking.append((uid, nm, calculate_level(tot), tot))
+        ranking.sort(key=lambda it: (it[2], it[3]), reverse=True)
+        rk = next((i for i, it in enumerate(ranking, 1) if it[0] == author.id), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if ranking:
+            highest_text = f"Lv.{ranking[0][2]}"
+        for uid, nm, lvl, tot in ranking[:10]:
+            hrs = tot // 3600
+            mins = (tot % 3600) // 60
+            items.append({
+                "uid": uid,
+                "label": nm,
+                "val_text": f"Lv.{lvl}",
+                "meta": f"{hrs}J {mins}M VOICE",
+                "color": (250, 185, 55),
+            })
+
+    if not items:
+        return embed, None
+
+    podium_file = await build_universal_podium_file(
+        guild,
+        bot,
+        title,
+        f"{subtitle} ({scope_tag})",
+        tab,
+        items,
+        filename=fname,
+        accent_rgb=accent,
+        highest_text=highest_text,
+        highest_label=highest_label,
+        your_rank_text=your_rank_text,
+        your_rank_label=your_rank_label,
+    )
+    if podium_file:
+        embed.set_image(url=f"attachment://{fname}")
+    return embed, podium_file
+
+
 class LeaderboardTabButton(discord.ui.Button):
     def __init__(self, tab_key: str, label: str, emoji: str, active_tab: str, active_scope: str, guild: discord.Guild | None):
         super().__init__(
@@ -309,9 +484,10 @@ class LeaderboardTabButton(discord.ui.Button):
         self.guild = guild
 
     async def callback(self, interaction: discord.Interaction):
-        embed = _build_leaderboard_embed(self.guild, interaction.user, self.tab_key, self.active_scope)
+        await interaction.response.defer()
+        embed, podium_file = await _build_leaderboard_payload(self.guild, interaction.user, self.tab_key, self.active_scope)
         new_view = LeaderboardView(self.guild, self.tab_key, self.active_scope)
-        await interaction.response.edit_message(embed=embed, view=new_view)
+        await interaction.edit_original_response(embed=embed, attachments=[podium_file] if podium_file else [], view=new_view)
 
 
 class LeaderboardScopeButton(discord.ui.Button):
@@ -327,9 +503,10 @@ class LeaderboardScopeButton(discord.ui.Button):
         self.guild = guild
 
     async def callback(self, interaction: discord.Interaction):
-        embed = _build_leaderboard_embed(self.guild, interaction.user, self.active_tab, self.scope_key)
+        await interaction.response.defer()
+        embed, podium_file = await _build_leaderboard_payload(self.guild, interaction.user, self.active_tab, self.scope_key)
         new_view = LeaderboardView(self.guild, self.active_tab, self.scope_key)
-        await interaction.response.edit_message(embed=embed, view=new_view)
+        await interaction.edit_original_response(embed=embed, attachments=[podium_file] if podium_file else [], view=new_view)
 
 
 class LeaderboardView(discord.ui.View):
@@ -351,10 +528,12 @@ class LeaderboardView(discord.ui.View):
 
 @bot.command(name="leaderboard", aliases=["lb", "top"])
 async def leaderboard(ctx):
-    """Tampilkan leaderboard interaktif Server & Global (Voice, AETH Cash, RPG, Couple)."""
+    """Tampilkan leaderboard interaktif Server & Global (Voice, AETH Cash, RPG, Couple) dengan Podium 3D."""
     default_scope = "server" if ctx.guild is not None else "global"
-    embed = _build_leaderboard_embed(ctx.guild, ctx.author, "voice", default_scope)
+    embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "voice", default_scope)
     view = LeaderboardView(ctx.guild, "voice", default_scope)
+    if podium_file:
+        return await ctx.send(embed=embed, file=podium_file, view=view)
     await ctx.send(embed=embed, view=view)
 
 @bot.command(name="voicetime")
