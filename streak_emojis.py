@@ -21,6 +21,141 @@ FIRE_EMOJI_SPECS = {
     "aether_fire_frozen": ((35, 165, 225), (125, 228, 255), (238, 252, 255)),     # Beku (Ganti Hari Belum Nyala)
 }
 
+
+# 4 Tier Emotikon Cincin Beranimasi (cincin termurah 'silver' memakai emot biasa tanpa efek)
+RING_EMOJI_SPECS = {
+    "amethyst": {
+        "emoji_name": "aether_ring_amethyst",
+        "fallback": "🔮",
+        "band": (175, 130, 235),
+        "band_hi": (230, 200, 255),
+        "gem": (185, 75, 255),
+        "core": (245, 215, 255),
+        "level": 1,
+    },
+    "obsidian": {
+        "emoji_name": "aether_ring_obsidian",
+        "fallback": "🖤",
+        "band": (52, 54, 72),
+        "band_hi": (125, 130, 165),
+        "gem": (225, 45, 95),
+        "core": (255, 175, 205),
+        "level": 2,
+    },
+    "celestial": {
+        "emoji_name": "aether_ring_celestial",
+        "fallback": "✨",
+        "band": (85, 175, 255),
+        "band_hi": (205, 242, 255),
+        "gem": (55, 215, 255),
+        "core": (245, 255, 255),
+        "level": 3,
+    },
+    "eternal": {
+        "emoji_name": "aether_ring_eternal",
+        "fallback": "👑",
+        "band": (235, 180, 45),
+        "band_hi": (255, 240, 155),
+        "gem": (135, 235, 255),
+        "core": (255, 255, 255),
+        "level": 4,
+    },
+}
+
+
+def render_ring_emoji_gif(ring_key: str) -> bytes:
+    """Render animasi GIF emotikon cincin transparan 128x128 px (< 35 KB) dengan efek mewah bertingkat."""
+    spec = RING_EMOJI_SPECS[ring_key]
+    band = spec["band"]
+    band_hi = spec["band_hi"]
+    gem = spec["gem"]
+    core = spec["core"]
+    lvl = spec["level"]
+
+    size = 128
+    frames_count = 14
+    frames: list[Image.Image] = []
+
+    for f in range(frames_count):
+        t = f / frames_count
+        ang = 2 * math.pi * t
+        pulse = 0.5 + 0.5 * math.sin(ang)
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+
+        cx, cy = 64, 74
+
+        if lvl >= 2:
+            r_aura = 46 + int(3 * pulse)
+            d.ellipse((cx - r_aura, cy - r_aura, cx + r_aura, cy + r_aura), outline=(*gem, int(90 + 90 * pulse)), width=2 if lvl < 4 else 3)
+
+        if lvl >= 3:
+            deg = (t * 360) % 360
+            arc_col = band_hi if lvl == 4 else gem
+            for off in (0, 120, 240):
+                d.arc((12, 16, 116, 120), start=(deg + off) % 360, end=(deg + off + 55) % 360, fill=(*arc_col, 220), width=3)
+
+        d.ellipse((24, 34, 104, 114), outline=(*band, 255), width=13)
+        d.ellipse((27, 37, 101, 111), outline=(*band_hi, int(185 + 60 * pulse)), width=4)
+
+        hx = int(cx + math.cos(ang) * 35)
+        hy = int(cy + math.sin(ang) * 35)
+        d.ellipse((hx - 5, hy - 5, hx + 5, hy + 5), fill=(*core, 225))
+
+        gy = 30
+        if lvl == 1:
+            pts = [(cx, gy - 16), (cx + 15, gy - 5), (cx + 10, gy + 12), (cx - 10, gy + 12), (cx - 15, gy - 5)]
+            d.polygon(pts, fill=(*gem, 255), outline=(*core, 230))
+            d.polygon([(cx, gy - 10), (cx + 7, gy), (cx, gy + 7), (cx - 7, gy)], fill=(*core, int(180 + 70 * pulse)))
+        elif lvl == 2:
+            d.polygon([(cx - 18, gy + 2), (cx - 11, gy - 8), (cx - 4, gy + 2), (cx - 11, gy + 10)], fill=(*gem, 240))
+            d.polygon([(cx + 18, gy + 2), (cx + 11, gy - 8), (cx + 4, gy + 2), (cx + 11, gy + 10)], fill=(*gem, 240))
+            d.polygon([(cx, gy - 16), (cx + 12, gy), (cx, gy + 14), (cx - 12, gy)], fill=(*gem, 255), outline=(*core, 240))
+            d.ellipse((cx - 5, gy - 5, cx + 5, gy + 5), fill=(*core, int(200 + 55 * pulse)))
+        elif lvl == 3:
+            d.polygon([(cx, gy - 18), (cx + 16, gy - 2), (cx + 10, gy + 14), (cx - 10, gy + 14), (cx - 16, gy - 2)], fill=(*gem, 255), outline=(*core, 245))
+            d.polygon([(cx, gy - 12), (cx + 7, gy), (cx, gy + 10), (cx - 7, gy)], fill=(*core, 250))
+        else:
+            crown = [(cx - 24, gy + 8), (cx - 20, gy - 10), (cx - 9, gy), (cx, gy - 18), (cx + 9, gy), (cx + 20, gy - 10), (cx + 24, gy + 8)]
+            d.polygon(crown, fill=(*band_hi, 255), outline=(255, 255, 235, 255))
+            d.polygon([(cx, gy - 6), (cx + 10, gy + 6), (cx, gy + 18), (cx - 10, gy + 6)], fill=(*gem, 255), outline=(*core, 255))
+            d.ellipse((cx - 4, gy + 2, cx + 4, gy + 10), fill=(*core, 255))
+
+        spark_coords = [(cx + 22, 22, 0.0)]
+        if lvl >= 2:
+            spark_coords.append((cx - 24, 24, 1.8))
+        if lvl >= 3:
+            spark_coords.extend([(22, 74, 3.1), (106, 74, 4.7)])
+        if lvl >= 4:
+            spark_coords.extend([(30, 34, 0.9), (98, 34, 2.5), (64, 114, 4.0)])
+
+        for sx, sy, ph in spark_coords:
+            sp = 4 + int((4 + lvl) * (0.5 + 0.5 * math.sin(ang * 2 + ph)))
+            scol = (255, 245, 165) if lvl == 4 else core
+            d.polygon(
+                [(sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2), (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2)],
+                fill=(*scol, 240),
+            )
+
+        soft = img.filter(ImageFilter.GaussianBlur(radius=0.5))
+        alpha = soft.getchannel("A")
+        frame_rgba = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        frame_rgba.paste(soft, (0, 0), alpha)
+        frames.append(frame_rgba)
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=65,
+        loop=0,
+        disposal=2,
+        optimize=True,
+    )
+    return buf.getvalue()
+
 STREAK_EMOJI_CACHE: dict[str, str] = {}
 _SYNC_ATTEMPTED = False
 
@@ -242,7 +377,7 @@ async def _create_app_emoji(bot: commands.Bot, name: str, gif_bytes: bytes) -> t
 async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False) -> dict[str, str]:
     """Sinkronkan 6 emotikon api animasi berwarna ke Discord Application Emoji API."""
     global _SYNC_ATTEMPTED
-    if _SYNC_ATTEMPTED and not force and len(STREAK_EMOJI_CACHE) == len(FIRE_EMOJI_SPECS):
+    if _SYNC_ATTEMPTED and not force and len(STREAK_EMOJI_CACHE) >= len(FIRE_EMOJI_SPECS) + len(RING_EMOJI_SPECS):
         return STREAK_EMOJI_CACHE
     _SYNC_ATTEMPTED = True
 
@@ -266,12 +401,34 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
         except Exception as err:
             logger.warning("Gagal upload animated streak emoji %s: %s", name, err)
 
+    for r_key, r_spec in RING_EMOJI_SPECS.items():
+        r_name = r_spec["emoji_name"]
+        if r_name in existing:
+            eid, animated = existing[r_name]
+            STREAK_EMOJI_CACHE[r_name] = f"<{'a' if animated else ''}:{r_name}:{eid}>"
+            continue
+        try:
+            gif_bytes = render_ring_emoji_gif(r_key)
+            eid, animated = await _create_app_emoji(bot, r_name, gif_bytes)
+            STREAK_EMOJI_CACHE[r_name] = f"<{'a' if animated else ''}:{r_name}:{eid}>"
+            logger.info("Uploaded animated ring emoji: %s (id=%s)", r_name, eid)
+        except Exception as err:
+            logger.warning("Gagal upload animated ring emoji %s: %s", r_name, err)
+
     return STREAK_EMOJI_CACHE
 
 
 def get_streak_emoji(key: str, fallback: str) -> str:
     """Ambil string emotikon animasi Discord (<a:name:id>) jika sudah tersinkron, atau fallback."""
     return STREAK_EMOJI_CACHE.get(key, fallback)
+
+
+def get_ring_emoji(ring_key: str, fallback: str = "💍") -> str:
+    """Cincin paling murah ('silver') memakai emot biasa tanpa efek; tier lain memakai emot sistem beranimasi."""
+    spec = RING_EMOJI_SPECS.get(ring_key)
+    if not spec:
+        return fallback
+    return STREAK_EMOJI_CACHE.get(spec["emoji_name"], spec["fallback"])
 
 
 def _load_pil_font(size: int, bold: bool = False):
