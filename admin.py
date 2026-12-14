@@ -3107,7 +3107,7 @@ class ServerBuilderView(discord.ui.View):
         for cat_cfg in tpl["categories"]:
             cat_name = _format_build_category(cat_cfg["name"], guild.name, self.style_key)
             category = existing_cats.get(cat_name.casefold())
-            overwrites = None
+            overwrites = discord.utils.MISSING
             if cat_cfg["readonly"] and self.readonly_info:
                 overwrites = {
                     guild.default_role: discord.PermissionOverwrite(send_messages=False, add_reactions=True),
