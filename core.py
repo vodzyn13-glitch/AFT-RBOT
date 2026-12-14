@@ -727,6 +727,14 @@ def init_database():
             PRIMARY KEY (user_id, item_key)
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS voice_log_roles (
+            guild_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            role_title TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (guild_id, user_id)
+        )""")
+
         db.execute("""CREATE TABLE IF NOT EXISTS rpg_pets (
             user_id TEXT NOT NULL,
             pet_key TEXT NOT NULL,
@@ -887,6 +895,44 @@ def set_auto_detect(guild_id, enabled):
             updated_at = excluded.updated_at""",
             (str(guild_id), int(enabled), now_utc().isoformat())
         )
+
+
+def set_voice_log_role(guild_id: int, user_id: int, role_title: str):
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO voice_log_roles (guild_id, user_id, role_title, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(guild_id, user_id) DO UPDATE SET
+            role_title = excluded.role_title,
+            updated_at = excluded.updated_at""",
+            (str(guild_id), str(user_id), role_title.strip()[:24], now_utc().isoformat()),
+        )
+
+
+def remove_voice_log_role(guild_id: int, user_id: int) -> bool:
+    with get_db_immediate() as db:
+        cur = db.execute(
+            "DELETE FROM voice_log_roles WHERE guild_id = ? AND user_id = ?",
+            (str(guild_id), str(user_id)),
+        )
+        return cur.rowcount > 0
+
+
+def get_voice_log_role(guild_id: int, user_id: int) -> str | None:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT role_title FROM voice_log_roles WHERE guild_id = ? AND user_id = ?",
+            (str(guild_id), str(user_id)),
+        ).fetchone()
+        return row["role_title"] if row else None
+
+
+def list_voice_log_roles(guild_id: int) -> list:
+    with get_db() as db:
+        return db.execute(
+            "SELECT user_id, role_title FROM voice_log_roles WHERE guild_id = ? ORDER BY role_title ASC, updated_at DESC",
+            (str(guild_id),),
+        ).fetchall()
 
 
 def is_developer():
@@ -3001,7 +3047,7 @@ HELP_CATEGORIES = [
     ("admin_owner", "🛡️ Admin & Owner Server", "Pengaturan ekonomi admin, pengumuman server, moderasi, builder, dan manajemen server oleh Admin & Owner Server.", [
         "econadmin", "announceupdate", "updatechannel", "shopadmin", "ticketadmin",
         "levelreward", "rolepanel", "tempvoice", "serverstats", "suggestadmin",
-        "buildserver", "stylechannels", "autodetect", "modstats", "strikes",
+        "buildserver", "stylechannels", "voicerole", "autodetect", "modstats", "strikes",
         "modhistory", "resetstrike", "welcome", "goodbye", "intro"
     ]),
 ]
