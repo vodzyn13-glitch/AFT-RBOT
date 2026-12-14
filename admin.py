@@ -3378,21 +3378,68 @@ async def build_server_cmd(ctx, template: str = "komunitas", style: str = "cyber
 # VOICE LOG ROLE LABELS (OWNER / HEAD ADMIN / ADMIN)
 # =========================================
 
+def _parse_voicerole_args(ctx, args: tuple[str, ...]) -> tuple[discord.Member | None, str]:
+    """Ekstrak target member & gelar bebas urutan (mendukung !voicerole set Head Admin @user, !voicerole @user Head Admin, dll)."""
+    target = ctx.message.mentions[0] if ctx.message.mentions else None
+    remaining_words: list[str] = []
+    for tok in args:
+        clean_tok = tok.strip()
+        if not clean_tok:
+            continue
+        if target is not None and (clean_tok == f"<@{target.id}>" or clean_tok == f"<@!{target.id}>"):
+            continue
+        if target is None and clean_tok.isdigit() and ctx.guild:
+            m = ctx.guild.get_member(int(clean_tok))
+            if m is not None:
+                target = m
+                continue
+        remaining_words.append(clean_tok)
+    return target, " ".join(remaining_words).strip()[:24]
+
+
 @bot.group(name="voicerole", aliases=["vrole", "voicelogrole"], invoke_without_command=True)
 @is_admin_or_owner()
-async def voicerole_cmd(ctx):
+async def voicerole_cmd(ctx, *args: str):
     """Atur label khusus Voice Log (Owner, Head Admin, Admin, dll.) untuk member di server."""
     if ctx.guild is None:
         return
+
+    # Jika user langsung ketik: !voicerole @user Head Admin  (atau !voicerole Owner @user)
+    if args:
+        target, clean_title = _parse_voicerole_args(ctx, args)
+        if target is not None and clean_title:
+            set_voice_log_role(ctx.guild.id, target.id, clean_title)
+            ico = "👑" if "owner" in clean_title.lower() else "🛡️"
+            return await ctx.send(embed=make_econ_embed(
+                "✅ VOICE LOG ROLE DISIMPAN",
+                f"{target.mention} sekarang akan tampil sebagai {ico} **{clean_title.upper()}** saat masuk/keluar voice channel.",
+                ECON_COLOR_ACCENT,
+            ))
+        if target is not None and not clean_title:
+            cur = get_voice_log_role(ctx.guild.id, target.id) or "Member"
+            return await ctx.send(embed=make_econ_embed(
+                "🎧 CEK VOICE LOG ROLE",
+                f"Status {target.mention} saat ini: **{cur}**.\nUntuk ubah, ketik `!voicerole {target.mention} Owner` atau `!voicerole remove {target.mention}`.",
+                ECON_COLOR_PRIMARY,
+            ))
+        return await send_econ_error(
+            ctx,
+            "Format belum lengkap. Contoh:\n"
+            "• `!voicerole @user Head Admin`\n"
+            "• `!voicerole set Head Admin @user`\n"
+            "• `!voicerole owner @user` / `headadmin @user` / `admin @user`\n"
+            "• `!voicerole remove @user`"
+        )
+
     rows = list_voice_log_roles(ctx.guild.id)
     if not rows:
         desc = (
             "Belum ada label khusus Voice Log yang diatur di server ini.\n\n"
-            "**Cara Pakai:**\n"
-            "• `!voicerole owner @user` — Set sebagai **Owner**\n"
-            "• `!voicerole headadmin @user` — Set sebagai **Head Admin**\n"
-            "• `!voicerole admin @user` — Set sebagai **Admin**\n"
-            "• `!voicerole set \"Gelar Bebas\" @user` — Set gelar kustom\n"
+            "**Cara Pakai (bebas urutan & tanpa tanda kutip):**\n"
+            "• `!voicerole @user Owner`\n"
+            "• `!voicerole @user Head Admin`\n"
+            "• `!voicerole set Head Admin @user`\n"
+            "• `!voicerole owner @user` • `!voicerole headadmin @user` • `!voicerole admin @user`\n"
             "• `!voicerole remove @user` — Kembalikan menjadi **Member**"
         )
     else:
@@ -3403,25 +3450,28 @@ async def voicerole_cmd(ctx):
             lines.append(f"{ico} **{title}** — <@{r['user_id']}>")
         desc = (
             "\n".join(lines)
-            + "\n\n**Perintah:** `!voicerole owner @user` • `!voicerole headadmin @user` • `!voicerole admin @user` • `!voicerole set \"Gelar\" @user` • `!voicerole remove @user`"
+            + "\n\n**Contoh:** `!voicerole @user Head Admin` • `!voicerole set Owner @user` • `!voicerole remove @user`"
         )
     await ctx.send(embed=make_econ_embed(f"🎧 DAFTAR ROLE VOICE LOG • {ctx.guild.name}", desc, ECON_COLOR_ACCENT))
 
 
 @voicerole_cmd.command(name="set")
 @is_admin_or_owner()
-async def voicerole_set(ctx, gelar: str, member: discord.Member):
-    """Set label kustom Voice Log (contoh: !voicerole set "Head Admin" @user)."""
+async def voicerole_set(ctx, *args: str):
+    """Set label kustom Voice Log (contoh: !voicerole set Head Admin @user atau !voicerole set @user Head Admin)."""
     if ctx.guild is None:
         return
-    clean_title = gelar.strip()[:24]
-    if not clean_title:
-        return await send_econ_error(ctx, "Masukkan nama gelar yang valid (contoh: `Owner`, `Head Admin`, `Admin`).")
-    set_voice_log_role(ctx.guild.id, member.id, clean_title)
+    target, clean_title = _parse_voicerole_args(ctx, args)
+    if target is None or not clean_title:
+        return await send_econ_error(
+            ctx,
+            "Sebutkan user & gelarnya! Contoh:\n`!voicerole set Head Admin @user` atau `!voicerole set @user Owner`."
+        )
+    set_voice_log_role(ctx.guild.id, target.id, clean_title)
     ico = "👑" if "owner" in clean_title.lower() else "🛡️"
     await ctx.send(embed=make_econ_embed(
         "✅ VOICE LOG ROLE DISIMPAN",
-        f"{member.mention} sekarang akan tampil sebagai {ico} **{clean_title.upper()}** saat masuk/keluar voice channel.",
+        f"{target.mention} sekarang akan tampil sebagai {ico} **{clean_title.upper()}** saat masuk/keluar voice channel.",
         ECON_COLOR_ACCENT,
     ))
 
