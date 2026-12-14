@@ -2145,7 +2145,7 @@ class MarryView(discord.ui.View):
                     )
                     if cur.rowcount == 0:
                         return await interaction.response.edit_message(
-                            embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Wallet {self.proposer.mention} tidak cukup untuk membeli **{ring['emoji']} {ring['name']}** ({format_cash(price)}).", ECON_COLOR_ERROR),
+                            embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Wallet {self.proposer.mention} tidak cukup untuk membeli **{get_ring_display_emoji(self.ring_key)} {ring['name']}** ({format_cash(price)}).", ECON_COLOR_ERROR),
                             view=self
                         )
                     acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (p_uid,)).fetchone()
@@ -2165,10 +2165,10 @@ class MarryView(discord.ui.View):
             self.ring_key,
         )
         embed = make_econ_embed(
-            f"{ring['emoji']} SELAMAT MENEMPUH HIDUP BARU!",
+            f"{get_ring_display_emoji(self.ring_key)} SELAMAT MENEMPUH HIDUP BARU!",
             (
                 f"{self.proposer.mention} ❤️ {self.target.mention} kini resmi berpasangan!\n\n"
-                f"**Cincin:** {ring['emoji']} **{ring['name']}**\n"
+                f"**Cincin:** {get_ring_display_emoji(self.ring_key)} **{ring['name']}**\n"
                 f"**Bentuk:** `{ring['art']}`\n"
                 f"**Efek Aktif (Untuk Berdua):** {_format_ring_effects(ring)}\n\n"
                 f"Status pasangan & cincin sekarang tampil di `!profile`."
@@ -2203,7 +2203,7 @@ class MarryRingSelect(discord.ui.Select):
                 label=f"{r['name']} ({format_cash(r['price'])})",
                 value=k,
                 description=f"{r['shape']} • +{r['daily_work_pct']}% Daily/Work, +{r['rpg_atk']} ATK",
-                emoji=r["emoji"],
+                emoji=get_ring_display_emoji(k),
                 default=(k == selected_key),
             ))
         super().__init__(placeholder="Pilih cincin pernikahan (100.000 - 1.000.000)...", min_values=1, max_values=1, options=options)
@@ -2235,7 +2235,7 @@ class MarryRingPickerView(discord.ui.View):
             "💍 PILIH CINCIN LAMARAN",
             (
                 f"Melamar: {self.target.mention}\n\n"
-                f"**Cincin Dipilih:** {r['emoji']} **{r['name']}**\n"
+                f"**Cincin Dipilih:** {get_ring_display_emoji(self.ring_key)} **{r['name']}**\n"
                 f"**Bentuk:** `{r['art']}`\n"
                 f"**Harga:** **{format_cash(r['price'])}** ({saldo_ok})\n"
                 f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
@@ -2252,16 +2252,16 @@ class MarryRingPickerView(discord.ui.View):
         acc = get_econ_account(self.proposer.id)
         if acc["wallet"] < r["price"]:
             return await interaction.response.send_message(
-                f"❌ Wallet tidak cukup! Butuh **{format_cash(r['price'])}** untuk {r['emoji']} **{r['name']}**.",
+                f"❌ Wallet tidak cukup! Butuh **{format_cash(r['price'])}** untuk {get_ring_display_emoji(self.ring_key)} **{r['name']}**.",
                 ephemeral=True
             )
         for c in self.children:
             c.disabled = True
         proposal_embed = make_econ_embed(
-            f"{r['emoji']} LAMARAN PERNIKAHAN",
+            f"{get_ring_display_emoji(self.ring_key)} LAMARAN PERNIKAHAN",
             (
                 f"{self.proposer.mention} melamar {self.target.mention}!\n\n"
-                f"**Cincin:** {r['emoji']} **{r['name']}** (**{format_cash(r['price'])}**)\n"
+                f"**Cincin:** {r_em} **{r['name']}** (**{format_cash(r['price'])}**)\n"
                 f"**Bentuk:** `{r['art']}`\n"
                 f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
                 f"{self.target.mention}, apakah kamu menerimanya?"
@@ -2284,8 +2284,9 @@ class MarryRingPickerView(discord.ui.View):
 
 def _build_ring_catalog_embed(ring_key: str) -> discord.Embed:
     r = MARRIAGE_RINGS.get(ring_key, MARRIAGE_RINGS["silver"])
+    r_em = get_ring_display_emoji(ring_key)
     embed = make_econ_embed(
-        f"{r['emoji']} KATALOG CINCIN • {r['name'].upper()}",
+        f"{r_em} KATALOG CINCIN • {r['name'].upper()}",
         (
             f"**Kode:** `{ring_key}` | **Harga:** **{format_cash(r['price'])}**\n"
             f"**Bentuk:** `{r['art']}`\n"
@@ -2296,7 +2297,7 @@ def _build_ring_catalog_embed(ring_key: str) -> discord.Embed:
         color=ECON_COLOR_ACCENT
     )
     summary_lines = [
-        f"{'▶ ' if k == ring_key else ''}{MARRIAGE_RINGS[k]['emoji']} **{MARRIAGE_RINGS[k]['name']}** (`{k}`) — {format_cash(MARRIAGE_RINGS[k]['price'])}"
+        f"{'▶ ' if k == ring_key else ''}{get_ring_display_emoji(k)} **{MARRIAGE_RINGS[k]['name']}** (`{k}`) — {format_cash(MARRIAGE_RINGS[k]['price'])}"
         for k in MARRIAGE_RING_ORDER
     ]
     embed.add_field(name="Daftar Semua Tier Cincin", value="\n".join(summary_lines), inline=False)
@@ -2305,10 +2306,9 @@ def _build_ring_catalog_embed(ring_key: str) -> discord.Embed:
 
 class RingShowcaseButton(discord.ui.Button):
     def __init__(self, ring_key: str, active_key: str):
-        r = MARRIAGE_RINGS[ring_key]
         super().__init__(
             label=ring_key.title(),
-            emoji=r["emoji"],
+            emoji=get_ring_display_emoji(ring_key),
             style=discord.ButtonStyle.primary if ring_key == active_key else discord.ButtonStyle.secondary,
         )
         self.ring_key = ring_key
@@ -2329,6 +2329,8 @@ class RingCatalogView(discord.ui.View):
 @bot.command(name="rings", aliases=["cincin"])
 async def rings_command(ctx):
     """Lihat katalog cincin pernikahan (100.000 - 1.000.000) beserta bentuk & efek spesialnya."""
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
     default_key = "silver"
     embed = _build_ring_catalog_embed(default_key)
     view = RingCatalogView(default_key)
@@ -2340,6 +2342,8 @@ async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
     """Lamar member lain dengan pilihan cincin (100.000 - 1.000.000 AETH Cash)."""
     if ctx.guild is None:
         return
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
     if pasangan.bot or pasangan.id == ctx.author.id:
         return await ctx.send(embed=make_econ_embed("❌ TIDAK VALID", "Pilih member manusia lain untuk dilamar.", ECON_COLOR_ERROR))
 
@@ -2358,15 +2362,16 @@ async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
         return await ctx.send(embed=make_econ_embed("❌ CINCIN TIDAK DITEMUKAN", "Kode cincin: `silver`, `amethyst`, `obsidian`, `celestial`, `eternal`. Ketik `!rings` untuk melihat detail.", ECON_COLOR_ERROR))
 
     r = MARRIAGE_RINGS[r_key]
+    r_em = get_ring_display_emoji(r_key)
     acc = get_econ_account(ctx.author.id)
     if acc["wallet"] < r["price"]:
-        return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Harga {r['emoji']} **{r['name']}** adalah **{format_cash(r['price'])}**.", ECON_COLOR_ERROR))
+        return await ctx.send(embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Harga {r_em} **{r['name']}** adalah **{format_cash(r['price'])}**.", ECON_COLOR_ERROR))
 
     embed = make_econ_embed(
-        f"{r['emoji']} LAMARAN PERNIKAHAN",
+        f"{r_em} LAMARAN PERNIKAHAN",
         (
             f"{ctx.author.mention} melamar {pasangan.mention}!\n\n"
-            f"**Cincin:** {r['emoji']} **{r['name']}** (**{format_cash(r['price'])}**)\n"
+            f"**Cincin:** {get_ring_display_emoji(self.ring_key)} **{r['name']}** (**{format_cash(r['price'])}**)\n"
             f"**Bentuk:** `{r['art']}`\n"
             f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
             f"{pasangan.mention}, apakah kamu menerimanya?"
@@ -2381,6 +2386,8 @@ async def upgrade_ring_command(ctx, kode_cincin: str):
     """Upgrade cincin pernikahanmu ke tier lebih tinggi dengan membayar selisih harga."""
     if ctx.guild is None:
         return
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
     new_key = kode_cincin.lower().strip()
     if new_key not in MARRIAGE_RINGS:
         return await ctx.send(embed=make_econ_embed("❌ CINCIN TIDAK DITEMUKAN", "Kode valid: `amethyst`, `obsidian`, `celestial`, `eternal`. Ketik `!rings` untuk katalog.", ECON_COLOR_ERROR))
@@ -2397,7 +2404,7 @@ async def upgrade_ring_command(ctx, kode_cincin: str):
             new_ring = MARRIAGE_RINGS[new_key]
             diff = new_ring["price"] - old_ring["price"]
             if diff <= 0:
-                return await ctx.send(embed=make_econ_embed("❌ TIDAK BISA DOWNGRADE", f"Cincin saat ini ({old_ring['emoji']} **{old_ring['name']}**) sudah setara atau lebih tinggi.", ECON_COLOR_ERROR))
+                return await ctx.send(embed=make_econ_embed("❌ TIDAK BISA DOWNGRADE", f"Cincin saat ini ({get_ring_display_emoji(old_key)} **{old_ring['name']}**) sudah setara atau lebih tinggi.", ECON_COLOR_ERROR))
 
             _ensure_econ_account_tx(db, uid, now_iso)
             cur = db.execute(
@@ -2418,10 +2425,10 @@ async def upgrade_ring_command(ctx, kode_cincin: str):
             db.execute("UPDATE marriages SET ring_key = ? WHERE user_id IN (?, ?)", (new_key, uid, pid))
 
     embed = make_econ_embed(
-        f"{new_ring['emoji']} CINCIN DI-UPGRADE!",
+        f"{get_ring_display_emoji(new_key)} CINCIN DI-UPGRADE!",
         (
             f"{ctx.author.mention} meng-upgrade cincin pasangan dengan <@{pid}>!\n\n"
-            f"**Cincin Baru:** {new_ring['emoji']} **{new_ring['name']}**\n"
+            f"**Cincin Baru:** {get_ring_display_emoji(new_key)} **{new_ring['name']}**\n"
             f"**Bentuk:** `{new_ring['art']}`\n"
             f"**Biaya Selisih:** **{format_cash(diff)}**\n"
             f"**Efek Baru (Berdua):** {_format_ring_effects(new_ring)}"
