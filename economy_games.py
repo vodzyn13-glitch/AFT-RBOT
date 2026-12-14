@@ -914,16 +914,19 @@ async def dice(ctx, angka: str = None, taruhan: str = None):
     if spam_err:
         return await send_econ_error(ctx, spam_err)
 
-    if not angka or not taruhan:
+    if angka is None or taruhan is None or not str(angka).strip() or not str(taruhan).strip():
         return await send_econ_error(ctx, "Format: `!dice <1-6> <taruhan>` (contoh: `!dice 4 500` atau `!dice 6 all`).")
 
+    angka_str = str(angka).strip()
+    taruhan_str = str(taruhan).strip()
+
     # Support swapped order if user puts bet first and 1-6 second
-    if angka.strip().isdigit() and 1 <= int(angka.strip()) <= 6:
-        angka_val = int(angka.strip())
-        bet_raw = taruhan
-    elif taruhan.strip().isdigit() and 1 <= int(taruhan.strip()) <= 6:
-        angka_val = int(taruhan.strip())
-        bet_raw = angka
+    if angka_str.isdigit() and 1 <= int(angka_str) <= 6:
+        angka_val = int(angka_str)
+        bet_raw = taruhan_str
+    elif taruhan_str.isdigit() and 1 <= int(taruhan_str) <= 6:
+        angka_val = int(taruhan_str)
+        bet_raw = angka_str
     else:
         return await send_econ_error(ctx, "Tebakan dadu harus antara angka **1** sampai **6**.")
     angka = angka_val
