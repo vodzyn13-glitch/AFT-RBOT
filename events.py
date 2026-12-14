@@ -699,21 +699,19 @@ async def autodetect_error(ctx, error):
 async def on_member_join_intro_prompt(member: discord.Member):
     if member.bot or is_server_blacklisted(member.guild.id):
         return
-    from community import get_intro_settings, build_intro_panel_embed, build_intro_panel_view
+    from community import get_intro_settings, refresh_sticky_intro_panel
     cfg = get_intro_settings(member.guild.id)
     if not cfg.get("auto_on_join") or not cfg.get("channel_id"):
         return
     ch = member.guild.get_channel(int(cfg["channel_id"]))
     if ch is None:
         return
-    try:
-        await ch.send(
-            content=f"Halo {member.mention}! Selamat datang di **{member.guild.name}**, isi intro dulu yuk ☺️",
-            embed=build_intro_panel_embed(member.guild),
-            view=build_intro_panel_view(),
-        )
-    except discord.HTTPException:
-        pass
+    await refresh_sticky_intro_panel(
+        member.guild,
+        ch,
+        force=True,
+        content=f"Halo {member.mention}! Selamat datang di **{member.guild.name}**, isi intro dulu yuk ☺️",
+    )
 
 
 @bot.listen("on_message")
@@ -730,6 +728,6 @@ async def on_message_sticky_intro(message: discord.Message):
         return
     if cfg.get("sticky_message_id") and str(message.id) == str(cfg["sticky_message_id"]):
         return
-    if message.author.id == bot.user.id and message.embeds and any("PANEL INTRO MEMBER" in (e.title or "") for e in message.embeds):
+    if message.author.id == bot.user.id and message.components:
         return
     await refresh_sticky_intro_panel(message.guild, message.channel, force=False)
