@@ -1256,3 +1256,289 @@ async def build_streak_podium_file(
         your_rank_label,
     )
     return discord.File(buf, filename=filename)
+
+
+def _draw_podium_badge_icon(d: ImageDraw.ImageDraw, cx: int, cy: int, kind: str, col: tuple[int, int, int], pulse: float):
+    """Gambar ikon kecil beranimasi di sebelah nilai utama podium sesuai jenis leaderboard."""
+    glow_a = int(190 + 65 * pulse)
+    if kind == "cash":
+        # Diamond / AETH Cash gem
+        pts = [(cx, cy - 9), (cx + 8, cy - 2), (cx, cy + 9), (cx - 8, cy - 2)]
+        d.polygon(pts, fill=(*col, glow_a), outline=(230, 255, 245, 255))
+        d.line([(cx - 5, cy - 2), (cx + 5, cy - 2)], fill=(255, 255, 255, 220), width=1)
+    elif kind == "rpg":
+        # Star/Sword Crest
+        pts = [(cx, cy - 9), (cx + 3, cy - 3), (cx + 9, cy), (cx + 3, cy + 3), (cx, cy + 9), (cx - 3, cy + 3), (cx - 9, cy), (cx - 3, cy - 3)]
+        d.polygon(pts, fill=(*col, glow_a), outline=(255, 235, 200, 255))
+    elif kind == "couple":
+        # Heart / Ring Gem
+        d.ellipse((cx - 8, cy - 7, cx, cy + 1), fill=(*col, glow_a))
+        d.ellipse((cx, cy - 7, cx + 8, cy + 1), fill=(*col, glow_a))
+        d.polygon([(cx - 8, cy - 2), (cx + 8, cy - 2), (cx, cy + 8)], fill=(*col, glow_a))
+    else:
+        # Voice / Level Star Orb
+        d.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=(*col, glow_a), outline=(230, 255, 255, 245))
+        d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(255, 255, 255, 240))
+
+
+def render_universal_podium_gif_sync(
+    title: str,
+    subtitle: str,
+    mode: str,
+    podium_entries: list[dict],
+    list_entries: list[dict],
+    accent_rgb: tuple[int, int, int] = (55, 210, 140),
+    highest_text: str = "0",
+    highest_label: str = "HIGHEST",
+    your_rank_text: str = "—",
+    your_rank_label: str = "YOUR RANK",
+) -> io.BytesIO:
+    """Render GIF podium 3D universal (#1-#3 & list #04-#10) untuk Voice, AETH Cash, RPG, dan Couple."""
+    W = 760
+    list_rows = list_entries[:7]
+    podium_area_h = 372
+    list_h = (len(list_rows) * 52 + 22) if list_rows else 18
+    H = podium_area_h + list_h
+
+    bg = Image.new("RGBA", (W, H), (12, 13, 20, 255))
+    bdraw = ImageDraw.Draw(bg)
+    for y in range(H):
+        t = y / max(1, H - 1)
+        bdraw.line([(0, y), (W, y)], fill=(
+            int(12 + accent_rgb[0] * 0.04 * (1 - t)),
+            int(13 + accent_rgb[1] * 0.04 * (1 - t)),
+            int(21 + accent_rgb[2] * 0.06 * (1 - t)),
+            255,
+        ))
+
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((W // 2 - 190, 55, W // 2 + 190, 315), fill=(*accent_rgb, 42))
+    glow = glow.filter(ImageFilter.GaussianBlur(42))
+    bg = Image.alpha_composite(bg, glow)
+
+    ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ud = ImageDraw.Draw(ui)
+    ud.rounded_rectangle((10, 10, W - 10, H - 10), radius=20, outline=(*accent_rgb, 95), width=2)
+
+    f_sub = _load_pil_font(11, True)
+    f_title = _load_pil_font(28, True)
+    f_stat_val = _load_pil_font(22, True)
+    f_stat_lbl = _load_pil_font(10, True)
+    f_pair = _load_pil_font(14, True)
+    f_day_big = _load_pil_font(22, True)
+    f_meta = _load_pil_font(10, True)
+    f_podium_num = _load_pil_font(44, True)
+    f_row_num = _load_pil_font(15, True)
+    f_row_name = _load_pil_font(14, True)
+    f_row_day = _load_pil_font(16, True)
+
+    ud.text((34, 24), subtitle.upper(), font=f_sub, fill=(145, 155, 180, 225))
+    ud.text((34, 40), title, font=f_title, fill=(248, 250, 255, 255))
+
+    # Top-right summary stats
+    stat_x = W - 188
+    hb = ud.textbbox((0, 0), str(highest_text), font=f_stat_val)
+    ud.text((stat_x - (hb[2] - hb[0]) // 2 + 24, 24), str(highest_text), font=f_stat_val, fill=(248, 250, 255, 255))
+    hlb = ud.textbbox((0, 0), highest_label, font=f_stat_lbl)
+    ud.text((stat_x - (hlb[2] - hlb[0]) // 2 + 24, 52), highest_label, font=f_stat_lbl, fill=(140, 150, 175, 225))
+
+    rk_x = W - 82
+    rb = ud.textbbox((0, 0), str(your_rank_text), font=f_stat_val)
+    ud.text((rk_x - (rb[2] - rb[0]) // 2 + 12, 24), str(your_rank_text), font=f_stat_val, fill=(250, 195, 55, 255))
+    rlb = ud.textbbox((0, 0), your_rank_label, font=f_stat_lbl)
+    ud.text((rk_x - (rlb[2] - rlb[0]) // 2 + 12, 52), your_rank_label, font=f_stat_lbl, fill=(140, 150, 175, 225))
+
+    podium_bottom_y = 352
+    slots = [
+        (1, 148, 266, 198, "2", (155, 165, 185), (185, 195, 215)),
+        (0, W // 2, 232, 214, "1", (215, 175, 75), (255, 210, 75)),
+        (2, W - 148, 282, 198, "3", (175, 105, 65), (215, 130, 80)),
+    ]
+
+    badge_spots = []
+    for entry_idx, cx, by, bw, num_str, num_col, top_col in slots:
+        bx1, bx2 = cx - bw // 2, cx + bw // 2
+        bh = podium_bottom_y - by
+
+        for row_y in range(by, podium_bottom_y):
+            prog = (row_y - by) / max(1, bh)
+            r_c = int(26 - 12 * prog)
+            g_c = int(42 - 22 * prog)
+            b_c = int(84 - 48 * prog)
+            ud.line([(bx1 + 2, row_y), (bx2 - 2, row_y)], fill=(r_c, g_c, b_c, 240))
+        ud.rounded_rectangle((bx1, by, bx2, podium_bottom_y), radius=10, outline=(48, 68, 118, 180), width=1)
+        ud.line([(bx1 + 6, by), (bx2 - 6, by)], fill=(*top_col, 245), width=3)
+
+        nb = ud.textbbox((0, 0), num_str, font=f_podium_num)
+        ud.text((cx - (nb[2] - nb[0]) // 2, by + max(14, (bh - (nb[3] - nb[1])) // 2 - 4)), num_str, font=f_podium_num, fill=(*num_col, 220))
+
+        if entry_idx >= len(podium_entries):
+            continue
+        entry = podium_entries[entry_idx]
+        ring_col = entry.get("color", accent_rgb)
+        av_s = 54 if entry_idx == 0 else 46
+        av_y = by - 136 if entry_idx == 0 else by - 126
+
+        if mode == "couple":
+            av_s = 48 if entry_idx == 0 else 42
+            overlap = 8
+            av1_x = cx - av_s + overlap // 2
+            av2_x = cx - overlap // 2
+            av1 = _circle_avatar(entry.get("av1"), av_s, entry.get("name1", "?"), ring_col)
+            av2 = _circle_avatar(entry.get("av2"), av_s, entry.get("name2", "?"), ring_col)
+            ui.paste(av1, (av1_x, av_y), av1)
+            ui.paste(av2, (av2_x, av_y), av2)
+            ud.ellipse((av1_x - 2, av_y - 2, av1_x + av_s + 2, av_y + av_s + 2), outline=(*top_col, 245), width=3)
+            ud.ellipse((av2_x - 2, av_y - 2, av2_x + av_s + 2, av_y + av_s + 2), outline=(*ring_col, 245), width=3)
+            display_name = f"{entry.get('name1', 'User')[:10]} & {entry.get('name2', 'Partner')[:10]}"
+        else:
+            ax = cx - av_s // 2
+            av1 = _circle_avatar(entry.get("av1"), av_s, entry.get("name1", "?"), ring_col)
+            ui.paste(av1, (ax, av_y), av1)
+            ud.ellipse((ax - 2, av_y - 2, ax + av_s + 2, av_y + av_s + 2), outline=(*top_col, 245), width=3)
+            display_name = entry.get("name1", "User")[:18]
+
+        pb = ud.textbbox((0, 0), display_name, font=f_pair)
+        ud.text((cx - (pb[2] - pb[0]) // 2, av_y + av_s + 10), display_name, font=f_pair, fill=(245, 247, 255, 255))
+
+        val_str = str(entry.get("val_text", "0"))
+        db = ud.textbbox((0, 0), val_str, font=f_day_big)
+        dw = db[2] - db[0]
+        total_w = 20 + 6 + dw
+        num_x = cx - total_w // 2 + 24
+        day_y = av_y + av_s + 32
+        ud.text((num_x, day_y), val_str, font=f_day_big, fill=(255, 255, 255, 255))
+        badge_spots.append((cx - total_w // 2 + 10, day_y + 13, ring_col))
+
+        meta = (entry.get("meta") or "").upper()[:22]
+        mb = ud.textbbox((0, 0), meta, font=f_meta)
+        ud.text((cx - (mb[2] - mb[0]) // 2, day_y + 30), meta, font=f_meta, fill=(155, 165, 188, 235))
+
+    y_pos = podium_area_h - 4
+    row_badge_spots = []
+    for item in list_rows:
+        r_col = item.get("color", accent_rgb)
+        ud.rounded_rectangle((30, y_pos, W - 30, y_pos + 44), radius=10, fill=(20, 23, 35, 235), outline=(45, 52, 74, 190), width=1)
+        rank_num = item.get("rank", "04").lstrip("#").zfill(2)
+        ud.text((46, y_pos + 13), rank_num, font=f_row_num, fill=(135, 145, 170, 240))
+
+        label_txt = item.get("label", "-")[:34]
+        ud.text((84, y_pos + 7), label_txt, font=f_row_name, fill=(245, 247, 255, 255))
+
+        meta_txt = (item.get("meta") or "").upper()[:32]
+        ud.text((84, y_pos + 25), meta_txt, font=f_meta, fill=(135, 145, 170, 225))
+
+        val_str = str(item.get("val_text", "0"))
+        db = ud.textbbox((0, 0), val_str, font=f_row_day)
+        dw = db[2] - db[0]
+        ud.text((W - 46 - dw, y_pos + 12), val_str, font=f_row_day, fill=(255, 255, 255, 255))
+        row_badge_spots.append((W - 46 - dw - 16, y_pos + 22, r_col))
+        y_pos += 52
+
+    static_img = Image.alpha_composite(bg, ui)
+
+    FRAMES = 12
+    frames: list[Image.Image] = []
+    for f in range(FRAMES):
+        t = f / FRAMES
+        pulse = 0.5 + 0.5 * math.sin(2 * math.pi * t)
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+
+        sx_sw = int(W // 2 - 120 + t * 240)
+        d.line([(sx_sw - 25, podium_bottom_y - 2), (sx_sw + 25, 234)], fill=(255, 225, 120, 28), width=16)
+
+        for bx, by_c, bcol in badge_spots:
+            _draw_podium_badge_icon(d, bx, by_c, mode, bcol, pulse)
+        for bx, by_c, bcol in row_badge_spots:
+            _draw_podium_badge_icon(d, bx, by_c, mode, bcol, pulse)
+
+        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
+        frames.append(comp)
+
+    buf = io.BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=True)
+    buf.seek(0)
+    return buf
+
+
+async def build_universal_podium_file(
+    guild: discord.Guild | None,
+    bot: commands.Bot,
+    title: str,
+    subtitle: str,
+    mode: str,
+    items: list[dict],
+    filename: str = "leaderboard_podium.gif",
+    accent_rgb: tuple[int, int, int] = (55, 210, 140),
+    highest_text: str = "0",
+    highest_label: str = "HIGHEST",
+    your_rank_text: str = "—",
+    your_rank_label: str = "YOUR RANK",
+) -> discord.File | None:
+    """Bangun discord.File GIF podium 3D universal untuk Leaderboard Voice, AETH Cash, RPG, & Couple."""
+    import asyncio
+    if not items:
+        return None
+
+    async def _read_user_av(uid: int) -> tuple[str, bytes | None]:
+        user = (guild.get_member(uid) if guild else None) or bot.get_user(uid)
+        name = user.display_name if user else f"User {str(uid)[-4:]}"
+        av_bytes = None
+        if user:
+            try:
+                av_bytes = await user.display_avatar.with_size(128).read()
+            except Exception:
+                pass
+        return name, av_bytes
+
+    podium_entries = []
+    list_entries = []
+
+    for idx, item in enumerate(items[:10], start=1):
+        if idx <= 3:
+            if mode == "couple":
+                n1, av1 = await _read_user_av(item["u1_id"])
+                n2, av2 = await _read_user_av(item["u2_id"])
+                podium_entries.append({
+                    "name1": n1,
+                    "name2": n2,
+                    "av1": av1,
+                    "av2": av2,
+                    "val_text": item["val_text"],
+                    "meta": item["meta"],
+                    "color": item.get("color", accent_rgb),
+                })
+            else:
+                n1, av1 = await _read_user_av(item["uid"])
+                podium_entries.append({
+                    "name1": n1,
+                    "av1": av1,
+                    "val_text": item["val_text"],
+                    "meta": item["meta"],
+                    "color": item.get("color", accent_rgb),
+                })
+        else:
+            list_entries.append({
+                "rank": f"{idx:02d}",
+                "label": item["label"],
+                "meta": item["meta"],
+                "val_text": item["val_text"],
+                "color": item.get("color", accent_rgb),
+            })
+
+    buf = await asyncio.to_thread(
+        render_universal_podium_gif_sync,
+        title,
+        subtitle,
+        mode,
+        podium_entries,
+        list_entries,
+        accent_rgb,
+        highest_text,
+        highest_label,
+        your_rank_text,
+        your_rank_label,
+    )
+    return discord.File(buf, filename=filename)
