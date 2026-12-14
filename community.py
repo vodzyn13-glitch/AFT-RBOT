@@ -3905,3 +3905,547 @@ async def intro_view(ctx, member: discord.Member = None):
     embed = make_econ_embed(f"⚜️ INTRO MEMBER • {target.display_name}", f"{target.mention}\n\n{body}", color=ECON_COLOR_ACCENT)
     embed.set_thumbnail(url=target.display_avatar.url)
     await ctx.send(embed=embed)
+
+
+# =========================================
+# TIKTOK-STYLE PAIR STREAK SYSTEM (!streak)
+# =========================================
+
+STREAK_WIB_TZ = timezone(timedelta(hours=7))
+STREAK_RESTORE_COST = 500
+STREAK_MILESTONES = {
+    3: ("🟡 UNCOMMON • Api Kuning Pertama!", 200),
+    10: ("🟠 RARE • Konsisten Tiap Hari!", 500),
+    30: ("🔴 EPIC • Sebulan Nonstop!", 2000),
+    100: ("🩷 LEGENDARY • Grace Period Restore!", 10000),
+    200: ("🟣 MYTHIC • Tier Elit Server!", 25000),
+    365: ("🔵 IMMORTAL [MAX] • 1 Tahun Nonstop!", 50000),
+}
+STREAK_RELATION_OPTIONS = [
+    ("Teman", "🤝", "Teman ngobrol santai"),
+    ("Sahabat", "💛", "Sahabat sejati anti putus"),
+    ("Pacar", "💕", "Pasangan spesial"),
+    ("Musuh", "⚔️", "Rival abadi tapi tetep streak"),
+    ("HTS", "💔", "Hubungan Tanpa Status"),
+    ("Teman Kandung", "🫂", "Udah kayak saudara sendiri"),
+    ("Mantan", "🥀", "Mantan tapi masih jaga api"),
+    ("Mantan Kandung", "🪦", "Mantan paling legendaris"),
+]
+_streak_daily_cache: dict[tuple[int, int, str], bool] = {}
+
+
+def _streak_today_wib() -> str:
+    return datetime.now(STREAK_WIB_TZ).strftime("%Y-%m-%d")
+
+
+def _streak_yesterday_wib(days_ago: int = 1) -> str:
+    return (datetime.now(STREAK_WIB_TZ) - timedelta(days=days_ago)).strftime("%Y-%m-%d")
+
+
+def _streak_tier_info(count: int) -> tuple[str, str, discord.Color]:
+    """Kembalikan (emotikon_api_animasi, nama_tier, warna_embed) sesuai 6 tier evolusi."""
+    from streak_emojis import get_streak_emoji
+    if count >= 365:
+        return get_streak_emoji("aether_fire_immortal", "🔵🔥"), "IMMORTAL [MAX]", discord.Color.from_rgb(35, 145, 255)
+    if count >= 200:
+        return get_streak_emoji("aether_fire_mythic", "🟣🔥"), "MYTHIC", discord.Color.from_rgb(168, 70, 245)
+    if count >= 100:
+        return get_streak_emoji("aether_fire_legendary", "🩷🔥"), "LEGENDARY", discord.Color.from_rgb(245, 65, 165)
+    if count >= 30:
+        return get_streak_emoji("aether_fire_epic", "🔴🔥"), "EPIC", discord.Color.from_rgb(235, 65, 65)
+    if count >= 10:
+        return get_streak_emoji("aether_fire_rare", "🟠🔥"), "RARE", discord.Color.from_rgb(255, 138, 35)
+    if count >= 3:
+        return get_streak_emoji("aether_fire_uncommon", "🟡🔥"), "UNCOMMON", discord.Color.from_rgb(250, 205, 45)
+    if count >= 1:
+        return "🔥", "STARTER", discord.Color.from_rgb(255, 165, 70)
+    return "🕯️", "PADAM", ECON_COLOR_DARK
+
+
+def _streak_tier_badge(count: int) -> str:
+    return _streak_tier_info(count)[0]
+
+
+def _canonical_pair(u_a: int, u_b: int) -> tuple[str, str]:
+    return (str(min(u_a, u_b)), str(max(u_a, u_b)))
+
+
+def _get_pair_streak(guild_id: int, u_a: int, u_b: int):
+    u1, u2 = _canonical_pair(u_a, u_b)
+    with get_db() as db:
+        return db.execute(
+            "SELECT * FROM pair_streaks WHERE guild_id = ? AND user1_id = ? AND user2_id = ?",
+            (str(guild_id), u1, u2),
+        ).fetchone()
+
+
+class StreakRelationSelect(discord.ui.Select):
+    def __init__(self, guild_id: int, u1_id: int, u2_id: int, current_label: str | None = None):
+        self.guild_id = guild_id
+        self.u1_id = min(u1_id, u2_id)
+        self.u2_id = max(u1_id, u2_id)
+        options = [
+            discord.SelectOption(
+                label=label,
+                value=label,
+                emoji=emoji,
+                description=desc,
+                default=(current_label == label),
+            )
+            for label, emoji, desc in STREAK_RELATION_OPTIONS
+        ]
+        super().__init__(
+            placeholder="Pilih status hubungan streak kalian...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id not in (self.u1_id, self.u2_id):
+            return await interaction.response.send_message(
+                "🔒 Hanya pasangan streak ini yang bisa memilih status hubungan.",
+                ephemeral=True,
+            )
+        chosen = self.values[0]
+        chosen_emoji = next((e for l, e, _ in STREAK_RELATION_OPTIONS if l == chosen), "✨")
+        with get_db_immediate() as db:
+            db.execute(
+                """UPDATE pair_streaks SET relation_label = ?, updated_at = ?
+                WHERE guild_id = ? AND user1_id = ? AND user2_id = ?""",
+                (chosen, now_utc().isoformat(), str(self.guild_id), str(self.u1_id), str(self.u2_id)),
+            )
+        emb = make_econ_embed(
+            f"{chosen_emoji} STATUS HUBUNGAN STREAK DIPERBARUI",
+            f"<@{self.u1_id}> × <@{self.u2_id}> resmi menetapkan status hubungan: **{chosen_emoji} {chosen}**!",
+            color=ECON_COLOR_ACCENT,
+        )
+        await interaction.response.send_message(embed=emb)
+
+
+class StreakRelationView(discord.ui.View):
+    def __init__(self, guild_id: int, u1_id: int, u2_id: int, current_label: str | None = None):
+        super().__init__(timeout=300)
+        self.add_item(StreakRelationSelect(guild_id, u1_id, u2_id, current_label))
+
+
+async def record_pair_streak_activity(
+    guild: discord.Guild,
+    user_id: int,
+    channel: discord.TextChannel | None = None,
+):
+    """Catat keaktifan chat harian user untuk semua partner streak aktif di server."""
+    today = _streak_today_wib()
+    cache_key = (guild.id, user_id, today)
+    if _streak_daily_cache.get(cache_key):
+        return
+
+    uid_str = str(user_id)
+    gid_str = str(guild.id)
+    yesterday = _streak_yesterday_wib(1)
+    day_before = _streak_yesterday_wib(2)
+    completed_events: list[tuple[int, int, int, bool]] = []
+
+    with get_db_immediate() as db:
+        rows = db.execute(
+            """SELECT * FROM pair_streaks
+            WHERE guild_id = ? AND status = 'active' AND (user1_id = ? OR user2_id = ?)""",
+            (gid_str, uid_str, uid_str),
+        ).fetchall()
+
+        if not rows:
+            _streak_daily_cache[cache_key] = True
+            return
+
+        all_done_today = True
+        for row in rows:
+            is_u1 = (row["user1_id"] == uid_str)
+            u1_date = today if is_u1 else row["user1_last_date"]
+            u2_date = row["user2_last_date"] if is_u1 else today
+
+            prev_self_date = row["user1_last_date"] if is_u1 else row["user2_last_date"]
+            if prev_self_date == today and row["last_completed_date"] == today:
+                continue
+
+            streak_count = int(row["streak_count"] or 0)
+            best_streak = int(row["best_streak"] or 0)
+            last_comp = row["last_completed_date"]
+            freezes = int(row["freeze_count"] or 0)
+            used_freeze = False
+
+            if u1_date == today and u2_date == today and last_comp != today:
+                if last_comp == yesterday:
+                    streak_count += 1
+                elif last_comp == day_before and (freezes > 0 or streak_count >= 100) and streak_count > 0:
+                    if streak_count < 100:
+                        freezes -= 1
+                    streak_count += 1
+                    used_freeze = True
+                elif last_comp is None and streak_count == 0:
+                    streak_count = 1
+                else:
+                    streak_count = 1
+                last_comp = today
+                best_streak = max(best_streak, streak_count)
+                completed_events.append((int(row["user1_id"]), int(row["user2_id"]), streak_count, used_freeze))
+            elif last_comp != today:
+                all_done_today = False
+
+            db.execute(
+                """UPDATE pair_streaks SET
+                user1_last_date = ?, user2_last_date = ?,
+                last_completed_date = ?, streak_count = ?, best_streak = ?,
+                freeze_count = ?, updated_at = ?
+                WHERE guild_id = ? AND user1_id = ? AND user2_id = ?""",
+                (
+                    u1_date, u2_date, last_comp, streak_count, best_streak,
+                    freezes, now_utc().isoformat(),
+                    gid_str, row["user1_id"], row["user2_id"],
+                ),
+            )
+
+        if all_done_today:
+            _streak_daily_cache[cache_key] = True
+
+    if channel is not None and completed_events:
+        for u1_id, u2_id, new_cnt, used_frz in completed_events:
+            badge, tier_name, tier_color = _streak_tier_info(new_cnt)
+            milestone_info = STREAK_MILESTONES.get(new_cnt)
+            try:
+                if milestone_info:
+                    m_title, m_bonus = milestone_info
+                    credit_balance(u1_id, m_bonus, f"Streak Milestone {new_cnt} Hari", guild.id)
+                    credit_balance(u2_id, m_bonus, f"Streak Milestone {new_cnt} Hari", guild.id)
+                    extra_rel = (
+                        "\n\n✨ **Fitur Hari ke-3 Terbuka!** Pilih status hubungan kalian di dropdown bawah "
+                        "(Teman, Sahabat, Pacar, Musuh, HTS, Teman Kandung, Mantan, Mantan Kandung)."
+                        if new_cnt == 3 else ""
+                    )
+                    emb = make_econ_embed(
+                        f"{badge} EVOLUSI API • {tier_name} ({new_cnt} HARI)",
+                        (
+                            f"<@{u1_id}> × <@{u2_id}> mencapai **{m_title}**\n"
+                            f"Api kalian berevolusi menjadi **{badge} {tier_name}**!\n"
+                            f"🎁 Bonus masing-masing: **+{format_cash(m_bonus)}**"
+                            + extra_rel
+                        ),
+                        color=tier_color,
+                    )
+                    if new_cnt == 3:
+                        await channel.send(embed=emb, view=StreakRelationView(guild.id, u1_id, u2_id))
+                    else:
+                        await channel.send(embed=emb)
+                elif used_frz:
+                    await channel.send(
+                        f"🧊 **Streak Freeze** menyelamatkan api <@{u1_id}> × <@{u2_id}>! Sekarang **{badge} {new_cnt} hari ({tier_name})**.",
+                        delete_after=15,
+                    )
+                elif new_cnt == 1:
+                    await channel.send(
+                        f"🔥 **Streak Menyala!** <@{u1_id}> × <@{u2_id}> resmi memulai hari ke-**1**!",
+                        delete_after=15,
+                    )
+            except discord.HTTPException:
+                pass
+
+
+class StreakInviteView(discord.ui.View):
+    def __init__(self, guild_id: int, sender_id: int, target_id: int):
+        super().__init__(timeout=180)
+        self.guild_id = guild_id
+        self.sender_id = sender_id
+        self.target_id = target_id
+
+    @discord.ui.button(label="🔥 Terima Streak", style=discord.ButtonStyle.success)
+    async def accept_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.target_id:
+            return await interaction.response.send_message(
+                f"🔒 Undangan streak ini khusus untuk <@{self.target_id}>.",
+                ephemeral=True,
+            )
+        today = _streak_today_wib()
+        u1, u2 = _canonical_pair(self.sender_id, self.target_id)
+        with get_db_immediate() as db:
+            db.execute(
+                """INSERT INTO pair_streaks
+                (guild_id, user1_id, user2_id, streak_count, best_streak, user1_last_date, user2_last_date, last_completed_date, freeze_count, status, updated_at)
+                VALUES (?, ?, ?, 1, 1, ?, ?, ?, 1, 'active', ?)
+                ON CONFLICT(guild_id, user1_id, user2_id) DO UPDATE SET
+                streak_count = CASE WHEN pair_streaks.status = 'active' AND pair_streaks.streak_count > 0 THEN pair_streaks.streak_count ELSE 1 END,
+                best_streak = MAX(pair_streaks.best_streak, 1),
+                user1_last_date = excluded.user1_last_date,
+                user2_last_date = excluded.user2_last_date,
+                last_completed_date = excluded.last_completed_date,
+                status = 'active',
+                updated_at = excluded.updated_at""",
+                (str(self.guild_id), u1, u2, today, today, today, now_utc().isoformat()),
+            )
+        _streak_daily_cache.pop((self.guild_id, self.sender_id, today), None)
+        _streak_daily_cache.pop((self.guild_id, self.target_id, today), None)
+        emb = make_econ_embed(
+            "🔥 STREAK DIMULAI!",
+            (
+                f"<@{self.sender_id}> × <@{self.target_id}> resmi menyalakan **Streak Harian**!\n"
+                f"• Status Hari Ini: **🔥 Hari ke-1 (STARTER)**\n"
+                f"• Capai **Hari ke-3 (🟡🔥 UNCOMMON)** untuk membuka pilihan status hubungan (Teman, Sahabat, Pacar, Musuh, HTS, dll.)!"
+            ),
+            color=ECON_COLOR_ACCENT,
+        )
+        await interaction.response.edit_message(embed=emb, view=None)
+
+    @discord.ui.button(label="❌ Tolak", style=discord.ButtonStyle.danger)
+    async def decline_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.target_id:
+            return await interaction.response.send_message(
+                f"🔒 Undangan streak ini khusus untuk <@{self.target_id}>.",
+                ephemeral=True,
+            )
+        await interaction.response.edit_message(
+            embed=make_econ_embed("❌ UNDANGAN STREAK DITOLAK", f"<@{self.target_id}> menolak ajakan streak dari <@{self.sender_id}>.", ECON_COLOR_DARK),
+            view=None,
+        )
+
+
+@bot.group(name="streak", aliases=["api", "streaks"], invoke_without_command=True)
+async def streak_cmd(ctx, partner: discord.Member = None):
+    """Lihat status streak ala TikTok atau ajak teman/pasangan mulai streak harian."""
+    if ctx.guild is None:
+        return await ctx.send("Perintah `!streak` hanya dapat digunakan di dalam server.")
+
+    if partner is None:
+        return await ctx.invoke(streak_list)
+
+    if partner.bot:
+        return await send_econ_error(ctx, "Tidak bisa memulai streak dengan bot.")
+    if partner.id == ctx.author.id:
+        return await send_econ_error(ctx, "Mention teman atau pasanganmu untuk memulai streak (contoh: `!streak @teman`).")
+
+    existing = _get_pair_streak(ctx.guild.id, ctx.author.id, partner.id)
+    today = _streak_today_wib()
+    yesterday = _streak_yesterday_wib(1)
+
+    if existing and existing["status"] == "active":
+        cnt = int(existing["streak_count"] or 0)
+        best = int(existing["best_streak"] or 0)
+        last_comp = existing["last_completed_date"]
+        rel_label = existing["relation_label"] if "relation_label" in existing.keys() else None
+        u1_id = int(existing["user1_id"])
+        author_done = (existing["user1_last_date"] == today) if ctx.author.id == u1_id else (existing["user2_last_date"] == today)
+        partner_done = (existing["user2_last_date"] == today) if ctx.author.id == u1_id else (existing["user1_last_date"] == today)
+
+        if last_comp == today:
+            day_status = "🟢 **Api hari ini sudah menyala!**"
+        elif last_comp == yesterday or cnt == 0:
+            waiting = []
+            if not author_done:
+                waiting.append(ctx.author.mention)
+            if not partner_done:
+                waiting.append(partner.mention)
+            day_status = f"⏳ **Menunggu chat hari ini dari:** {', '.join(waiting) if waiting else 'Keduanya'}"
+        else:
+            day_status = f"💨 **Api padam!** Gunakan `!streak restore {partner.mention}` untuk memulihkan."
+
+        badge, tier_name, tier_color = _streak_tier_info(cnt)
+        rel_emoji = next((e for l, e, _ in STREAK_RELATION_OPTIONS if l == rel_label), "✨") if rel_label else ""
+        rel_txt = f"{rel_emoji} **{rel_label}**" if rel_label else ("*Pilih di dropdown bawah!*" if cnt >= 3 else "*Terbuka di Hari ke-3*")
+        emb = make_econ_embed(
+            f"{badge} DETAIL STREAK • {ctx.author.display_name} × {partner.display_name}",
+            (
+                f"• **Tier Api:** `{badge} {tier_name}`\n"
+                f"• **Streak Aktif:** `{cnt} hari` *(Rekor: {best} hari)*\n"
+                f"• **Status Hubungan:** {rel_txt}\n"
+                f"• **Streak Freeze:** `{existing['freeze_count']}x` 🧊\n"
+                f"• **Status Hari Ini:** {day_status}"
+            ),
+            color=tier_color,
+        )
+        view = StreakRelationView(ctx.guild.id, ctx.author.id, partner.id, rel_label) if cnt >= 3 else None
+        return await ctx.send(embed=emb, view=view)
+
+    view = StreakInviteView(ctx.guild.id, ctx.author.id, partner.id)
+    emb = make_econ_embed(
+        "🔥 AJAKAN STREAK BARU!",
+        (
+            f"{ctx.author.mention} mengajak {partner.mention} menyalakan **Streak Harian**!\n\n"
+            "• **6 Tier Evolusi Api:** 🟡 Uncommon (3) → 🟠 Rare (10) → 🔴 Epic (30) → 🩷 Legendary (100) → 🟣 Mythic (200) → 🔵 Immortal (365+).\n"
+            "• **Hari ke-3:** Terbuka pilihan status hubungan (Teman, Sahabat, Pacar, Musuh, HTS, Teman Kandung, Mantan, Mantan Kandung).\n\n"
+            f"{partner.mention}, klik tombol di bawah untuk menerima:"
+        ),
+        color=ECON_COLOR_ACCENT,
+    )
+    await ctx.send(content=partner.mention, embed=emb, view=view)
+
+
+@streak_cmd.command(name="list", aliases=["cek", "status"])
+async def streak_list(ctx):
+    """Lihat semua daftar streak kamu di server ini."""
+    if ctx.guild is None:
+        return
+    uid_str = str(ctx.author.id)
+    today = _streak_today_wib()
+    yesterday = _streak_yesterday_wib(1)
+
+    with get_db() as db:
+        rows = db.execute(
+            """SELECT * FROM pair_streaks
+            WHERE guild_id = ? AND status = 'active' AND (user1_id = ? OR user2_id = ?)
+            ORDER BY streak_count DESC, best_streak DESC""",
+            (str(ctx.guild.id), uid_str, uid_str),
+        ).fetchall()
+
+    if not rows:
+        return await ctx.send(embed=make_econ_embed(
+            "🔥 STREAK KAMU",
+            "Kamu belum punya streak aktif di server ini.\nAjak temanmu dengan mengetik **`!streak @teman`**!",
+            color=ECON_COLOR_DARK,
+        ))
+
+    lines = []
+    for r in rows[:15]:
+        is_u1 = (r["user1_id"] == uid_str)
+        partner_id = int(r["user2_id"] if is_u1 else r["user1_id"])
+        cnt = int(r["streak_count"] or 0)
+        badge, tier_name, _ = _streak_tier_info(cnt)
+        rel = r["relation_label"] if "relation_label" in r.keys() else None
+        rel_tag = f" `[{rel}]`" if rel else ""
+        last_comp = r["last_completed_date"]
+        self_done = (r["user1_last_date"] == today) if is_u1 else (r["user2_last_date"] == today)
+        partner_done = (r["user2_last_date"] == today) if is_u1 else (r["user1_last_date"] == today)
+
+        if last_comp == today:
+            st = "✅ Menyala"
+        elif last_comp == yesterday or cnt == 0:
+            if not self_done and not partner_done:
+                st = "⏳ Keduanya belum chat"
+            elif not self_done:
+                st = "⏳ Kamu belum chat"
+            else:
+                st = "⏳ Menunggu partner"
+        else:
+            st = "💨 Padam (`!streak restore`)"
+
+        lines.append(f"{badge} **`{cnt} hari`** *({tier_name})* • <@{partner_id}>{rel_tag} — {st}")
+
+    emb = make_econ_embed(
+        f"🔥 DAFTAR STREAK • {ctx.author.display_name}",
+        "\n".join(lines) + "\n\nKetik `!streak @teman` untuk detail/pilih hubungan atau `!streak top` untuk leaderboard.",
+        color=ECON_COLOR_PRIMARY,
+    )
+    await ctx.send(embed=emb)
+
+
+@streak_cmd.command(name="top", aliases=["lb", "leaderboard"])
+async def streak_top(ctx):
+    """Lihat pasangan streak tertinggi di server."""
+    if ctx.guild is None:
+        return
+    with get_db() as db:
+        rows = db.execute(
+            """SELECT * FROM pair_streaks
+            WHERE guild_id = ? AND status = 'active' AND streak_count > 0
+            ORDER BY streak_count DESC, best_streak DESC LIMIT 10""",
+            (str(ctx.guild.id),),
+        ).fetchall()
+
+    if not rows:
+        return await ctx.send(embed=make_econ_embed("🏆 TOP STREAK SERVER", "Belum ada streak aktif di server ini.", ECON_COLOR_DARK))
+
+    lines = []
+    for idx, r in enumerate(rows, start=1):
+        cnt = int(r["streak_count"] or 0)
+        badge, tier_name, _ = _streak_tier_info(cnt)
+        rel = r["relation_label"] if "relation_label" in r.keys() else None
+        rel_tag = f" `[{rel}]`" if rel else ""
+        lines.append(f"**#{idx}** {badge} **`{cnt} hari`** *({tier_name})* — <@{r['user1_id']}> × <@{r['user2_id']}>{rel_tag}")
+
+    await ctx.send(embed=make_econ_embed(f"🏆 TOP STREAK • {ctx.guild.name}", "\n".join(lines), color=ECON_COLOR_ACCENT))
+
+
+@streak_cmd.command(name="restore", aliases=["pulihkan", "buyfreeze"])
+async def streak_restore(ctx, partner: discord.Member):
+    """Pulihkan streak yang baru padam (gratis pakai Freeze atau bayar 500 AETH Cash)."""
+    if ctx.guild is None:
+        return
+    row = _get_pair_streak(ctx.guild.id, ctx.author.id, partner.id)
+    if not row or row["status"] != "active":
+        return await send_econ_error(ctx, f"Tidak ada streak aktif dengan {partner.mention}.")
+
+    today = _streak_today_wib()
+    yesterday = _streak_yesterday_wib(1)
+    if row["last_completed_date"] in (today, yesterday):
+        return await send_econ_error(ctx, "Streak kalian belum padam! Cukup chat hari ini agar terus berlanjut.")
+
+    best = int(row["best_streak"] or 0)
+    restored_val = max(int(row["streak_count"] or 0), best, 1)
+    u1, u2 = _canonical_pair(ctx.author.id, partner.id)
+
+    if int(row["freeze_count"] or 0) > 0:
+        with get_db_immediate() as db:
+            db.execute(
+                """UPDATE pair_streaks SET
+                freeze_count = freeze_count - 1,
+                streak_count = ?, last_completed_date = ?,
+                user1_last_date = ?, user2_last_date = ?, updated_at = ?
+                WHERE guild_id = ? AND user1_id = ? AND user2_id = ?""",
+                (restored_val, today, today, today, now_utc().isoformat(), str(ctx.guild.id), u1, u2),
+            )
+        return await ctx.send(embed=make_econ_embed(
+            "🧊 STREAK DIPULIHKAN (FREEZE)",
+            f"Streak {ctx.author.mention} × {partner.mention} berhasil dipulihkan menjadi **{_streak_tier_badge(restored_val)} {restored_val} hari** memakai 1x Streak Freeze!",
+            color=ECON_COLOR_ACCENT,
+        ))
+
+    ok, err_msg = debit_balance(ctx.author.id, STREAK_RESTORE_COST, "Restore Pair Streak", ctx.guild.id)
+    if not ok:
+        return await send_econ_error(ctx, f"Saldo tidak cukup untuk restore (`{format_cash(STREAK_RESTORE_COST)}`). {err_msg}")
+
+    with get_db_immediate() as db:
+        db.execute(
+            """UPDATE pair_streaks SET
+            streak_count = ?, last_completed_date = ?,
+            user1_last_date = ?, user2_last_date = ?, updated_at = ?
+            WHERE guild_id = ? AND user1_id = ? AND user2_id = ?""",
+            (restored_val, today, today, today, now_utc().isoformat(), str(ctx.guild.id), u1, u2),
+        )
+    await ctx.send(embed=make_econ_embed(
+        "⚡ STREAK DIPULIHKAN!",
+        f"Streak {ctx.author.mention} × {partner.mention} dipulihkan ke **{_streak_tier_badge(restored_val)} {restored_val} hari** (biaya {format_cash(STREAK_RESTORE_COST)}).",
+        color=ECON_COLOR_ACCENT,
+    ))
+
+
+@streak_cmd.command(name="putus", aliases=["stop", "hapus"])
+async def streak_stop(ctx, partner: discord.Member):
+    """Hentikan streak dengan partner tertentu."""
+    if ctx.guild is None:
+        return
+    u1, u2 = _canonical_pair(ctx.author.id, partner.id)
+    with get_db_immediate() as db:
+        cur = db.execute(
+            "DELETE FROM pair_streaks WHERE guild_id = ? AND user1_id = ? AND user2_id = ?",
+            (str(ctx.guild.id), u1, u2),
+        )
+    if cur.rowcount == 0:
+        return await send_econ_error(ctx, f"Kamu tidak memiliki streak aktif dengan {partner.mention}.")
+    await ctx.send(embed=make_econ_embed("💨 STREAK DIHENTIKAN", f"Streak antara {ctx.author.mention} dan {partner.mention} telah dihentikan.", ECON_COLOR_DARK))
+
+
+@bot.command(name="syncfire", aliases=["syncapi"])
+@is_developer()
+async def sync_fire_emojis_cmd(ctx):
+    """[Developer] Upload & sinkronkan 6 emotikon api animasi berwarna via Discord Application Emoji API."""
+    from streak_emojis import sync_streak_application_emojis
+    msg = await ctx.send("🔥 **Mengupload & menyinkronkan 6 emotikon api animasi ke Discord Application Emoji API...**")
+    cache = await sync_streak_application_emojis(bot, force=True)
+    if not cache:
+        return await msg.edit(content="❌ Gagal menyinkronkan Application Emojis. Cek log bot untuk detailnya.")
+    preview = (
+        f"• Uncommon (3+): {cache.get('aether_fire_uncommon', '🟡🔥')}\n"
+        f"• Rare (10+): {cache.get('aether_fire_rare', '🟠🔥')}\n"
+        f"• Epic (30+): {cache.get('aether_fire_epic', '🔴🔥')}\n"
+        f"• Legendary (100+): {cache.get('aether_fire_legendary', '🩷🔥')}\n"
+        f"• Mythic (200+): {cache.get('aether_fire_mythic', '🟣🔥')}\n"
+        f"• Immortal (365+): {cache.get('aether_fire_immortal', '🔵🔥')}"
+    )
+    emb = make_econ_embed("✅ 6 EMOTIKON API ANIMASI AKTIF!", preview, color=ECON_COLOR_ACCENT)
+    await msg.edit(content=None, embed=emb)
