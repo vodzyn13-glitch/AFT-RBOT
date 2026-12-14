@@ -710,6 +710,7 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
 
     @bot.command(
         name="devcheck",
+        hidden=True,
         aliases=safe_aliases,
         help="Audit stabilitas 140+ command, deteksi crash, integritas SQLite, permission Dev/Admin/Member, dan backup otomatis."
     )
