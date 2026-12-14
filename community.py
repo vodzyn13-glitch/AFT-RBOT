@@ -66,7 +66,7 @@ async def profile(ctx, member: discord.Member = None):
         r_obj = MARRIAGE_RINGS[r_key]
         embed.add_field(
             name="💍 Pasangan",
-            value=f"<@{mar_row['partner_id']}>\n{r_obj['emoji']} **{r_obj['name']}** (`{r_obj['shape']}`)",
+            value=f"<@{mar_row['partner_id']}>\n{get_ring_display_emoji(r_key)} **{r_obj['name']}** (`{r_obj['shape']}`)",
             inline=True
         )
     if rpg_row:
@@ -212,9 +212,9 @@ def _build_leaderboard_embed(
                 continue
             r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
             ring = MARRIAGE_RINGS[r_key]
-            couples.append((pair[0], pair[1], ring, row["married_at"]))
+            couples.append((pair[0], pair[1], r_key, ring, row["married_at"]))
 
-        couples.sort(key=lambda item: (item[2]["price"], item[3]), reverse=True)
+        couples.sort(key=lambda item: (item[3]["price"], item[4]), reverse=True)
         couples = couples[:10]
         if not couples:
             return make_econ_embed(
@@ -224,13 +224,13 @@ def _build_leaderboard_embed(
             )
 
         lines = []
-        for idx, (u1, u2, ring, _) in enumerate(couples, start=1):
+        for idx, (u1, u2, r_key, ring, _) in enumerate(couples, start=1):
             n1 = _resolve_lb_user_name(guild, u1)
             n2 = _resolve_lb_user_name(guild, u2)
             rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
             lines.append(
                 f"{rank_icon} **{n1}** ❤️ **{n2}**\n"
-                f"　└ {ring['emoji']} {ring['name']}"
+                f"　└ {get_ring_display_emoji(r_key)} {ring['name']}"
             )
         embed = make_econ_embed(
             f"💑 LEADERBOARD {scope_icon} {scope_tag} • TOP COUPLE",
