@@ -18,6 +18,7 @@ FIRE_EMOJI_SPECS = {
     "aether_fire_legendary": ((195, 18, 125), (255, 62, 182), (255, 195, 235)),   # 100+ hari (Pink)
     "aether_fire_mythic": ((110, 20, 210), (175, 68, 255), (232, 185, 255)),      # 200+ hari (Ungu)
     "aether_fire_immortal": ((10, 105, 240), (35, 185, 255), (185, 248, 255)),    # 365+ hari (Biru)
+    "aether_fire_frozen": ((35, 165, 225), (125, 228, 255), (238, 252, 255)),     # Beku (Ganti Hari Belum Nyala)
 }
 
 STREAK_EMOJI_CACHE: dict[str, str] = {}
@@ -109,6 +110,102 @@ def render_fire_emoji_gif(outer_rgb: tuple[int, int, int], mid_rgb: tuple[int, i
     return buf.getvalue()
 
 
+
+
+def _draw_snowflake_star(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, col: tuple[int, int, int], alpha: int = 230):
+    c = (*col, alpha)
+    d.line([(cx - r, cy), (cx + r, cy)], fill=c, width=1)
+    d.line([(cx, cy - r), (cx, cy + r)], fill=c, width=1)
+    dr = max(1, int(r * 0.7))
+    d.line([(cx - dr, cy - dr), (cx + dr, cy + dr)], fill=c, width=1)
+    d.line([(cx - dr, cy + dr), (cx + dr, cy - dr)], fill=c, width=1)
+
+
+def render_frozen_fire_emoji_gif() -> bytes:
+    """Render animasi GIF emotikon api es/beku transparan 128x128 px (< 35 KB)."""
+    size = 128
+    frames_count = 14
+    frames: list[Image.Image] = []
+    outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
+
+    for f in range(frames_count):
+        t = f / frames_count
+        ang = 2 * math.pi * t
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+
+        shimmer = math.sin(ang) * 2.5
+        pulse = 0.5 + 0.5 * math.sin(ang * 2)
+
+        # Kristal api es luar (tajam & membeku)
+        outer_pts = [
+            (64 + shimmer * 0.4, 14),
+            (82, 40),
+            (100, 66),
+            (95, 96),
+            (78, 114),
+            (64, 118),
+            (50, 114),
+            (33, 96),
+            (28, 66),
+            (46, 40),
+        ]
+        draw.polygon(outer_pts, fill=(*outer_rgb, 245))
+
+        # Shard kristal es kiri & kanan
+        draw.polygon([(26, 46), (44, 62), (34, 88), (20, 68)], fill=(*mid_rgb, 225))
+        draw.polygon([(102, 46), (108, 68), (94, 88), (84, 62)], fill=(*mid_rgb, 225))
+
+        mid_pts = [
+            (64 - shimmer * 0.3, 30),
+            (80, 56),
+            (88, 84),
+            (76, 108),
+            (64, 112),
+            (52, 108),
+            (40, 84),
+            (48, 56),
+        ]
+        draw.polygon(mid_pts, fill=(*mid_rgb, 250))
+
+        core_pts = [
+            (64, 52),
+            (76, 76),
+            (72, 100),
+            (64, 106),
+            (56, 100),
+            (52, 76),
+        ]
+        draw.polygon(core_pts, fill=(*core_rgb, int(215 + 40 * pulse)))
+
+        # Salju jatuh & kilau es beranimasi
+        for sx, phase, sr in [(30, 0.0, 4), (96, 2.1, 4), (64, 4.0, 3), (46, 1.1, 3)]:
+            prog = (t + phase / (2 * math.pi)) % 1.0
+            sy = int(12 + prog * 96)
+            sx_cur = int(sx + math.sin(ang + phase) * 4)
+            sa = int(245 * (1.0 - abs(prog - 0.5) * 1.4))
+            _draw_snowflake_star(draw, sx_cur, sy, sr, (240, 252, 255), max(60, sa))
+
+        soft = img.filter(ImageFilter.GaussianBlur(radius=0.6))
+        alpha = soft.getchannel("A")
+        frame_rgba = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        frame_rgba.paste(soft, (0, 0), alpha)
+        frames.append(frame_rgba)
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=70,
+        loop=0,
+        disposal=2,
+        optimize=True,
+    )
+    return buf.getvalue()
+
+
 async def _fetch_app_emojis(bot: commands.Bot) -> dict[str, tuple[int, bool]]:
     """Ambil daftar Application Emoji yang sudah ada pada bot."""
     if hasattr(bot, "fetch_application_emojis"):
@@ -162,7 +259,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             continue
 
         try:
-            gif_bytes = render_fire_emoji_gif(*colors)
+            gif_bytes = render_frozen_fire_emoji_gif() if name == "aether_fire_frozen" else render_fire_emoji_gif(*colors)
             eid, animated = await _create_app_emoji(bot, name, gif_bytes)
             STREAK_EMOJI_CACHE[name] = f"<{'a' if animated else ''}:{name}:{eid}>"
             logger.info("Uploaded animated streak emoji: %s (id=%s)", name, eid)
@@ -283,6 +380,61 @@ def _draw_flame(d: ImageDraw.ImageDraw, cx: int, cy_base: int, scale: float, out
     d.polygon(core_pts, fill=(*core_rgb, 255))
 
 
+
+
+def _draw_frozen_flame(d: ImageDraw.ImageDraw, cx: int, cy_base: int, scale: float, sway1: float, pulse: float):
+    outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
+    shimmer = sway1 * 0.25 * scale
+    outer_pts = [
+        (cx + shimmer, cy_base - int(100 * scale)),
+        (cx + int(24 * scale), cy_base - int(72 * scale)),
+        (cx + int(42 * scale), cy_base - int(44 * scale)),
+        (cx + int(35 * scale), cy_base - int(18 * scale)),
+        (cx + int(18 * scale), cy_base - int(4 * scale)),
+        (cx, cy_base),
+        (cx - int(18 * scale), cy_base - int(4 * scale)),
+        (cx - int(35 * scale), cy_base - int(18 * scale)),
+        (cx - int(42 * scale), cy_base - int(44 * scale)),
+        (cx - int(24 * scale), cy_base - int(72 * scale)),
+    ]
+    d.polygon(outer_pts, fill=(*outer_rgb, 240))
+    # Crystal ice shards on sides
+    d.polygon([
+        (cx - int(36 * scale), cy_base - int(66 * scale)),
+        (cx - int(22 * scale), cy_base - int(42 * scale)),
+        (cx - int(34 * scale), cy_base - int(22 * scale)),
+        (cx - int(48 * scale), cy_base - int(44 * scale)),
+    ], fill=(*mid_rgb, 215))
+    d.polygon([
+        (cx + int(36 * scale), cy_base - int(66 * scale)),
+        (cx + int(48 * scale), cy_base - int(44 * scale)),
+        (cx + int(34 * scale), cy_base - int(22 * scale)),
+        (cx + int(22 * scale), cy_base - int(42 * scale)),
+    ], fill=(*mid_rgb, 215))
+
+    mid_pts = [
+        (cx - shimmer * 0.5, cy_base - int(82 * scale)),
+        (cx + int(18 * scale), cy_base - int(54 * scale)),
+        (cx + int(26 * scale), cy_base - int(32 * scale)),
+        (cx + int(14 * scale), cy_base - int(8 * scale)),
+        (cx, cy_base - int(4 * scale)),
+        (cx - int(14 * scale), cy_base - int(8 * scale)),
+        (cx - int(26 * scale), cy_base - int(32 * scale)),
+        (cx - int(18 * scale), cy_base - int(54 * scale)),
+    ]
+    d.polygon(mid_pts, fill=(*mid_rgb, 248))
+
+    core_pts = [
+        (cx, cy_base - int(58 * scale)),
+        (cx + int(13 * scale), cy_base - int(38 * scale)),
+        (cx + int(9 * scale), cy_base - int(16 * scale)),
+        (cx, cy_base - int(10 * scale)),
+        (cx - int(9 * scale), cy_base - int(16 * scale)),
+        (cx - int(13 * scale), cy_base - int(38 * scale)),
+    ]
+    d.polygon(core_pts, fill=(*core_rgb, int(215 + 40 * pulse)))
+
+
 def _compact_num(val: int) -> str:
     if val >= 1_000_000:
         return f"{val / 1_000_000:.1f}M"
@@ -305,10 +457,14 @@ def render_streak_card_gif_sync(
     lv2: int = 1,
     cash1: int = 0,
     cash2: int = 0,
+    is_frozen: bool = False,
 ) -> io.BytesIO:
     """Kartu profil streak dengan upgrade otomatis + info Tanggal Dibuat, Interaksi, Level & AETH Cash."""
     W, H = 760, 344
-    _, outer_rgb, mid_rgb, core_rgb = _tier_colors_for_count(count)
+    if is_frozen:
+        outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
+    else:
+        _, outer_rgb, mid_rgb, core_rgb = _tier_colors_for_count(count)
 
     if count >= 365:
         tier_lvl = 7
@@ -374,8 +530,14 @@ def render_streak_card_gif_sync(
             ox, oy = cx0 + dx * 12, cy0 + dy * 12
             ud.polygon([(ox, oy - 5), (ox + 5, oy), (ox, oy + 5), (ox - 5, oy)], fill=(*c_col, 235))
 
+    # Frost icicles along top frame when frozen
+    if is_frozen:
+        for ix in range(36, W - 36, 34):
+            ih = 10 + ((ix * 7) % 12)
+            ud.polygon([(ix - 5, 13), (ix + 5, 13), (ix, 13 + ih)], fill=(185, 240, 255, 175))
+
     # Top header pill
-    top_txt = f"AETHERBOT  •  {tier_name}"
+    top_txt = f"AETHERBOT  •  ❄ BEKU ({tier_name})" if is_frozen else f"AETHERBOT  •  {tier_name}"
     tf = _load_pil_font(13, True)
     tb = ud.textbbox((0, 0), top_txt, font=tf)
     tw = tb[2] - tb[0]
@@ -408,7 +570,14 @@ def render_streak_card_gif_sync(
     db = ud.textbbox((0, 0), day_txt, font=df)
     ud.text(((W - (db[2] - db[0])) // 2, 194), day_txt, font=df, fill=(255, 255, 255, 255))
 
-    if relation_label:
+    if is_frozen:
+        rel_txt = f"❄ {relation_label.upper()} • BEKU ❄" if relation_label else "❄ BEKU • CHAT UNTUK CAIRKAN ❄"
+        rf = _load_pil_font(12, True)
+        rb = ud.textbbox((0, 0), rel_txt, font=rf)
+        rw = rb[2] - rb[0]
+        ud.rounded_rectangle(((W - rw) // 2 - 14, 232, (W + rw) // 2 + 14, 256), radius=10, fill=(35, 145, 210, 95), outline=(185, 245, 255, 235), width=1)
+        ud.text(((W - rw) // 2, 237), rel_txt, font=rf, fill=(225, 250, 255, 255))
+    elif relation_label:
         rel_txt = f"✦ {relation_label.upper()} ✦"
         rf = _load_pil_font(13, True)
         rb = ud.textbbox((0, 0), rel_txt, font=rf)
@@ -537,9 +706,12 @@ def render_streak_card_gif_sync(
             crown_pts = [(cx - 18, cy_c + 8), (cx - 14, cy_c - 4), (cx - 6, cy_c + 3), (cx, cy_c - 8), (cx + 6, cy_c + 3), (cx + 14, cy_c - 4), (cx + 18, cy_c + 8)]
             d.polygon(crown_pts, fill=(255, 225, 95, 245), outline=(255, 255, 210, 255))
 
-        # Center Flame
+        # Center Flame (Frozen Ice Flame vs Active Tier Flame)
         f_scale = 0.96 + min(0.24, tier_lvl * 0.032)
-        _draw_flame(d, cx, 170, f_scale, outer_rgb, mid_rgb, core_rgb, sway1, sway2, pulse, side_licks=(tier_lvl >= 3))
+        if is_frozen:
+            _draw_frozen_flame(d, cx, 170, f_scale, sway1, pulse)
+        else:
+            _draw_flame(d, cx, 170, f_scale, outer_rgb, mid_rgb, core_rgb, sway1, sway2, pulse, side_licks=(tier_lvl >= 3))
 
         # Star Flares for Tier 5+
         if tier_lvl >= 5:
@@ -548,14 +720,23 @@ def render_streak_card_gif_sync(
                 scol = gold_rgb if tier_lvl == 7 else (255, 255, 255)
                 d.polygon([(sx, sy - sp_sz), (sx + 2, sy - 2), (sx + sp_sz, sy), (sx + 2, sy + 2), (sx, sy + sp_sz), (sx - 2, sy + 2), (sx - sp_sz, sy), (sx - 2, sy - 2)], fill=(*scol, 235))
 
-        # Rising spark embers
-        for bx_off, phase in spark_seeds:
-            prog = (t + phase / (2 * math.pi)) % 1.0
-            ey = int(126 - prog * (58 + tier_lvl * 5))
-            ex = int(cx + bx_off + math.sin(ang + phase) * 6)
-            er = 3 if prog < 0.65 else 2
-            ea = int(245 * (1.0 - prog))
-            d.ellipse((ex - er, ey - er, ex + er, ey + er), fill=(*core_rgb, ea))
+        # Rising spark embers OR falling snowflakes when frozen
+        if is_frozen:
+            for si in range(16):
+                prog = (t + (si * 0.17)) % 1.0
+                sx_base = 34 + ((si * 47) % (W - 68))
+                sx_cur = int(sx_base + math.sin(ang + si) * 7)
+                sy_cur = int(22 + prog * (H - 50))
+                sa = int(215 * (1.0 - abs(prog - 0.5) * 1.3))
+                _draw_snowflake_star(d, sx_cur, sy_cur, 3 if si % 2 == 0 else 4, (225, 250, 255), max(60, sa))
+        else:
+            for bx_off, phase in spark_seeds:
+                prog = (t + phase / (2 * math.pi)) % 1.0
+                ey = int(126 - prog * (58 + tier_lvl * 5))
+                ex = int(cx + bx_off + math.sin(ang + phase) * 6)
+                er = 3 if prog < 0.65 else 2
+                ea = int(245 * (1.0 - prog))
+                d.ellipse((ex - er, ey - er, ex + er, ey + er), fill=(*core_rgb, ea))
 
         comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
         frames.append(comp)
@@ -578,6 +759,7 @@ async def build_streak_card_file(
     lv2: int = 1,
     cash1: int = 0,
     cash2: int = 0,
+    is_frozen: bool = False,
 ) -> discord.File | None:
     import asyncio
     av1_bytes = None
@@ -605,6 +787,7 @@ async def build_streak_card_file(
         lv2,
         cash1,
         cash2,
+        is_frozen,
     )
     return discord.File(buf, filename="streak_card.gif")
 
@@ -716,7 +899,11 @@ def render_streak_podium_gif_sync(
             continue
         entry = podium_entries[entry_idx]
         cnt = int(entry.get("count", 0))
-        _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
+        is_frz = bool(entry.get("frozen", False))
+        if is_frz:
+            o_rgb, m_rgb, c_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
+        else:
+            _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
 
         # Paired overlapping circular avatars right above the pair name
         av_s = 50 if entry_idx == 0 else 44
@@ -745,7 +932,7 @@ def render_streak_podium_gif_sync(
         num_x = cx - total_w // 2 + 30
         day_y = av_y + av_s + 32
         ud.text((num_x, day_y), day_str, font=f_day_big, fill=(255, 255, 255, 255))
-        flame_spots.append((cx - total_w // 2 + 12, day_y + 24, 0.28, o_rgb, m_rgb, c_rgb, entry_idx == 0))
+        flame_spots.append((cx - total_w // 2 + 12, day_y + 24, 0.28, o_rgb, m_rgb, c_rgb, entry_idx == 0, is_frz))
 
         # Small meta / relation label below number
         meta = (entry.get("meta") or f"{cnt} HARI").upper()[:20]
@@ -757,7 +944,11 @@ def render_streak_podium_gif_sync(
     row_flame_spots = []
     for item in list_rows:
         cnt = int(item.get("count", 0))
-        _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
+        row_frz = bool(item.get("frozen", False))
+        if row_frz:
+            o_rgb, m_rgb, c_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
+        else:
+            _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
         ud.rounded_rectangle((30, y_pos, W - 30, y_pos + 44), radius=10, fill=(20, 23, 35, 235), outline=(45, 52, 74, 190), width=1)
 
         rank_num = item.get("rank", "04").lstrip("#").zfill(2)
@@ -774,7 +965,7 @@ def render_streak_podium_gif_sync(
         db = ud.textbbox((0, 0), day_str, font=f_row_day)
         dw = db[2] - db[0]
         ud.text((W - 46 - dw, y_pos + 11), day_str, font=f_row_day, fill=(255, 255, 255, 255))
-        row_flame_spots.append((W - 46 - dw - 16, y_pos + 30, 0.20, o_rgb, m_rgb, c_rgb))
+        row_flame_spots.append((W - 46 - dw - 16, y_pos + 30, 0.20, o_rgb, m_rgb, c_rgb, row_frz))
 
         y_pos += 52
 
@@ -797,11 +988,17 @@ def render_streak_podium_gif_sync(
         sx_sw = int(W // 2 - 120 + t * 240)
         d.line([(sx_sw - 25, podium_bottom_y - 2), (sx_sw + 25, 234)], fill=(255, 225, 120, 28), width=16)
 
-        for fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, is_first in flame_spots:
-            _draw_flame(d, fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, sway1, sway2, pulse, side_licks=is_first)
+        for fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, is_first, is_frz in flame_spots:
+            if is_frz:
+                _draw_frozen_flame(d, fx, fy_base, f_sc, sway1, pulse)
+            else:
+                _draw_flame(d, fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, sway1, sway2, pulse, side_licks=is_first)
 
-        for fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb in row_flame_spots:
-            _draw_flame(d, fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, sway1, sway2, pulse, side_licks=False)
+        for fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, row_frz in row_flame_spots:
+            if row_frz:
+                _draw_frozen_flame(d, fx, fy_base, f_sc, sway1, pulse)
+            else:
+                _draw_flame(d, fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, sway1, sway2, pulse, side_licks=False)
 
         comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
         frames.append(comp)
@@ -839,6 +1036,8 @@ async def build_streak_podium_file(
                 pass
         return name, av_bytes
 
+    from datetime import datetime, timedelta, timezone
+    today_wib = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     podium_entries = []
     list_entries = []
 
@@ -849,7 +1048,8 @@ async def build_streak_podium_file(
         rkeys = r.keys()
         rel = r["relation_label"] if "relation_label" in rkeys else None
         chats = int(r["interaction_count"] or 0) if "interaction_count" in rkeys else 0
-        meta_parts = []
+        is_frz = cnt > 0 and (r["last_completed_date"] != today_wib)
+        meta_parts = ["BEKU"] if is_frz else []
         if rel:
             meta_parts.append(rel.upper())
         if chats > 0:
@@ -868,6 +1068,7 @@ async def build_streak_podium_file(
                 "av2": av2,
                 "count": cnt,
                 "meta": meta_str,
+                "frozen": is_frz,
             })
         else:
             m1 = guild.get_member(u1_id)
@@ -880,6 +1081,7 @@ async def build_streak_podium_file(
                 "label": label,
                 "meta": meta_str,
                 "count": cnt,
+                "frozen": is_frz,
             })
 
     if highest_count <= 0 and rows:
