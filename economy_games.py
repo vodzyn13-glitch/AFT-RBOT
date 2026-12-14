@@ -447,10 +447,12 @@ async def send_money(ctx, member: discord.Member, jumlah: str):
 
 @bot.command(name="richest", aliases=["rich", "topcash"])
 async def richest(ctx):
-    """Tampilkan 10 pengguna terkaya (Server & Global)."""
-    from community import _build_leaderboard_embed, LeaderboardView
-    embed = _build_leaderboard_embed(ctx.guild, ctx.author, "cash", "global")
+    """Tampilkan 10 pengguna terkaya (Server & Global) dengan Podium 3D."""
+    from community import _build_leaderboard_payload, LeaderboardView
+    embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "cash", "global")
     view = LeaderboardView(ctx.guild, "cash", "global")
+    if podium_file:
+        return await ctx.send(embed=embed, file=podium_file, view=view)
     await ctx.send(embed=embed, view=view)
 
 @bot.command(name="transactions", aliases=["tx"])
