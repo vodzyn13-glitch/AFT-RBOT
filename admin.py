@@ -2453,3 +2453,593 @@ async def dev_settings_command(ctx, guild_id: str = None):
 
     view = DevSettingsView(ctx.author.id, target_guild)
     await ctx.send(embed=view.build_embed(), view=view)
+
+
+# =========================================
+# SERVER BUILDER (TEMPLATE + FONT STYLES)
+# =========================================
+
+_SB_SMALL_CAPS_MAP = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ",
+)
+
+_SB_BOLD_SERIF_MAP = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙",
+)
+
+BUILD_FONT_STYLES = {
+    "cyber": {
+        "name": "Cyber Neon (Futuristik)",
+        "emoji": "⚡",
+        "desc": "╭◈・ɢᴀʏᴀ-ᴄʏʙᴇʀ (Small Caps + Garis HUD)",
+        "cat_prefix": "╭◈・",
+        "cat_suffix": "・◈╮",
+        "ch_prefix": "◈・",
+        "transform": "small_caps",
+    },
+    "minimal": {
+        "name": "Minimalis Modern",
+        "emoji": "✨",
+        "desc": "│・obrolan-santai (Rapi, bersih & ringan)",
+        "cat_prefix": "╭─ ",
+        "cat_suffix": "",
+        "ch_prefix": "│・",
+        "transform": "lower",
+    },
+    "luxury": {
+        "name": "Luxury Royal / Clan VIP",
+        "emoji": "⚜️",
+        "desc": "❖┃𝐆𝐀𝐘𝐀-𝐑𝐎𝐘𝐀𝐋 (Bold Serif + Simbol VIP)",
+        "cat_prefix": "❖┃",
+        "cat_suffix": "┃❖",
+        "ch_prefix": "❖・",
+        "transform": "bold_serif",
+    },
+    "cute": {
+        "name": "Soft / Bucin / Aesthetic",
+        "emoji": "🌸",
+        "desc": "୨୧・ᴏʙʀᴏʟᴀɴ・♡ (Manis & estetik)",
+        "cat_prefix": "୨୧・",
+        "cat_suffix": "・୨୧",
+        "ch_prefix": "♡・",
+        "transform": "small_caps",
+    },
+    "clean": {
+        "name": "Clean Pro (Standar Rapi)",
+        "emoji": "📌",
+        "desc": "📌・general-chat (Standar profesional)",
+        "cat_prefix": "━━ ",
+        "cat_suffix": " ━━",
+        "ch_prefix": "",
+        "transform": "lower",
+    },
+}
+
+SERVER_BUILD_TEMPLATES = {
+    "gaming": {
+        "name": "Gaming & Esports Hub",
+        "emoji": "🎮",
+        "desc": "Lobby, cari mabar/squad, klip gameplay, turnamen & voice squad.",
+        "categories": [
+            {
+                "name": "{SERVER} INFO",
+                "readonly": True,
+                "channels": [
+                    ("text", "👋", "welcome"),
+                    ("text", "📜", "rules"),
+                    ("text", "📢", "announcements"),
+                    ("text", "🎭", "ambil-role"),
+                ],
+            },
+            {
+                "name": "GAMING LOBBY",
+                "readonly": False,
+                "channels": [
+                    ("text", "💬", "general-chat"),
+                    ("text", "🎮", "cari-mabar"),
+                    ("text", "🎬", "clips-highlight"),
+                    ("text", "🤖", "bot-commands"),
+                ],
+            },
+            {
+                "name": "VOICE SQUAD",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🔊", "Lobby Santai"),
+                    ("voice", "🎮", "Duo Queue"),
+                    ("voice", "⚔️", "Squad 5v5"),
+                    ("voice", "🏆", "Tournament VC"),
+                    ("voice", "💤", "AFK Room"),
+                ],
+            },
+        ],
+    },
+    "komunitas": {
+        "name": "Komunitas & Hangout",
+        "emoji": "🌐",
+        "desc": "Ramah member baru: intro, self-role, obrolan, saran, giveaway & voice.",
+        "categories": [
+            {
+                "name": "PUSAT INFO {SERVER}",
+                "readonly": True,
+                "channels": [
+                    ("text", "👋", "welcome-goodbye"),
+                    ("text", "📜", "peraturan-server"),
+                    ("text", "📢", "pengumuman"),
+                    ("text", "🎭", "self-role"),
+                ],
+            },
+            {
+                "name": "AREA MEMBER",
+                "readonly": False,
+                "channels": [
+                    ("text", "⚜️", "intro-member"),
+                    ("text", "💬", "obrolan-utama"),
+                    ("text", "🖼️", "media-meme"),
+                    ("text", "💡", "kotak-saran"),
+                    ("text", "🎉", "giveaway-event"),
+                    ("text", "🤖", "cmd-bot"),
+                ],
+            },
+            {
+                "name": "HANGOUT VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "☕", "Ngobrol Santai"),
+                    ("voice", "🎵", "Music Lounge"),
+                    ("voice", "🎮", "Mabar Bareng"),
+                    ("voice", "💤", "AFK"),
+                ],
+            },
+        ],
+    },
+    "bucin": {
+        "name": "Server Bucin / Couple Sanctuary",
+        "emoji": "💕",
+        "desc": "Nuansa romantis: couple lounge, love notes, galeri, matchmaking & sleep call.",
+        "categories": [
+            {
+                "name": "{SERVER} SANCTUARY",
+                "readonly": True,
+                "channels": [
+                    ("text", "💌", "welcome-sweet"),
+                    ("text", "📜", "aturan-cinta"),
+                    ("text", "💍", "info-couple-ring"),
+                    ("text", "🎭", "pilih-role"),
+                ],
+            },
+            {
+                "name": "LOVE & HANGOUT",
+                "readonly": False,
+                "channels": [
+                    ("text", "💭", "curhat-deep-talk"),
+                    ("text", "💕", "bucin-chat"),
+                    ("text", "📸", "pap-galeri"),
+                    ("text", "💘", "cari-pasangan"),
+                    ("text", "🎁", "couple-games"),
+                ],
+            },
+            {
+                "name": "COUPLE VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🎙️", "Deep Talk"),
+                    ("voice", "🎶", "Karaoke Malam"),
+                    ("voice", "🌙", "Sleep Call"),
+                    ("voice", "💞", "Private Duo"),
+                ],
+            },
+        ],
+    },
+    "roblox": {
+        "name": "Clan Roblox / Crew HQ",
+        "emoji": "🧱",
+        "desc": "Khusus clan/komunitas Roblox: intro USN Roblox, raid/war, trade & training VC.",
+        "categories": [
+            {
+                "name": "CLAN {SERVER}",
+                "readonly": True,
+                "channels": [
+                    ("text", "👋", "welcome-clan"),
+                    ("text", "📜", "rules-clan"),
+                    ("text", "📢", "clan-updates"),
+                    ("text", "🎭", "divisi-role"),
+                ],
+            },
+            {
+                "name": "REKRUTMEN & MARKAS",
+                "readonly": False,
+                "channels": [
+                    ("text", "⚜️", "intro-member"),
+                    ("text", "💬", "markas-chat"),
+                    ("text", "⚔️", "info-raid-war"),
+                    ("text", "🤝", "trade-showcase"),
+                    ("text", "🤖", "bot-panel"),
+                ],
+            },
+            {
+                "name": "SQUAD & RAID VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🛡️", "Briefing Clan"),
+                    ("voice", "⚔️", "Raid Squad 1"),
+                    ("voice", "🔥", "Raid Squad 2"),
+                    ("voice", "🎯", "Training Room"),
+                ],
+            },
+        ],
+    },
+    "botcontrol": {
+        "name": "Server Control Bot & Dev HQ",
+        "emoji": "🤖",
+        "desc": "Khusus manajemen bot: log sistem, testing command, ticket support & dev VC.",
+        "categories": [
+            {
+                "name": "{SERVER} SYSTEM",
+                "readonly": True,
+                "channels": [
+                    ("text", "📡", "system-status"),
+                    ("text", "📢", "update-feed"),
+                    ("text", "📜", "bot-logs"),
+                ],
+            },
+            {
+                "name": "DEV & TESTING LAB",
+                "readonly": False,
+                "channels": [
+                    ("text", "🧪", "bot-testing"),
+                    ("text", "⚙️", "dev-console"),
+                    ("text", "🐛", "bug-report"),
+                    ("text", "🎫", "ticket-support"),
+                ],
+            },
+            {
+                "name": "DEV VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🖥️", "Dev Workspace"),
+                    ("voice", "🔊", "Bot Test VC"),
+                ],
+            },
+        ],
+    },
+    "store": {
+        "name": "Toko / Jasa / Middleman",
+        "emoji": "🛒",
+        "desc": "Etalase produk/pricelist, sistem ticket order, testimoni & support voice.",
+        "categories": [
+            {
+                "name": "{SERVER} STORE",
+                "readonly": True,
+                "channels": [
+                    ("text", "📢", "info-toko"),
+                    ("text", "💎", "pricelist-katalog"),
+                    ("text", "⭐", "testimoni-buyer"),
+                    ("text", "🛡️", "aturan-transaksi"),
+                ],
+            },
+            {
+                "name": "ORDER & LAYANAN",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎫", "order-ticket"),
+                    ("text", "💬", "chat-buyer"),
+                    ("text", "❓", "tanya-admin"),
+                ],
+            },
+            {
+                "name": "SUPPORT VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🛎️", "CS Voice"),
+                    ("voice", "🤝", "Middleman VC"),
+                ],
+            },
+        ],
+    },
+    "aesthetic": {
+        "name": "Aesthetic / Chill & Study",
+        "emoji": "🎨",
+        "desc": "Suasana tenang: study log, sharing karya/musik, chill chat & lo-fi voice.",
+        "categories": [
+            {
+                "name": "{SERVER} SPACE",
+                "readonly": True,
+                "channels": [
+                    ("text", "🌙", "welcome"),
+                    ("text", "📜", "guidelines"),
+                    ("text", "🎭", "roles"),
+                ],
+            },
+            {
+                "name": "CHILL & CREATIVE",
+                "readonly": False,
+                "channels": [
+                    ("text", "☕", "cozy-lounge"),
+                    ("text", "🎨", "karya-galeri"),
+                    ("text", "📚", "study-log"),
+                    ("text", "🎵", "playlist-share"),
+                ],
+            },
+            {
+                "name": "LO-FI VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🎧", "Lo-Fi Study"),
+                    ("voice", "🌙", "Midnight Chill"),
+                ],
+            },
+        ],
+    },
+}
+
+
+def _apply_build_font(text: str, transform: str, is_text_channel: bool = False) -> str:
+    clean = " ".join(text.strip().split())
+    if transform == "small_caps":
+        styled = clean.translate(_SB_SMALL_CAPS_MAP)
+    elif transform == "bold_serif":
+        styled = clean.translate(_SB_BOLD_SERIF_MAP)
+    elif transform == "lower":
+        styled = clean.lower()
+    else:
+        styled = clean
+    if is_text_channel:
+        styled = styled.replace(" ", "-")
+    return styled
+
+
+def _format_build_category(raw_name: str, guild_name: str, style_key: str) -> str:
+    st = BUILD_FONT_STYLES[style_key]
+    server_tag = guild_name.strip().upper()[:18] or "SERVER"
+    resolved = raw_name.replace("{SERVER}", server_tag)
+    body = _apply_build_font(resolved, st["transform"], is_text_channel=False)
+    return f"{st['cat_prefix']}{body}{st['cat_suffix']}"[:100]
+
+
+def _format_build_channel(emoji: str, slug: str, style_key: str, is_voice: bool) -> str:
+    st = BUILD_FONT_STYLES[style_key]
+    body = _apply_build_font(slug, st["transform"], is_text_channel=not is_voice)
+    if st["ch_prefix"]:
+        return f"{emoji}{st['ch_prefix']}{body}"[:100]
+    return f"{emoji}・{body}"[:100]
+
+
+class ServerBuilderTemplateSelect(discord.ui.Select):
+    def __init__(self, parent_view: "ServerBuilderView"):
+        self.parent_view = parent_view
+        options = [
+            discord.SelectOption(
+                label=f"{v['emoji']} {v['name']}"[:100],
+                value=k,
+                description=v["desc"][:100],
+                default=(k == parent_view.template_key),
+            )
+            for k, v in SERVER_BUILD_TEMPLATES.items()
+        ]
+        super().__init__(placeholder="🏗️ Pilih template kebutuhan server...", min_values=1, max_values=1, options=options, row=0)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        self.parent_view.template_key = self.values[0]
+        self.parent_view.last_note = ""
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class ServerBuilderStyleSelect(discord.ui.Select):
+    def __init__(self, parent_view: "ServerBuilderView"):
+        self.parent_view = parent_view
+        options = [
+            discord.SelectOption(
+                label=f"{v['emoji']} {v['name']}"[:100],
+                value=k,
+                description=v["desc"][:100],
+                default=(k == parent_view.style_key),
+            )
+            for k, v in BUILD_FONT_STYLES.items()
+        ]
+        super().__init__(placeholder="🎨 Pilih gaya font & simbol tampilan...", min_values=1, max_values=1, options=options, row=1)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        self.parent_view.style_key = self.values[0]
+        self.parent_view.last_note = ""
+        self.parent_view._refresh_components()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
+
+
+class ServerBuilderResetConfirmView(discord.ui.View):
+    def __init__(self, parent_view: "ServerBuilderView"):
+        super().__init__(timeout=60)
+        self.parent_view = parent_view
+
+    @discord.ui.button(label="⚠️ Ya, Hapus Channel Lama & Bangun Ulang", style=discord.ButtonStyle.danger)
+    async def confirm_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        await interaction.response.edit_message(
+            embed=make_econ_embed("⏳ MEMBANGUN ULANG SERVER...", "Menghapus struktur lama & membuat kategori/channel baru. Mohon tunggu...", ECON_COLOR_ACCENT),
+            view=None,
+        )
+        summary = await self.parent_view._execute_build(interaction.guild, reset_existing=True, protect_channel_id=interaction.channel_id)
+        try:
+            await interaction.followup.send(embed=make_econ_embed("✅ SERVER SELESAI DIBANGUN ULANG", summary, ECON_COLOR_ACCENT), ephemeral=True)
+        except discord.HTTPException:
+            pass
+
+    @discord.ui.button(label="Batal", style=discord.ButtonStyle.secondary)
+    async def cancel_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(embed=make_econ_embed("❎ DIBATALKAN", "Reset & build ulang dibatalkan. Channel lama tetap aman.", ECON_COLOR_DARK), view=None)
+
+
+class ServerBuilderView(discord.ui.View):
+    def __init__(self, guild: discord.Guild, template_key: str = "komunitas", style_key: str = "cyber"):
+        super().__init__(timeout=180)
+        self.guild = guild
+        self.template_key = template_key if template_key in SERVER_BUILD_TEMPLATES else "komunitas"
+        self.style_key = style_key if style_key in BUILD_FONT_STYLES else "cyber"
+        self.readonly_info = True
+        self.last_note = ""
+        self._refresh_components()
+
+    def _refresh_components(self):
+        self.clear_items()
+        self.add_item(ServerBuilderTemplateSelect(self))
+        self.add_item(ServerBuilderStyleSelect(self))
+
+        btn_build = discord.ui.Button(label="🚀 Bangun Server (Tambah)", style=discord.ButtonStyle.success, row=2)
+        btn_build.callback = self._on_build_append
+        self.add_item(btn_build)
+
+        btn_rebuild = discord.ui.Button(label="⚠️ Reset & Bangun Ulang", style=discord.ButtonStyle.danger, row=2)
+        btn_rebuild.callback = self._on_build_reset_prompt
+        self.add_item(btn_rebuild)
+
+        btn_ro = discord.ui.Button(
+            label=f"🔐 Kunci Info Read-Only: {'ON' if self.readonly_info else 'OFF'}",
+            style=discord.ButtonStyle.primary if self.readonly_info else discord.ButtonStyle.secondary,
+            row=2,
+        )
+        btn_ro.callback = self._on_toggle_readonly
+        self.add_item(btn_ro)
+
+    def build_embed(self) -> discord.Embed:
+        tpl = SERVER_BUILD_TEMPLATES[self.template_key]
+        st = BUILD_FONT_STYLES[self.style_key]
+
+        preview_lines = []
+        for cat in tpl["categories"]:
+            cat_title = _format_build_category(cat["name"], self.guild.name, self.style_key)
+            lock_tag = " *(Read-Only)*" if (cat["readonly"] and self.readonly_info) else ""
+            preview_lines.append(f"**📁 {cat_title}**{lock_tag}")
+            for ch_type, emoji, slug in cat["channels"]:
+                is_vc = (ch_type == "voice")
+                ch_name = _format_build_channel(emoji, slug, self.style_key, is_vc)
+                icon = "🔊" if is_vc else "#"
+                preview_lines.append(f"  `{icon}` `{ch_name}`")
+
+        desc = (
+            f"Sesuaikan tampilan dan struktur **{self.guild.name}** secara otomatis:\n"
+            f"• **Template:** {tpl['emoji']} **{tpl['name']}**\n"
+            f"• **Gaya Font:** {st['emoji']} **{st['name']}**\n"
+            f"• **Kunci Kategori Info:** {'🟢 **ON**' if self.readonly_info else '⚫ **OFF**'}\n\n"
+            "**Preview Struktur Kategori & Channel:**\n"
+            + "\n".join(preview_lines)
+        )
+        if self.last_note:
+            desc += f"\n\n{self.last_note}"
+
+        embed = make_econ_embed(f"🏗️ SERVER BUILDER • {self.guild.name.upper()}", desc[:3900], color=ECON_COLOR_ACCENT)
+        embed.set_footer(text="ΛΞTHERBØT • Pastikan bot memiliki izin Manage Channels")
+        return embed
+
+    async def _execute_build(self, guild: discord.Guild, reset_existing: bool = False, protect_channel_id: int | None = None) -> str:
+        me = guild.me
+        if me is None or not me.guild_permissions.manage_channels:
+            return "❌ Bot tidak memiliki izin **Manage Channels** di server ini."
+
+        tpl = SERVER_BUILD_TEMPLATES[self.template_key]
+        deleted_cnt = 0
+        if reset_existing:
+            for ch in list(guild.channels):
+                if protect_channel_id and ch.id == protect_channel_id:
+                    continue
+                try:
+                    await ch.delete(reason="ΛΞTHERBØT Server Builder Reset & Rebuild")
+                    deleted_cnt += 1
+                except discord.HTTPException:
+                    pass
+
+        created_cats = 0
+        created_chs = 0
+        skipped_chs = 0
+
+        existing_cats = {c.name.casefold(): c for c in guild.categories}
+
+        for cat_cfg in tpl["categories"]:
+            cat_name = _format_build_category(cat_cfg["name"], guild.name, self.style_key)
+            category = existing_cats.get(cat_name.casefold())
+            overwrites = None
+            if cat_cfg["readonly"] and self.readonly_info:
+                overwrites = {
+                    guild.default_role: discord.PermissionOverwrite(send_messages=False, add_reactions=True),
+                    guild.me: discord.PermissionOverwrite(send_messages=True, embed_links=True, manage_channels=True),
+                }
+            if category is None:
+                try:
+                    category = await guild.create_category(name=cat_name, overwrites=overwrites, reason="ΛΞTHERBØT Server Builder")
+                    existing_cats[cat_name.casefold()] = category
+                    created_cats += 1
+                except discord.HTTPException:
+                    continue
+
+            existing_in_cat = {c.name.casefold() for c in category.channels}
+            for ch_type, emoji, slug in cat_cfg["channels"]:
+                is_vc = (ch_type == "voice")
+                ch_name = _format_build_channel(emoji, slug, self.style_key, is_vc)
+                if ch_name.casefold() in existing_in_cat:
+                    skipped_chs += 1
+                    continue
+                try:
+                    if is_vc:
+                        await guild.create_voice_channel(name=ch_name, category=category, reason="ΛΞTHERBØT Server Builder")
+                    else:
+                        await guild.create_text_channel(name=ch_name, category=category, overwrites=overwrites, reason="ΛΞTHERBØT Server Builder")
+                    created_chs += 1
+                except discord.HTTPException:
+                    pass
+
+        parts = [f"📁 Kategori baru: **{created_cats}**", f"💬/🔊 Channel baru: **{created_chs}**"]
+        if skipped_chs:
+            parts.append(f"⏭️ Dilewati (sudah ada): **{skipped_chs}**")
+        if reset_existing:
+            parts.append(f"🗑️ Channel lama dihapus: **{deleted_cnt}**")
+        return "\n".join(parts)
+
+    async def _on_build_append(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        await interaction.response.defer()
+        summary = await self._execute_build(self.guild, reset_existing=False)
+        self.last_note = f"✅ **Build Selesai!**\n{summary}"
+        self._refresh_components()
+        await interaction.edit_original_response(embed=self.build_embed(), view=self)
+
+    async def _on_build_reset_prompt(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        embed = make_econ_embed(
+            "⚠️ KONFIRMASI RESET & BANGUN ULANG",
+            (
+                f"Tindakan ini akan **menghapus channel & kategori lama** di **{self.guild.name}** "
+                f"(kecuali channel ini) lalu membangun ulang dengan template **{SERVER_BUILD_TEMPLATES[self.template_key]['name']}**.\n\n"
+                "Lanjutkan?"
+            ),
+            color=ECON_COLOR_ERROR,
+        )
+        await interaction.response.send_message(embed=embed, view=ServerBuilderResetConfirmView(self), ephemeral=True)
+
+    async def _on_toggle_readonly(self, interaction: discord.Interaction):
+        if not (interaction.user.guild_permissions.administrator or interaction.user.id == int(OWNER_USER_ID)):
+            return await interaction.response.send_message("🔒 Khusus Administrator atau Developer.", ephemeral=True)
+        self.readonly_info = not self.readonly_info
+        self.last_note = f"🔐 Kunci kategori Info diubah menjadi **{'ON' if self.readonly_info else 'OFF'}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+
+@bot.command(name="buildserver", aliases=["serverbuild", "serversetup"])
+@is_admin_or_owner()
+async def build_server_cmd(ctx, template: str = "komunitas", style: str = "cyber"):
+    """[Admin / Developer] Bangun kategori & channel server otomatis sesuai template dan gaya font."""
+    if ctx.guild is None:
+        return await ctx.send("Perintah ini hanya bisa dijalankan di dalam server.")
+    t_key = template.casefold()
+    s_key = style.casefold()
+    view = ServerBuilderView(ctx.guild, template_key=t_key, style_key=s_key)
+    await ctx.send(embed=view.build_embed(), view=view)
