@@ -3170,7 +3170,7 @@ async def _execute_help_command(
         elif cmd_name == "coinflip":
             args = [inputs["pilihan"], inputs["taruhan"]]
         elif cmd_name == "dice":
-            args = [int(inputs["tebakan"]), inputs["taruhan"]]
+            args = [inputs["tebakan"].strip(), inputs["taruhan"].strip()]
         elif cmd_name == "roulette":
             args = [inputs["pilihan"], inputs["taruhan"]]
         elif cmd_name in {"slot", "blackjack"}:
