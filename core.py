@@ -3778,6 +3778,7 @@ SHORT_COMMAND_ALIASES = {
     "sa": "shopadmin",
     "ad": "autodetect",
     "ds": "devsettings",
+    "bs": "buildserver",
     "ms": "modstats",
     "st": "strikes",
     "mh": "modhistory",
