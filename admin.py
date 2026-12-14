@@ -2565,6 +2565,16 @@ BUILD_FONT_STYLES = {
         "ch_prefix": "",
         "transform": "lower",
     },
+    "brutal_gold": {
+        "name": "Brutal Gold (VIP Crown)",
+        "emoji": "👑",
+        "desc": "👑・RULES ★★★★★ & ・📩｜SHARE-LINK (Gaya Clan Gold)",
+        "cat_prefix": "👑・",
+        "cat_suffix": " ★★★★★",
+        "ch_leading": "・",
+        "ch_prefix": "｜",
+        "transform": "upper",
+    },
 }
 
 SERVER_BUILD_TEMPLATES = {
@@ -3042,6 +3052,8 @@ def _apply_build_font(text: str, transform: str, is_text_channel: bool = False) 
         styled = clean.translate(_SB_BOLD_SERIF_MAP)
     elif transform == "lower":
         styled = clean.lower()
+    elif transform == "upper":
+        styled = clean.upper()
     else:
         styled = clean
     if is_text_channel:
@@ -3060,9 +3072,10 @@ def _format_build_category(raw_name: str, guild_name: str, style_key: str) -> st
 def _format_build_channel(emoji: str, slug: str, style_key: str, is_voice: bool) -> str:
     st = BUILD_FONT_STYLES[style_key]
     body = _apply_build_font(slug, st["transform"], is_text_channel=not is_voice)
+    lead = st.get("ch_leading", "")
     if st["ch_prefix"]:
-        return f"{emoji}{st['ch_prefix']}{body}"[:100]
-    return f"{emoji}・{body}"[:100]
+        return f"{lead}{emoji}{st['ch_prefix']}{body}"[:100]
+    return f"{lead}{emoji}・{body}"[:100]
 
 
 class ServerBuilderTemplateSelect(discord.ui.Select):
