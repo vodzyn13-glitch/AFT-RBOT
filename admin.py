@@ -2521,7 +2521,7 @@ SERVER_BUILD_TEMPLATES = {
     "gaming": {
         "name": "Gaming & Esports Hub",
         "emoji": "🎮",
-        "desc": "Lobby, cari mabar/squad, klip gameplay, turnamen & voice squad.",
+        "desc": "5 kategori, 21 channel: Info, Lobby, Game Rooms, Turnamen & Voice Squad.",
         "categories": [
             {
                 "name": "{SERVER} INFO",
@@ -2531,16 +2531,37 @@ SERVER_BUILD_TEMPLATES = {
                     ("text", "📜", "rules"),
                     ("text", "📢", "announcements"),
                     ("text", "🎭", "ambil-role"),
+                    ("text", "🆕", "server-updates"),
                 ],
             },
             {
-                "name": "GAMING LOBBY",
+                "name": "MAIN LOBBY",
                 "readonly": False,
                 "channels": [
                     ("text", "💬", "general-chat"),
                     ("text", "🎮", "cari-mabar"),
                     ("text", "🎬", "clips-highlight"),
+                    ("text", "😂", "meme-gaming"),
                     ("text", "🤖", "bot-commands"),
+                ],
+            },
+            {
+                "name": "GAME ROOMS",
+                "readonly": False,
+                "channels": [
+                    ("text", "🔫", "valorant-fps"),
+                    ("text", "⚔️", "mobile-legends"),
+                    ("text", "🧱", "roblox-squad"),
+                    ("text", "⛏️", "minecraft-world"),
+                ],
+            },
+            {
+                "name": "TOURNAMENT & EVENT",
+                "readonly": False,
+                "channels": [
+                    ("text", "🏆", "info-turnamen"),
+                    ("text", "📝", "daftar-tim"),
+                    ("text", "🎉", "giveaway"),
                 ],
             },
             {
@@ -2559,7 +2580,7 @@ SERVER_BUILD_TEMPLATES = {
     "komunitas": {
         "name": "Komunitas & Hangout",
         "emoji": "🌐",
-        "desc": "Ramah member baru: intro, self-role, obrolan, saran, giveaway & voice.",
+        "desc": "5 kategori, 22 channel: Info, Intro, Obrolan, Event/Games & Hangout VC.",
         "categories": [
             {
                 "name": "PUSAT INFO {SERVER}",
@@ -2569,18 +2590,37 @@ SERVER_BUILD_TEMPLATES = {
                     ("text", "📜", "peraturan-server"),
                     ("text", "📢", "pengumuman"),
                     ("text", "🎭", "self-role"),
+                    ("text", "🏆", "level-rewards"),
                 ],
             },
             {
-                "name": "AREA MEMBER",
+                "name": "PERKENALAN & PROFIL",
                 "readonly": False,
                 "channels": [
                     ("text", "⚜️", "intro-member"),
+                    ("text", "🪪", "cek-profil"),
+                    ("text", "🎂", "ulang-tahun"),
+                ],
+            },
+            {
+                "name": "AREA OBROLAN",
+                "readonly": False,
+                "channels": [
                     ("text", "💬", "obrolan-utama"),
                     ("text", "🖼️", "media-meme"),
+                    ("text", "🎵", "share-musik"),
                     ("text", "💡", "kotak-saran"),
-                    ("text", "🎉", "giveaway-event"),
                     ("text", "🤖", "cmd-bot"),
+                ],
+            },
+            {
+                "name": "EVENT & GAMES",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎉", "giveaway-event"),
+                    ("text", "🎰", "mini-games"),
+                    ("text", "⚔️", "rpg-arena"),
+                    ("text", "💎", "trivia-drop"),
                 ],
             },
             {
@@ -2590,6 +2630,7 @@ SERVER_BUILD_TEMPLATES = {
                     ("voice", "☕", "Ngobrol Santai"),
                     ("voice", "🎵", "Music Lounge"),
                     ("voice", "🎮", "Mabar Bareng"),
+                    ("voice", "🎤", "Karaoke Room"),
                     ("voice", "💤", "AFK"),
                 ],
             },
@@ -2598,7 +2639,7 @@ SERVER_BUILD_TEMPLATES = {
     "bucin": {
         "name": "Server Bucin / Couple Sanctuary",
         "emoji": "💕",
-        "desc": "Nuansa romantis: couple lounge, love notes, galeri, matchmaking & sleep call.",
+        "desc": "5 kategori, 20 channel: Sanctuary, Couple Match, Love/Curhat, Games & Sleep Call.",
         "categories": [
             {
                 "name": "{SERVER} SANCTUARY",
@@ -2606,19 +2647,37 @@ SERVER_BUILD_TEMPLATES = {
                 "channels": [
                     ("text", "💌", "welcome-sweet"),
                     ("text", "📜", "aturan-cinta"),
-                    ("text", "💍", "info-couple-ring"),
+                    ("text", "📢", "pengumuman"),
                     ("text", "🎭", "pilih-role"),
                 ],
             },
             {
-                "name": "LOVE & HANGOUT",
+                "name": "COUPLE & MATCH",
                 "readonly": False,
                 "channels": [
-                    ("text", "💭", "curhat-deep-talk"),
-                    ("text", "💕", "bucin-chat"),
-                    ("text", "📸", "pap-galeri"),
+                    ("text", "⚜️", "intro-jomblo"),
                     ("text", "💘", "cari-pasangan"),
+                    ("text", "💍", "info-couple-ring"),
+                    ("text", "🏆", "couple-leaderboard"),
+                ],
+            },
+            {
+                "name": "LOVE & CURHAT",
+                "readonly": False,
+                "channels": [
+                    ("text", "💕", "bucin-chat"),
+                    ("text", "💭", "curhat-deep-talk"),
+                    ("text", "✨", "quotes-cinta"),
+                    ("text", "📸", "pap-galeri"),
+                ],
+            },
+            {
+                "name": "FUN & GAMES",
+                "readonly": False,
+                "channels": [
                     ("text", "🎁", "couple-games"),
+                    ("text", "💎", "gacha-cincin"),
+                    ("text", "🤖", "bot-cmd"),
                 ],
             },
             {
@@ -2629,6 +2688,7 @@ SERVER_BUILD_TEMPLATES = {
                     ("voice", "🎶", "Karaoke Malam"),
                     ("voice", "🌙", "Sleep Call"),
                     ("voice", "💞", "Private Duo"),
+                    ("voice", "☕", "Chill Music"),
                 ],
             },
         ],
@@ -2636,7 +2696,7 @@ SERVER_BUILD_TEMPLATES = {
     "roblox": {
         "name": "Clan Roblox / Crew HQ",
         "emoji": "🧱",
-        "desc": "Khusus clan/komunitas Roblox: intro USN Roblox, raid/war, trade & training VC.",
+        "desc": "5 kategori, 21 channel: Clan Info, Rekrutmen/Intro, Markas, Event & Raid VC.",
         "categories": [
             {
                 "name": "CLAN {SERVER}",
@@ -2649,14 +2709,32 @@ SERVER_BUILD_TEMPLATES = {
                 ],
             },
             {
-                "name": "REKRUTMEN & MARKAS",
+                "name": "REKRUTMEN & INTRO",
                 "readonly": False,
                 "channels": [
                     ("text", "⚜️", "intro-member"),
+                    ("text", "🪪", "verifikasi-usn"),
+                    ("text", "🎖️", "daftar-divisi"),
+                ],
+            },
+            {
+                "name": "MARKAS & AKTIVITAS",
+                "readonly": False,
+                "channels": [
                     ("text", "💬", "markas-chat"),
                     ("text", "⚔️", "info-raid-war"),
                     ("text", "🤝", "trade-showcase"),
+                    ("text", "📸", "screenshot-epic"),
                     ("text", "🤖", "bot-panel"),
+                ],
+            },
+            {
+                "name": "EVENT & RANK",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎉", "clan-giveaway"),
+                    ("text", "🏆", "leaderboard-clan"),
+                    ("text", "🔥", "turnamen-clan"),
                 ],
             },
             {
@@ -2667,6 +2745,7 @@ SERVER_BUILD_TEMPLATES = {
                     ("voice", "⚔️", "Raid Squad 1"),
                     ("voice", "🔥", "Raid Squad 2"),
                     ("voice", "🎯", "Training Room"),
+                    ("voice", "💤", "AFK Clan"),
                 ],
             },
         ],
@@ -2674,7 +2753,7 @@ SERVER_BUILD_TEMPLATES = {
     "botcontrol": {
         "name": "Server Control Bot & Dev HQ",
         "emoji": "🤖",
-        "desc": "Khusus manajemen bot: log sistem, testing command, ticket support & dev VC.",
+        "desc": "5 kategori, 18 channel: System Status, Dev Lab, Support, Audit & Dev VC.",
         "categories": [
             {
                 "name": "{SERVER} SYSTEM",
@@ -2686,13 +2765,32 @@ SERVER_BUILD_TEMPLATES = {
                 ],
             },
             {
-                "name": "DEV & TESTING LAB",
+                "name": "DEVELOPER LAB",
                 "readonly": False,
                 "channels": [
-                    ("text", "🧪", "bot-testing"),
                     ("text", "⚙️", "dev-console"),
-                    ("text", "🐛", "bug-report"),
+                    ("text", "🎛️", "remote-control"),
+                    ("text", "🧪", "bot-testing"),
+                    ("text", "💡", "feature-ideas"),
+                ],
+            },
+            {
+                "name": "SUPPORT & TICKET",
+                "readonly": False,
+                "channels": [
                     ("text", "🎫", "ticket-support"),
+                    ("text", "🐛", "bug-report"),
+                    ("text", "📖", "faq-panduan"),
+                    ("text", "⭐", "testimoni"),
+                ],
+            },
+            {
+                "name": "MONITOR & AUDIT",
+                "readonly": False,
+                "channels": [
+                    ("text", "🛡️", "moderation-alerts"),
+                    ("text", "💎", "economy-monitor"),
+                    ("text", "📊", "audit-logs"),
                 ],
             },
             {
@@ -2701,6 +2799,7 @@ SERVER_BUILD_TEMPLATES = {
                 "channels": [
                     ("voice", "🖥️", "Dev Workspace"),
                     ("voice", "🔊", "Bot Test VC"),
+                    ("voice", "🎙️", "Meeting Room"),
                 ],
             },
         ],
@@ -2708,25 +2807,46 @@ SERVER_BUILD_TEMPLATES = {
     "store": {
         "name": "Toko / Jasa / Middleman",
         "emoji": "🛒",
-        "desc": "Etalase produk/pricelist, sistem ticket order, testimoni & support voice.",
+        "desc": "5 kategori, 19 channel: Store Info, Katalog, Order Ticket, Testi & CS VC.",
         "categories": [
             {
                 "name": "{SERVER} STORE",
                 "readonly": True,
                 "channels": [
+                    ("text", "👋", "welcome-store"),
                     ("text", "📢", "info-toko"),
-                    ("text", "💎", "pricelist-katalog"),
-                    ("text", "⭐", "testimoni-buyer"),
                     ("text", "🛡️", "aturan-transaksi"),
+                    ("text", "🟢", "status-admin"),
                 ],
             },
             {
-                "name": "ORDER & LAYANAN",
+                "name": "KATALOG & HARGA",
+                "readonly": False,
+                "channels": [
+                    ("text", "💎", "pricelist-katalog"),
+                    ("text", "🔥", "promo-diskon"),
+                    ("text", "📦", "stok-ready"),
+                    ("text", "👑", "paket-vip"),
+                ],
+            },
+            {
+                "name": "ORDER & TRANSAKSI",
                 "readonly": False,
                 "channels": [
                     ("text", "🎫", "order-ticket"),
+                    ("text", "📋", "cara-order"),
+                    ("text", "⏳", "antrian-proses"),
+                    ("text", "🧾", "bukti-transfer"),
+                ],
+            },
+            {
+                "name": "KOMUNITAS & TESTI",
+                "readonly": False,
+                "channels": [
+                    ("text", "⭐", "testimoni-buyer"),
                     ("text", "💬", "chat-buyer"),
                     ("text", "❓", "tanya-admin"),
+                    ("text", "🎉", "giveaway-buyer"),
                 ],
             },
             {
@@ -2735,6 +2855,7 @@ SERVER_BUILD_TEMPLATES = {
                 "channels": [
                     ("voice", "🛎️", "CS Voice"),
                     ("voice", "🤝", "Middleman VC"),
+                    ("voice", "☕", "Waiting Room"),
                 ],
             },
         ],
@@ -2742,7 +2863,7 @@ SERVER_BUILD_TEMPLATES = {
     "aesthetic": {
         "name": "Aesthetic / Chill & Study",
         "emoji": "🎨",
-        "desc": "Suasana tenang: study log, sharing karya/musik, chill chat & lo-fi voice.",
+        "desc": "5 kategori, 18 channel: Space Info, Cozy Lounge, Creative/Study, Games & Lo-Fi VC.",
         "categories": [
             {
                 "name": "{SERVER} SPACE",
@@ -2750,17 +2871,36 @@ SERVER_BUILD_TEMPLATES = {
                 "channels": [
                     ("text", "🌙", "welcome"),
                     ("text", "📜", "guidelines"),
-                    ("text", "🎭", "roles"),
+                    ("text", "📢", "announcements"),
+                    ("text", "🎭", "self-roles"),
                 ],
             },
             {
-                "name": "CHILL & CREATIVE",
+                "name": "COZY LOUNGE",
                 "readonly": False,
                 "channels": [
                     ("text", "☕", "cozy-lounge"),
+                    ("text", "🌌", "late-night-talk"),
+                    ("text", "⚜️", "intro-member"),
+                ],
+            },
+            {
+                "name": "CREATIVE & STUDY",
+                "readonly": False,
+                "channels": [
                     ("text", "🎨", "karya-galeri"),
                     ("text", "📚", "study-log"),
                     ("text", "🎵", "playlist-share"),
+                    ("text", "🎬", "rekomendasi-film"),
+                ],
+            },
+            {
+                "name": "CHILL GAMES",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎮", "bot-games"),
+                    ("text", "✨", "quotes-harian"),
+                    ("text", "📊", "polling-seru"),
                 ],
             },
             {
@@ -2769,6 +2909,8 @@ SERVER_BUILD_TEMPLATES = {
                 "channels": [
                     ("voice", "🎧", "Lo-Fi Study"),
                     ("voice", "🌙", "Midnight Chill"),
+                    ("voice", "🎵", "Music Café"),
+                    ("voice", "💤", "AFK"),
                 ],
             },
         ],
@@ -2940,7 +3082,7 @@ class ServerBuilderView(discord.ui.View):
 
     async def _execute_build(self, guild: discord.Guild, reset_existing: bool = False, protect_channel_id: int | None = None) -> str:
         me = guild.me
-        if me is None or not me.guild_permissions.manage_channels:
+        if me is None or not (me.guild_permissions.manage_channels or me.guild_permissions.administrator):
             return "❌ Bot tidak memiliki izin **Manage Channels** di server ini."
 
         tpl = SERVER_BUILD_TEMPLATES[self.template_key]
@@ -2958,6 +3100,7 @@ class ServerBuilderView(discord.ui.View):
         created_cats = 0
         created_chs = 0
         skipped_chs = 0
+        failed_notes = []
 
         existing_cats = {c.name.casefold(): c for c in guild.categories}
 
@@ -2975,7 +3118,16 @@ class ServerBuilderView(discord.ui.View):
                     category = await guild.create_category(name=cat_name, overwrites=overwrites, reason="ΛΞTHERBØT Server Builder")
                     existing_cats[cat_name.casefold()] = category
                     created_cats += 1
-                except discord.HTTPException:
+                except discord.Forbidden:
+                    try:
+                        category = await guild.create_category(name=cat_name, reason="ΛΞTHERBØT Server Builder")
+                        existing_cats[cat_name.casefold()] = category
+                        created_cats += 1
+                    except discord.HTTPException as err:
+                        failed_notes.append(f"Kategori `{cat_name}`: {err}")
+                        continue
+                except discord.HTTPException as err:
+                    failed_notes.append(f"Kategori `{cat_name}`: {err}")
                     continue
 
             existing_in_cat = {c.name.casefold() for c in category.channels}
@@ -2989,16 +3141,21 @@ class ServerBuilderView(discord.ui.View):
                     if is_vc:
                         await guild.create_voice_channel(name=ch_name, category=category, reason="ΛΞTHERBØT Server Builder")
                     else:
-                        await guild.create_text_channel(name=ch_name, category=category, overwrites=overwrites, reason="ΛΞTHERBØT Server Builder")
+                        try:
+                            await guild.create_text_channel(name=ch_name, category=category, overwrites=overwrites, reason="ΛΞTHERBØT Server Builder")
+                        except discord.Forbidden:
+                            await guild.create_text_channel(name=ch_name, category=category, reason="ΛΞTHERBØT Server Builder")
                     created_chs += 1
-                except discord.HTTPException:
-                    pass
+                except discord.HTTPException as err:
+                    failed_notes.append(f"`{ch_name}`: {err}")
 
         parts = [f"📁 Kategori baru: **{created_cats}**", f"💬/🔊 Channel baru: **{created_chs}**"]
         if skipped_chs:
             parts.append(f"⏭️ Dilewati (sudah ada): **{skipped_chs}**")
         if reset_existing:
             parts.append(f"🗑️ Channel lama dihapus: **{deleted_cnt}**")
+        if failed_notes:
+            parts.append("⚠️ Gagal sebagian: " + " | ".join(failed_notes[:3]))
         return "\n".join(parts)
 
     async def _on_build_append(self, interaction: discord.Interaction):
