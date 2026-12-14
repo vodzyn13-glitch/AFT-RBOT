@@ -283,6 +283,14 @@ def _draw_flame(d: ImageDraw.ImageDraw, cx: int, cy_base: int, scale: float, out
     d.polygon(core_pts, fill=(*core_rgb, 255))
 
 
+def _compact_num(val: int) -> str:
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:.1f}M"
+    if val >= 1_000:
+        return f"{val / 1_000:.1f}K"
+    return str(val)
+
+
 def render_streak_card_gif_sync(
     name1: str,
     name2: str,
@@ -291,9 +299,15 @@ def render_streak_card_gif_sync(
     count: int,
     tier_name: str,
     relation_label: str | None = None,
+    created_str: str = "-",
+    interactions: int = 0,
+    lv1: int = 1,
+    lv2: int = 1,
+    cash1: int = 0,
+    cash2: int = 0,
 ) -> io.BytesIO:
-    """Kartu profil streak dengan upgrade otomatis pada bingkai kotak, bingkai profil, dan line ke api sesuai tier."""
-    W, H = 760, 300
+    """Kartu profil streak dengan upgrade otomatis + info Tanggal Dibuat, Interaksi, Level & AETH Cash."""
+    W, H = 760, 344
     _, outer_rgb, mid_rgb, core_rgb = _tier_colors_for_count(count)
 
     if count >= 365:
@@ -399,13 +413,35 @@ def render_streak_card_gif_sync(
         rf = _load_pil_font(13, True)
         rb = ud.textbbox((0, 0), rel_txt, font=rf)
         rw = rb[2] - rb[0]
-        ud.rounded_rectangle(((W - rw) // 2 - 14, 236, (W + rw) // 2 + 14, 260), radius=10, fill=(*outer_rgb, 75), outline=(*core_rgb, 215), width=1)
-        ud.text(((W - rw) // 2, 241), rel_txt, font=rf, fill=(*core_rgb, 255))
+        ud.rounded_rectangle(((W - rw) // 2 - 14, 232, (W + rw) // 2 + 14, 256), radius=10, fill=(*outer_rgb, 80), outline=(*core_rgb, 220), width=1)
+        ud.text(((W - rw) // 2, 237), rel_txt, font=rf, fill=(*core_rgb, 255))
     else:
-        sub_txt = "DAILY STREAK"
-        sf = _load_pil_font(12, True)
+        sub_txt = "TERBUKA HARI KE-3" if count < 3 else "PILIH STATUS (!streak)"
+        sf = _load_pil_font(11, True)
         sb = ud.textbbox((0, 0), sub_txt, font=sf)
-        ud.text(((W - (sb[2] - sb[0])) // 2, 240), sub_txt, font=sf, fill=(*core_rgb, 185))
+        ud.text(((W - (sb[2] - sb[0])) // 2, 238), sub_txt, font=sf, fill=(*core_rgb, 185))
+
+    # Bottom 4-column info bar (Dibuat, Interaksi, Level, AETH Cash)
+    bar_y1, bar_y2 = 274, 322
+    stat_items = [
+        ("DIBUAT", created_str),
+        ("INTERAKSI", f"{interactions:,} Chat"),
+        ("LEVEL", f"Lv.{lv1}  ×  Lv.{lv2}"),
+        ("AETH CASH", f"{_compact_num(cash1)}  ×  {_compact_num(cash2)}"),
+    ]
+    box_w = 166
+    gap = 12
+    start_x = (W - (box_w * 4 + gap * 3)) // 2
+    lbl_f = _load_pil_font(10, True)
+    val_f = _load_pil_font(13, True)
+    for bi, (s_lbl, s_val) in enumerate(stat_items):
+        bx1 = start_x + bi * (box_w + gap)
+        bx2 = bx1 + box_w
+        ud.rounded_rectangle((bx1, bar_y1, bx2, bar_y2), radius=10, fill=(16, 14, 36, 225), outline=(*mid_rgb, 115), width=1)
+        lb = ud.textbbox((0, 0), s_lbl, font=lbl_f)
+        vb = ud.textbbox((0, 0), s_val, font=val_f)
+        ud.text((bx1 + (box_w - (lb[2] - lb[0])) // 2, bar_y1 + 7), s_lbl, font=lbl_f, fill=(165, 175, 200, 230))
+        ud.text((bx1 + (box_w - (vb[2] - vb[0])) // 2, bar_y1 + 23), s_val, font=val_f, fill=(255, 255, 255, 255))
 
     static_img = Image.alpha_composite(bg, ui)
 
@@ -536,6 +572,12 @@ async def build_streak_card_file(
     count: int,
     tier_name: str,
     relation_label: str | None = None,
+    created_str: str = "-",
+    interactions: int = 0,
+    lv1: int = 1,
+    lv2: int = 1,
+    cash1: int = 0,
+    cash2: int = 0,
 ) -> discord.File | None:
     import asyncio
     av1_bytes = None
@@ -557,6 +599,12 @@ async def build_streak_card_file(
         count,
         tier_name,
         relation_label,
+        created_str,
+        interactions,
+        lv1,
+        lv2,
+        cash1,
+        cash2,
     )
     return discord.File(buf, filename="streak_card.gif")
 
@@ -567,161 +615,193 @@ def render_streak_podium_gif_sync(
     podium_entries: list[dict],
     list_entries: list[dict],
     accent_rgb: tuple[int, int, int] = (250, 185, 55),
+    highest_count: int = 0,
+    your_rank_text: str = "—",
+    your_rank_label: str = "YOUR RANK",
 ) -> io.BytesIO:
-    """Render Podium Juara 1, 2, 3 (2 avatar kiri-kanan + api di tengah) + List #4-#10 di bawah."""
+    """Render Podium 3D modern ala Top Streak (Juara 2-1-3 di atas balok podium + list 04-10 di bawah)."""
     W = 820
-    podium_h = 285
-    list_rows = list_entries[:7]  # #4 sampai #10
-    list_h = (len(list_rows) * 38 + 26) if list_rows else 18
-    H = podium_h + list_h
+    podium_area_h = 372
+    list_rows = list_entries[:7]  # 04 sampai 10
+    list_h = (len(list_rows) * 52 + 24) if list_rows else 18
+    H = podium_area_h + list_h
 
-    bg = Image.new("RGBA", (W, H), (8, 6, 18, 255))
+    # Dark sleek obsidian gradient background
+    bg = Image.new("RGBA", (W, H), (11, 13, 20, 255))
     bdraw = ImageDraw.Draw(bg)
     for y in range(H):
         t = y / (H - 1)
         bdraw.line([(0, y), (W, y)], fill=(
-            int(10 + accent_rgb[0] * 0.08 * (1 - t)),
-            int(8 + accent_rgb[1] * 0.06 * t),
-            int(24 + accent_rgb[2] * 0.12 * (1 - t)),
+            int(11 + 8 * (1 - t)),
+            int(13 + 10 * (1 - t)),
+            int(22 + 16 * (1 - t)),
             255,
         ))
-    for gx in range(0, W, 40):
-        bdraw.line([(gx, 0), (gx, H)], fill=(*accent_rgb, 14), width=1)
-    for gy in range(0, H, 32):
-        bdraw.line([(0, gy), (W, gy)], fill=(*accent_rgb, 14), width=1)
 
+    # Subtle ambient spotlight behind #1 podium
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((W // 2 - 200, 10, W // 2 + 200, 240), fill=(*accent_rgb, 80))
-    glow = glow.filter(ImageFilter.GaussianBlur(34))
+    gd.ellipse((W // 2 - 190, 60, W // 2 + 190, 320), fill=(35, 85, 195, 70))
+    gd.ellipse((W // 2 - 110, 100, W // 2 + 110, 260), fill=(*accent_rgb, 45))
+    glow = glow.filter(ImageFilter.GaussianBlur(38))
     bg = Image.alpha_composite(bg, glow)
 
     ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ud = ImageDraw.Draw(ui)
-    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=24, fill=(10, 8, 24, 180), outline=(*accent_rgb, 165), width=2)
+    ud.rounded_rectangle((10, 10, W - 10, H - 10), radius=20, fill=(14, 16, 24, 180), outline=(42, 48, 68, 220), width=2)
 
-    tf = _load_pil_font(20, True)
-    sf = _load_pil_font(12, True)
-    nf = _load_pil_font(12, True)
-    rf = _load_pil_font(14, True)
-    df = _load_pil_font(12, True)
+    # Top Header (Left: Subtitle + Title, Right: HIGHEST & YOUR RANK)
+    f_sub = _load_pil_font(12, True)
+    f_title = _load_pil_font(28, True)
+    f_stat = _load_pil_font(26, True)
+    f_stat_lbl = _load_pil_font(11, True)
+    f_pair = _load_pil_font(15, True)
+    f_day_big = _load_pil_font(26, True)
+    f_meta = _load_pil_font(11, True)
+    f_podium_num = _load_pil_font(44, True)
+    f_row_num = _load_pil_font(14, True)
+    f_row_name = _load_pil_font(15, True)
+    f_row_day = _load_pil_font(20, True)
 
-    tb = ud.textbbox((0, 0), title, font=tf)
-    ud.text(((W - (tb[2] - tb[0])) // 2, 22), title, font=tf, fill=(255, 255, 255, 255))
-    sb = ud.textbbox((0, 0), subtitle, font=sf)
-    ud.text(((W - (sb[2] - sb[0])) // 2, 48), subtitle, font=sf, fill=(210, 230, 255, 225))
+    ud.text((34, 24), subtitle.upper(), font=f_sub, fill=(145, 155, 178, 230))
+    ud.text((34, 42), title, font=f_title, fill=(255, 255, 255, 255))
 
-    # Podium slots: Index 0 (#1 center-top), Index 1 (#2 left), Index 2 (#3 right)
-    slot_configs = [
-        # (center_x, top_y, box_w, box_h, av_size, rank_label, border_col)
-        (W // 2, 76, 264, 192, 54, "#1 JUARA 1", (255, 215, 75)),
-        (146, 104, 244, 164, 46, "#2 JUARA 2", (195, 210, 230)),
-        (W - 146, 104, 244, 164, 46, "#3 JUARA 3", (225, 145, 85)),
+    # Right stats: HIGHEST & YOUR RANK
+    hi_str = str(highest_count)
+    hb = ud.textbbox((0, 0), hi_str, font=f_stat)
+    hw = hb[2] - hb[0]
+    hlb = ud.textbbox((0, 0), "HIGHEST", font=f_stat_lbl)
+    hlw = hlb[2] - hlb[0]
+    hi_cx = W - 148
+    ud.text((hi_cx - hw // 2, 24), hi_str, font=f_stat, fill=(255, 255, 255, 255))
+    ud.text((hi_cx - hlw // 2, 56), "HIGHEST", font=f_stat_lbl, fill=(140, 150, 172, 230))
+
+    rk_str = your_rank_text
+    rb = ud.textbbox((0, 0), rk_str, font=f_stat)
+    rw = rb[2] - rb[0]
+    rlb = ud.textbbox((0, 0), your_rank_label, font=f_stat_lbl)
+    rlw = rlb[2] - rlb[0]
+    rk_cx = W - 66
+    ud.text((rk_cx - rw // 2, 24), rk_str, font=f_stat, fill=(250, 200, 65, 255))
+    ud.text((rk_cx - rlw // 2, 56), your_rank_label, font=f_stat_lbl, fill=(140, 150, 172, 230))
+
+    # 3D Podium Blocks: #2 (Left), #1 (Center), #3 (Right)
+    # (entry_idx, center_x, block_top_y, block_w, block_h, num_str, top_line_col, num_col)
+    podium_bottom_y = 356
+    blocks = [
+        (1, 158, 258, 224, podium_bottom_y - 258, "2", (185, 198, 220), (155, 165, 185)),
+        (0, W // 2, 232, 246, podium_bottom_y - 232, "1", (250, 198, 68), (218, 175, 58)),
+        (2, W - 158, 274, 224, podium_bottom_y - 274, "3", (225, 138, 72), (188, 108, 52)),
     ]
 
     flame_spots = []
-    for idx, sc in enumerate(slot_configs):
-        if idx >= len(podium_entries):
-            break
-        entry = podium_entries[idx]
-        sx, sy, bw, bh, av_s, r_lbl, bcol = sc
+    for entry_idx, cx, by, bw, bh, num_str, top_col, num_col in blocks:
+        bx1, bx2 = cx - bw // 2, cx + bw // 2
+        # Draw gradient 3D podium block
+        for row_y in range(by, podium_bottom_y):
+            prog = (row_y - by) / max(1, bh)
+            r_c = int(26 - 12 * prog)
+            g_c = int(42 - 22 * prog)
+            b_c = int(84 - 48 * prog)
+            ud.line([(bx1 + 2, row_y), (bx2 - 2, row_y)], fill=(r_c, g_c, b_c, 240))
+        ud.rounded_rectangle((bx1, by, bx2, podium_bottom_y), radius=10, outline=(48, 68, 118, 180), width=1)
+        # Glowing top edge on podium block
+        ud.line([(bx1 + 6, by), (bx2 - 6, by)], fill=(*top_col, 245), width=3)
+
+        # Big rank number inside podium block
+        nb = ud.textbbox((0, 0), num_str, font=f_podium_num)
+        ud.text((cx - (nb[2] - nb[0]) // 2, by + max(14, (bh - (nb[3] - nb[1])) // 2 - 4)), num_str, font=f_podium_num, fill=(*num_col, 220))
+
+        if entry_idx >= len(podium_entries):
+            continue
+        entry = podium_entries[entry_idx]
         cnt = int(entry.get("count", 0))
         _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
 
-        x1, y1, x2, y2 = sx - bw // 2, sy, sx + bw // 2, sy + bh
-        ud.rounded_rectangle((x1, y1, x2, y2), radius=16, fill=(18, 15, 40, 225), outline=(*bcol, 210), width=2)
+        # Paired overlapping circular avatars right above the pair name
+        av_s = 50 if entry_idx == 0 else 44
+        av_y = by - 134 if entry_idx == 0 else by - 126
+        overlap = 8
+        av1_x = cx - av_s + overlap // 2
+        av2_x = cx - overlap // 2
 
-        # Rank pill
-        rb = ud.textbbox((0, 0), r_lbl, font=df)
-        rw = rb[2] - rb[0]
-        ud.rounded_rectangle((sx - rw // 2 - 12, y1 + 8, sx + rw // 2 + 12, y1 + 28), radius=9, fill=(*bcol, 225))
-        ud.text((sx - rw // 2, y1 + 11), r_lbl, font=df, fill=(18, 12, 30, 255))
-
-        # Two Avatars (Left & Right) + Flame Spot in Middle
-        av1_x = x1 + 16
-        av2_x = x2 - 16 - av_s
-        av_y = y1 + 42
         av1 = _circle_avatar(entry.get("av1"), av_s, entry.get("name1", "?"), m_rgb)
         av2 = _circle_avatar(entry.get("av2"), av_s, entry.get("name2", "?"), m_rgb)
         ui.paste(av1, (av1_x, av_y), av1)
         ui.paste(av2, (av2_x, av_y), av2)
-        ud.ellipse((av1_x - 2, av_y - 2, av1_x + av_s + 2, av_y + av_s + 2), outline=(*m_rgb, 230), width=2)
-        ud.ellipse((av2_x - 2, av_y - 2, av2_x + av_s + 2, av_y + av_s + 2), outline=(*m_rgb, 230), width=2)
+        ud.ellipse((av1_x - 2, av_y - 2, av1_x + av_s + 2, av_y + av_s + 2), outline=(*m_rgb, 245), width=3)
+        ud.ellipse((av2_x - 2, av_y - 2, av2_x + av_s + 2, av_y + av_s + 2), outline=(*c_rgb, 245), width=3)
 
-        # Names under each avatar
-        n1 = entry.get("name1", "User 1")[:10]
-        n2 = entry.get("name2", "User 2")[:10]
-        b1 = ud.textbbox((0, 0), n1, font=nf)
-        b2 = ud.textbbox((0, 0), n2, font=nf)
-        ud.text((av1_x + (av_s - (b1[2] - b1[0])) // 2, av_y + av_s + 6), n1, font=nf, fill=(245, 245, 255, 255))
-        ud.text((av2_x + (av_s - (b2[2] - b2[0])) // 2, av_y + av_s + 6), n2, font=nf, fill=(245, 245, 255, 255))
+        # Pair names ("Raka & Nadia")
+        pair_txt = f"{entry.get('name1', 'User')[:11]} & {entry.get('name2', 'Partner')[:11]}"
+        pb = ud.textbbox((0, 0), pair_txt, font=f_pair)
+        ud.text((cx - (pb[2] - pb[0]) // 2, av_y + av_s + 10), pair_txt, font=f_pair, fill=(245, 247, 255, 255))
 
-        # Days count + relation below center flame
-        day_txt = f"{cnt} HARI"
-        db = ud.textbbox((0, 0), day_txt, font=rf)
-        ud.text((sx - (db[2] - db[0]) // 2, y2 - 44), day_txt, font=rf, fill=(255, 255, 255, 255))
-        meta = entry.get("meta", "")[:18]
-        if meta:
-            mb = ud.textbbox((0, 0), meta, font=nf)
-            ud.text((sx - (mb[2] - mb[0]) // 2, y2 - 24), meta, font=nf, fill=(*c_rgb, 240))
+        # Big day number + flame spot next to it
+        day_str = str(cnt)
+        db = ud.textbbox((0, 0), day_str, font=f_day_big)
+        dw = db[2] - db[0]
+        total_w = 24 + 8 + dw
+        num_x = cx - total_w // 2 + 30
+        day_y = av_y + av_s + 32
+        ud.text((num_x, day_y), day_str, font=f_day_big, fill=(255, 255, 255, 255))
+        flame_spots.append((cx - total_w // 2 + 12, day_y + 24, 0.28, o_rgb, m_rgb, c_rgb, entry_idx == 0))
 
-        flame_spots.append((sx, av_y + av_s - 4, 0.48 if idx == 0 else 0.40, o_rgb, m_rgb, c_rgb, idx == 0))
+        # Small meta / relation label below number
+        meta = (entry.get("meta") or f"{cnt} HARI").upper()[:20]
+        mb = ud.textbbox((0, 0), meta, font=f_meta)
+        ud.text((cx - (mb[2] - mb[0]) // 2, day_y + 32), meta, font=f_meta, fill=(155, 165, 188, 235))
 
-    # List #4 - #10 below podium
-    y_pos = podium_h + 4
+    # Divider & List 04 - 10 below podium
+    y_pos = podium_area_h - 4
+    row_flame_spots = []
     for item in list_rows:
         cnt = int(item.get("count", 0))
         _, o_rgb, m_rgb, c_rgb = _tier_colors_for_count(cnt)
-        ud.rounded_rectangle((28, y_pos, W - 28, y_pos + 32), radius=9, fill=(18, 15, 38, 220), outline=(*m_rgb, 125), width=1)
+        ud.rounded_rectangle((30, y_pos, W - 30, y_pos + 44), radius=10, fill=(20, 23, 35, 235), outline=(45, 52, 74, 190), width=1)
 
-        rank_txt = item.get("rank", "#4")
-        ud.rounded_rectangle((36, y_pos + 5, 76, y_pos + 27), radius=7, fill=(*o_rgb, 210))
-        rb = ud.textbbox((0, 0), rank_txt, font=df)
-        ud.text((56 - (rb[2] - rb[0]) // 2, y_pos + 8), rank_txt, font=df, fill=(255, 255, 255, 255))
+        rank_num = item.get("rank", "04").lstrip("#").zfill(2)
+        ud.text((46, y_pos + 13), rank_num, font=f_row_num, fill=(135, 145, 170, 240))
 
-        label_txt = item.get("label", "-")[:34]
-        ud.text((88, y_pos + 7), label_txt, font=rf, fill=(245, 245, 255, 255))
+        label_txt = item.get("label", "-")[:36]
+        ud.text((84, y_pos + 7), label_txt, font=f_row_name, fill=(245, 247, 255, 255))
 
-        meta_txt = item.get("meta", "")[:20]
-        if meta_txt:
-            mb = ud.textbbox((0, 0), meta_txt, font=df)
-            ud.text((W - 150 - (mb[2] - mb[0]), y_pos + 8), meta_txt, font=df, fill=(*c_rgb, 235))
+        meta_txt = (item.get("meta") or "ACTIVE STREAK").upper()[:28]
+        ud.text((84, y_pos + 25), meta_txt, font=f_meta, fill=(135, 145, 170, 225))
 
-        day_txt = f"{cnt} HARI"
-        db = ud.textbbox((0, 0), day_txt, font=df)
-        ud.rounded_rectangle((W - 138, y_pos + 5, W - 36, y_pos + 27), radius=8, fill=(*m_rgb, 60), outline=(*c_rgb, 190), width=1)
-        ud.text((W - 87 - (db[2] - db[0]) // 2, y_pos + 8), day_txt, font=df, fill=(255, 255, 255, 255))
-        y_pos += 38
+        # Right side: flame + count
+        day_str = str(cnt)
+        db = ud.textbbox((0, 0), day_str, font=f_row_day)
+        dw = db[2] - db[0]
+        ud.text((W - 46 - dw, y_pos + 11), day_str, font=f_row_day, fill=(255, 255, 255, 255))
+        row_flame_spots.append((W - 46 - dw - 16, y_pos + 30, 0.20, o_rgb, m_rgb, c_rgb))
+
+        y_pos += 52
 
     static_img = Image.alpha_composite(bg, ui)
 
+    # Animate 14 frames: flickering colored flames + subtle sheen on #1 podium
     FRAMES = 14
     frames: list[Image.Image] = []
     for f in range(FRAMES):
         t = f / FRAMES
         ang = 2 * math.pi * t
         pulse = 0.5 + 0.5 * math.sin(ang)
-        sway1 = math.sin(ang) * 5
-        sway2 = math.cos(ang * 2) * 4
+        sway1 = math.sin(ang) * 4.5
+        sway2 = math.cos(ang * 2) * 3.5
 
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        sx_sw = int(-70 + t * (W + 140))
-        d.line([(sx_sw - 40, H - 18), (sx_sw + 40, 18)], fill=(255, 255, 255, 22), width=20)
+        # Subtle sheen sweep across #1 podium block
+        sx_sw = int(W // 2 - 120 + t * 240)
+        d.line([(sx_sw - 25, podium_bottom_y - 2), (sx_sw + 25, 234)], fill=(255, 225, 120, 28), width=16)
 
-        # Animated flames in center of each Podium card (#1, #2, #3)
         for fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, is_first in flame_spots:
             _draw_flame(d, fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, sway1, sway2, pulse, side_licks=is_first)
 
-        # Mini animated flame dots on #4-#10 rows
-        for r_i, item in enumerate(list_rows):
-            cnt = int(item.get("count", 0))
-            _, _, _, c_rgb = _tier_colors_for_count(cnt)
-            ry = podium_h + 4 + r_i * 38 + 16
-            rx = W - 126
-            sw = math.sin(ang + r_i) * 2
-            d.polygon([(rx + sw, ry - 6), (rx + 4, ry + 1), (rx, ry + 5), (rx - 4, ry + 1)], fill=(*c_rgb, 245))
+        for fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb in row_flame_spots:
+            _draw_flame(d, fx, fy_base, f_sc, o_rgb, m_rgb, c_rgb, sway1, sway2, pulse, side_licks=False)
 
         comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
         frames.append(comp)
@@ -740,6 +820,9 @@ async def build_streak_podium_file(
     filename: str = "streak_podium.gif",
     accent_rgb: tuple[int, int, int] = (250, 185, 55),
     self_user_id: int | None = None,
+    highest_count: int = 0,
+    your_rank_text: str = "—",
+    your_rank_label: str = "YOUR RANK",
 ) -> discord.File | None:
     import asyncio
     if not rows:
@@ -763,10 +846,17 @@ async def build_streak_podium_file(
         u1_id = int(r["user1_id"])
         u2_id = int(r["user2_id"])
         cnt = int(r["streak_count"] or 0)
-        rel = r["relation_label"] if "relation_label" in r.keys() else None
+        rkeys = r.keys()
+        rel = r["relation_label"] if "relation_label" in rkeys else None
+        chats = int(r["interaction_count"] or 0) if "interaction_count" in rkeys else 0
+        meta_parts = []
+        if rel:
+            meta_parts.append(rel.upper())
+        if chats > 0:
+            meta_parts.append(f"{chats:,} CHATS")
+        meta_str = " • ".join(meta_parts) if meta_parts else f"{cnt} HARI"
 
         if idx <= 3:
-            # Untuk Juara 1, 2, 3: ambil 2 avatar kiri & kanan
             if self_user_id and u2_id == self_user_id:
                 u1_id, u2_id = u2_id, u1_id
             n1, av1 = await _read_av(u1_id)
@@ -777,24 +867,23 @@ async def build_streak_podium_file(
                 "av1": av1,
                 "av2": av2,
                 "count": cnt,
-                "meta": rel or "",
+                "meta": meta_str,
             })
         else:
             m1 = guild.get_member(u1_id)
             m2 = guild.get_member(u2_id)
-            n1 = m1.display_name[:13] if m1 else f"U{str(u1_id)[-4:]}"
-            n2 = m2.display_name[:13] if m2 else f"U{str(u2_id)[-4:]}"
-            if self_user_id:
-                partner_name = n2 if u1_id == self_user_id else n1
-                label = partner_name
-            else:
-                label = f"{n1} × {n2}"
+            n1 = m1.display_name[:14] if m1 else f"U{str(u1_id)[-4:]}"
+            n2 = m2.display_name[:14] if m2 else f"U{str(u2_id)[-4:]}"
+            label = f"{n1} & {n2}"
             list_entries.append({
-                "rank": f"#{idx}",
+                "rank": f"{idx:02d}",
                 "label": label,
-                "meta": rel or "",
+                "meta": meta_str,
                 "count": cnt,
             })
+
+    if highest_count <= 0 and rows:
+        highest_count = int(rows[0]["streak_count"] or 0)
 
     buf = await asyncio.to_thread(
         render_streak_podium_gif_sync,
@@ -803,5 +892,8 @@ async def build_streak_podium_file(
         podium_entries,
         list_entries,
         accent_rgb,
+        highest_count,
+        your_rank_text,
+        your_rank_label,
     )
     return discord.File(buf, filename=filename)
