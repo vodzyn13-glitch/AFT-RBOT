@@ -18,7 +18,6 @@ CORE_MODULES = [
     "economy_games",
     "admin",
     "events",
-    "welcome_system",
     "streak_emojis",
     "dev_diagnostics",
 ]
@@ -75,7 +74,6 @@ ADMIN_PROTECTED_COMMANDS = {
     "resetstrike",
     "stylechannels",
     "buildserver",
-    "levelreward",
     "ticketadmin",
     "gstart",
     "gend",
@@ -534,7 +532,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None, a
                     bug_items.append(
                         f"❌ **[Permission Bocor] `!{qname}`** — Harusnya khusus Developer, tapi tidak punya check `@is_developer()`!"
                     )
-            elif root_name in ADMIN_PROTECTED_COMMANDS:
+            elif root_name in ADMIN_PROTECTED_COMMANDS or qname in ("levelreward set", "levelreward remove", "intro set", "intro send", "intro auto", "intro sticky", "tempvoice setup", "tempvoice off"):
                 if has_admin_check:
                     admin_ok += 1
                 else:
@@ -731,4 +729,4 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-            )
+        )
