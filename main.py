@@ -49,7 +49,7 @@ COMMAND_INTENT_KEYWORDS = {
 # Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "shopadmin", "ticketadmin", "suggestadmin",
-    "announceupdate", "globalannounce", "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
+    "announceupdate", "globalannounce", "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
@@ -122,7 +122,7 @@ async def on_command_error(ctx, error):
 
     if isinstance(error, commands.CheckFailure):
         if ctx.command and ctx.command.name.casefold() in {
-            "dev", "devsettings", "devcheck", "settime", "addtime", "setlevel",
+            "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
             "modstats", "strikes", "modhistory", "resetstrike",
             "announceupdate", "globalannounce", "resetleaderboard"
         }:
