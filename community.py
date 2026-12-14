@@ -3958,7 +3958,7 @@ def _streak_tier_info(count: int) -> tuple[str, str, discord.Color]:
     if count >= 3:
         return get_streak_emoji("aether_fire_uncommon", "🟡🔥"), "UNCOMMON", discord.Color.from_rgb(250, 205, 45)
     if count >= 1:
-        return "🔥", "STARTER", discord.Color.from_rgb(255, 165, 70)
+        return get_streak_emoji("aether_fire_starter", "🔥"), "STARTER", discord.Color.from_rgb(255, 165, 70)
     return "🕯️", "PADAM", ECON_COLOR_DARK
 
 
@@ -4122,10 +4122,10 @@ async def record_pair_streak_activity(
                         if new_cnt == 3 else ""
                     )
                     emb = make_econ_embed(
-                        f"{badge} EVOLUSI API • {tier_name} ({new_cnt} HARI)",
+                        f"✨ EVOLUSI API • {tier_name} ({new_cnt} HARI)",
                         (
                             f"<@{u1_id}> × <@{u2_id}> mencapai **{m_title}**\n"
-                            f"Api kalian berevolusi menjadi **{badge} {tier_name}**!\n"
+                            f"Api kalian berevolusi menjadi {badge} **{tier_name}**!\n"
                             f"🎁 Bonus masing-masing: **+{format_cash(m_bonus)}**"
                             + extra_rel
                         ),
@@ -4211,6 +4211,8 @@ async def streak_cmd(ctx, partner: discord.Member = None):
     """Lihat status streak ala TikTok atau ajak teman/pasangan mulai streak harian."""
     if ctx.guild is None:
         return await ctx.send("Perintah `!streak` hanya dapat digunakan di dalam server.")
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
 
     if partner is None:
         return await ctx.invoke(streak_list)
@@ -4249,10 +4251,10 @@ async def streak_cmd(ctx, partner: discord.Member = None):
         rel_emoji = next((e for l, e, _ in STREAK_RELATION_OPTIONS if l == rel_label), "✨") if rel_label else ""
         rel_txt = f"{rel_emoji} **{rel_label}**" if rel_label else ("*Pilih di dropdown bawah!*" if cnt >= 3 else "*Terbuka di Hari ke-3*")
         emb = make_econ_embed(
-            f"{badge} DETAIL STREAK • {ctx.author.display_name} × {partner.display_name}",
+            f"🔥 DETAIL STREAK • {ctx.author.display_name} × {partner.display_name}",
             (
-                f"• **Tier Api:** `{badge} {tier_name}`\n"
-                f"• **Streak Aktif:** `{cnt} hari` *(Rekor: {best} hari)*\n"
+                f"• **Tier Api:** {badge} **`{tier_name}`**\n"
+                f"• **Streak Aktif:** {badge} **`{cnt} hari`** *(Rekor: {best} hari)*\n"
                 f"• **Status Hubungan:** {rel_txt}\n"
                 f"• **Streak Freeze:** `{existing['freeze_count']}x` 🧊\n"
                 f"• **Status Hari Ini:** {day_status}"
@@ -4281,6 +4283,8 @@ async def streak_list(ctx):
     """Lihat semua daftar streak kamu di server ini."""
     if ctx.guild is None:
         return
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
     uid_str = str(ctx.author.id)
     today = _streak_today_wib()
     yesterday = _streak_yesterday_wib(1)
@@ -4339,6 +4343,8 @@ async def streak_top(ctx):
     """Lihat pasangan streak tertinggi di server."""
     if ctx.guild is None:
         return
+    from streak_emojis import sync_streak_application_emojis
+    await sync_streak_application_emojis(bot)
     with get_db() as db:
         rows = db.execute(
             """SELECT * FROM pair_streaks
@@ -4440,6 +4446,7 @@ async def sync_fire_emojis_cmd(ctx):
     if not cache:
         return await msg.edit(content="❌ Gagal menyinkronkan Application Emojis. Cek log bot untuk detailnya.")
     preview = (
+        f"• Starter (1–2): {cache.get('aether_fire_starter', '🔥')}\n"
         f"• Uncommon (3+): {cache.get('aether_fire_uncommon', '🟡🔥')}\n"
         f"• Rare (10+): {cache.get('aether_fire_rare', '🟠🔥')}\n"
         f"• Epic (30+): {cache.get('aether_fire_epic', '🔴🔥')}\n"
@@ -4447,5 +4454,5 @@ async def sync_fire_emojis_cmd(ctx):
         f"• Mythic (200+): {cache.get('aether_fire_mythic', '🟣🔥')}\n"
         f"• Immortal (365+): {cache.get('aether_fire_immortal', '🔵🔥')}"
     )
-    emb = make_econ_embed("✅ 6 EMOTIKON API ANIMASI AKTIF!", preview, color=ECON_COLOR_ACCENT)
+    emb = make_econ_embed("✅ 7 EMOTIKON API ANIMASI AKTIF!", preview, color=ECON_COLOR_ACCENT)
     await msg.edit(content=None, embed=emb)
