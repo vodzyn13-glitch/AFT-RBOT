@@ -503,8 +503,18 @@ def init_database():
             guild_id TEXT PRIMARY KEY,
             channel_id TEXT,
             auto_on_join INTEGER NOT NULL DEFAULT 0,
+            sticky_enabled INTEGER NOT NULL DEFAULT 1,
+            sticky_message_id TEXT,
             updated_at TEXT NOT NULL
         )""")
+        for col_sql in (
+            "ALTER TABLE intro_settings ADD COLUMN sticky_enabled INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE intro_settings ADD COLUMN sticky_message_id TEXT",
+        ):
+            try:
+                db.execute(col_sql)
+            except sqlite3.OperationalError:
+                pass
 
         db.execute("""CREATE TABLE IF NOT EXISTS member_intros (
             guild_id TEXT NOT NULL,
