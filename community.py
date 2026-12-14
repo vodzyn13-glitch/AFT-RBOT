@@ -4366,9 +4366,9 @@ async def record_pair_streak_activity(
 
 
 class StreakInviteView(discord.ui.View):
-    """View undangan streak tanpa batas waktu (timeout=None & persisten walau bot restart)."""
+    """View undangan streak dengan batas waktu ACC 1 jam (3600 detik) & persisten walau bot restart."""
     def __init__(self, guild_id: int, sender_id: int, target_id: int):
-        super().__init__(timeout=None)
+        super().__init__(timeout=3600)
         self.add_item(
             discord.ui.Button(
                 label="🔥 Terima Streak",
@@ -4405,6 +4405,16 @@ async def _streak_invite_persistent_listener(interaction: discord.Interaction):
         return await interaction.response.send_message(
             f"🔒 Undangan streak ini khusus untuk <@{target_id}>.",
             ephemeral=True,
+        )
+
+    if interaction.message and (now_utc() - interaction.message.created_at).total_seconds() > 3600:
+        return await interaction.response.edit_message(
+            embed=make_econ_embed(
+                "⌛ UNDANGAN STREAK KEDALUWARSA",
+                f"Batas waktu ACC **1 jam** telah habis. Kirim ulang undangan dengan `!streak <@{target_id}>`.",
+                ECON_COLOR_DARK,
+            ),
+            view=None,
         )
 
     if action == "streak_dec":
@@ -4447,6 +4457,7 @@ async def _streak_invite_persistent_listener(interaction: discord.Interaction):
         ),
         color=ECON_COLOR_ACCENT,
     )
+    await interaction.response.defer()
     from streak_emojis import build_streak_card_file
     u_sender = interaction.guild.get_member(sender_id) if interaction.guild else None
     if u_sender is not None:
@@ -4454,22 +4465,25 @@ async def _streak_invite_persistent_listener(interaction: discord.Interaction):
         lvl2 = calculate_level(get_voice_total(target_id, guild_id))
         cash1 = get_econ_account(sender_id)["total"]
         cash2 = get_econ_account(target_id)["total"]
+        created_str = _format_streak_date_id(now_iso)
         card_file = await build_streak_card_file(
             u_sender,
             interaction.user,
             1,
             "STARTER",
             None,
-            interaction_count=1,
-            created_at=now_iso,
-            combined_level=lvl1 + lvl2,
-            combined_cash=cash1 + cash2,
+            created_str=created_str,
+            interactions=1,
+            lv1=lvl1,
+            lv2=lvl2,
+            cash1=cash1,
+            cash2=cash2,
         )
         if card_file:
             emb.set_image(url="attachment://streak_card.gif")
-            await interaction.response.edit_message(embed=emb, attachments=[card_file], view=None)
+            await interaction.edit_original_response(embed=emb, attachments=[card_file], view=None)
             return
-    await interaction.response.edit_message(embed=emb, view=None)
+    await interaction.edit_original_response(embed=emb, view=None)
 
 
 @bot.group(name="streak", aliases=["api", "streaks"], invoke_without_command=True)
