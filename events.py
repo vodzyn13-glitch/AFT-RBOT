@@ -714,3 +714,22 @@ async def on_member_join_intro_prompt(member: discord.Member):
         )
     except discord.HTTPException:
         pass
+
+
+@bot.listen("on_message")
+async def on_message_sticky_intro(message: discord.Message):
+    if message.guild is None or is_server_blacklisted(message.guild.id):
+        return
+    if not isinstance(message.channel, discord.TextChannel):
+        return
+    from community import get_intro_settings, refresh_sticky_intro_panel
+    cfg = get_intro_settings(message.guild.id)
+    if not cfg.get("sticky_enabled", True) or not cfg.get("channel_id"):
+        return
+    if str(message.channel.id) != str(cfg["channel_id"]):
+        return
+    if cfg.get("sticky_message_id") and str(message.id) == str(cfg["sticky_message_id"]):
+        return
+    if message.author.id == bot.user.id and message.embeds and any("PANEL INTRO MEMBER" in (e.title or "") for e in message.embeds):
+        return
+    await refresh_sticky_intro_panel(message.guild, message.channel, force=False)
