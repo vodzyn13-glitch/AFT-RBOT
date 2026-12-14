@@ -65,8 +65,16 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
 
         joined = status == "JOIN"
 
+        custom_role = get_voice_log_role(member.guild.id, member.id)
+        role_display = custom_role.strip() if custom_role else "Member"
+        role_upper = role_display.upper()
+        if custom_role:
+            role_icon = "👑" if "owner" in role_display.lower() else "🛡️"
+        else:
+            role_icon = "👤"
+
         embed = discord.Embed(
-            title="🎧 MEMBER JOINED VOICE" if joined else "🎧 MEMBER LEFT VOICE",
+            title=f"{role_icon if custom_role else '🎧'} {role_upper} JOINED VOICE" if joined else f"{role_icon if custom_role else '🎧'} {role_upper} LEFT VOICE",
             color=discord.Color.green() if joined else discord.Color.red(),
             timestamp=timestamp
         )
@@ -75,7 +83,7 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
             name=member.display_name,
             icon_url=member.display_avatar.url
         )
-        embed.add_field(name="👤 Member", value=member.mention, inline=True)
+        embed.add_field(name=f"{role_icon} {role_display}", value=member.mention, inline=True)
         embed.add_field(name="🔊 Voice Channel", value=channel.mention, inline=True)
         embed.add_field(
             name="🕒 Waktu",
