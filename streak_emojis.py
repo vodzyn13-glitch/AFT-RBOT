@@ -240,143 +240,239 @@ def render_streak_card_gif_sync(
     tier_name: str,
     relation_label: str | None = None,
 ) -> io.BytesIO:
-    """Render kartu profil streak animasi dengan 2 avatar kiri-kanan & api menyala di tengah."""
-    W, H = 760, 280
+    """Render kartu profil streak mewah dengan efek HUD & api yang makin epik sesuai jumlah hari."""
+    W, H = 760, 300
     _, outer_rgb, mid_rgb, core_rgb = _tier_colors_for_count(count)
 
-    # Background AI Cyber dark gradient
-    bg = Image.new("RGBA", (W, H), (10, 8, 22, 255))
+    # Level kemewahan 1..7 berdasarkan jumlah hari streak
+    if count >= 365:
+        tier_lvl = 7
+    elif count >= 200:
+        tier_lvl = 6
+    elif count >= 100:
+        tier_lvl = 5
+    elif count >= 30:
+        tier_lvl = 4
+    elif count >= 10:
+        tier_lvl = 3
+    elif count >= 3:
+        tier_lvl = 2
+    else:
+        tier_lvl = 1
+
+    # 1. Background gradient + subtle cyber grid
+    bg = Image.new("RGBA", (W, H), (8, 6, 18, 255))
     bdraw = ImageDraw.Draw(bg)
     for y in range(H):
         t = y / (H - 1)
         bdraw.line([(0, y), (W, y)], fill=(
-            int(10 + 18 * (1 - t)),
-            int(8 + 6 * t),
-            int(28 + 26 * (1 - t)),
+            int(8 + outer_rgb[0] * 0.08 * (1 - t)),
+            int(6 + outer_rgb[1] * 0.06 * t),
+            int(22 + outer_rgb[2] * 0.10 * (1 - t)),
             255,
         ))
 
-    # Ambient glow behind avatars and center flame
+    # Subtle cyber grid lines
+    for gx in range(0, W, 38):
+        bdraw.line([(gx, 0), (gx, H)], fill=(*mid_rgb, 14), width=1)
+    for gy in range(0, H, 30):
+        bdraw.line([(0, gy), (W, gy)], fill=(*mid_rgb, 14), width=1)
+
+    # 2. Multi-layer ambient glow
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((W // 2 - 140, 20, W // 2 + 140, 240), fill=(*mid_rgb, 85))
-    gd.ellipse((45, 35, 225, 215), fill=(*outer_rgb, 65))
-    gd.ellipse((W - 225, 35, W - 45, 215), fill=(*outer_rgb, 65))
-    glow = glow.filter(ImageFilter.GaussianBlur(32))
+    center_glow_alpha = min(145, 70 + tier_lvl * 11)
+    gd.ellipse((W // 2 - 160, 10, W // 2 + 160, 250), fill=(*mid_rgb, center_glow_alpha))
+    gd.ellipse((W // 2 - 90, 50, W // 2 + 90, 210), fill=(*core_rgb, 45 + tier_lvl * 6))
+    gd.ellipse((42, 42, 222, 222), fill=(*outer_rgb, 60 + tier_lvl * 6))
+    gd.ellipse((W - 222, 42, W - 42, 222), fill=(*outer_rgb, 60 + tier_lvl * 6))
+    glow = glow.filter(ImageFilter.GaussianBlur(34))
     bg = Image.alpha_composite(bg, glow)
 
-    # Outer cyber frame
+    # 3. Luxury HUD Frame & Corner Brackets
     ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ud = ImageDraw.Draw(ui)
-    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=22, fill=(12, 10, 28, 175), outline=(*mid_rgb, 175), width=2)
+    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=24, fill=(10, 8, 24, 175), outline=(*mid_rgb, 140), width=2)
+    ud.rounded_rectangle((18, 18, W - 18, H - 18), radius=19, outline=(*core_rgb, 55), width=1)
 
-    # Top badge
-    top_txt = f"AETHERBOT STREAK  •  {tier_name}"
+    # Corner accents
+    c_len = 26
+    for (cx0, cy0, dx, dy) in [
+        (12, 12, 1, 1),
+        (W - 12, 12, -1, 1),
+        (12, H - 12, 1, -1),
+        (W - 12, H - 12, -1, -1),
+    ]:
+        ud.line([(cx0, cy0 + dy * c_len), (cx0, cy0), (cx0 + dx * c_len, cy0)], fill=(*core_rgb, 235), width=3)
+
+    # Top header pill
+    top_txt = f"AETHERBOT  •  {tier_name}"
     tf = _load_pil_font(13, True)
     tb = ud.textbbox((0, 0), top_txt, font=tf)
-    ud.text(((W - (tb[2] - tb[0])) // 2, 24), top_txt, font=tf, fill=(*core_rgb, 240))
+    tw = tb[2] - tb[0]
+    ud.rounded_rectangle(((W - tw) // 2 - 18, 22, (W + tw) // 2 + 18, 44), radius=11, fill=(20, 14, 42, 220), outline=(*mid_rgb, 180), width=1)
+    ud.text(((W - tw) // 2, 26), top_txt, font=tf, fill=(*core_rgb, 250))
 
-    # Avatars (Left & Right)
-    av_size = 116
-    av1_x, av1_y = 74, 70
-    av2_x, av2_y = W - 74 - av_size, 70
+    # 4. Avatars (Left & Right) + Nameplates
+    av_size = 114
+    av1_x, av1_y = 68, 72
+    av2_x, av2_y = W - 68 - av_size, 72
     av1 = _circle_avatar(av1_bytes, av_size, name1, mid_rgb)
     av2 = _circle_avatar(av2_bytes, av_size, name2, mid_rgb)
     ui.paste(av1, (av1_x, av1_y), av1)
     ui.paste(av2, (av2_x, av2_y), av2)
 
-    # Usernames below avatars
-    nf = _load_pil_font(17, True)
-    n1 = name1[:15]
-    n2 = name2[:15]
-    b1 = ud.textbbox((0, 0), n1, font=nf)
-    b2 = ud.textbbox((0, 0), n2, font=nf)
-    ud.text((av1_x + (av_size - (b1[2] - b1[0])) // 2, 200), n1, font=nf, fill=(245, 245, 255, 255))
-    ud.text((av2_x + (av_size - (b2[2] - b2[0])) // 2, 200), n2, font=nf, fill=(245, 245, 255, 255))
+    nf = _load_pil_font(16, True)
+    for ax, raw_name in [(av1_x, name1), (av2_x, name2)]:
+        nm = raw_name[:14]
+        nb = ud.textbbox((0, 0), nm, font=nf)
+        nw = nb[2] - nb[0]
+        pill_x1 = ax + av_size // 2 - max(nw // 2 + 14, 52)
+        pill_x2 = ax + av_size // 2 + max(nw // 2 + 14, 52)
+        ud.rounded_rectangle((pill_x1, 202, pill_x2, 230), radius=12, fill=(18, 14, 38, 225), outline=(*mid_rgb, 140), width=1)
+        ud.text((ax + (av_size - nw) // 2, 207), nm, font=nf, fill=(248, 248, 255, 255))
 
-    # Center streak count & optional relation label
+    # 5. Center Day Counter & Relationship Pill
     day_txt = f"{count} HARI"
-    df = _load_pil_font(28, True)
+    df = _load_pil_font(29, True)
     db = ud.textbbox((0, 0), day_txt, font=df)
-    ud.text(((W - (db[2] - db[0])) // 2, 184), day_txt, font=df, fill=(255, 255, 255, 255))
+    ud.text(((W - (db[2] - db[0])) // 2, 194), day_txt, font=df, fill=(255, 255, 255, 255))
 
     if relation_label:
-        rel_txt = f"• {relation_label.upper()} •"
-        rf = _load_pil_font(14, True)
+        rel_txt = f"✦ {relation_label.upper()} ✦"
+        rf = _load_pil_font(13, True)
         rb = ud.textbbox((0, 0), rel_txt, font=rf)
-        ud.text(((W - (rb[2] - rb[0])) // 2, 224), rel_txt, font=rf, fill=(*core_rgb, 250))
+        rw = rb[2] - rb[0]
+        ud.rounded_rectangle(((W - rw) // 2 - 14, 236, (W + rw) // 2 + 14, 260), radius=10, fill=(*outer_rgb, 65), outline=(*core_rgb, 200), width=1)
+        ud.text(((W - rw) // 2, 241), rel_txt, font=rf, fill=(*core_rgb, 255))
+    else:
+        sub_txt = "DAILY STREAK"
+        sf = _load_pil_font(12, True)
+        sb = ud.textbbox((0, 0), sub_txt, font=sf)
+        ud.text(((W - (sb[2] - sb[0])) // 2, 240), sub_txt, font=sf, fill=(*core_rgb, 185))
 
     static_img = Image.alpha_composite(bg, ui)
 
-    # Animate 16 frames: energy connector beams + central burning flame + avatar ring pulse + embers
-    FRAMES = 16
+    # 6. Dynamic Animated Layers (scaling with tier_lvl!)
+    FRAMES = 18
     frames: list[Image.Image] = []
-    cx, cy_base = W // 2, 165
+    cx, cy_center = W // 2, 122
+
+    spark_count = 4 + tier_lvl * 3
+    spark_seeds = [(((i * 37) % 64) - 32, (i * 1.37) % (2 * math.pi)) for i in range(spark_count)]
 
     for f in range(FRAMES):
         t = f / FRAMES
         ang = 2 * math.pi * t
         pulse = 0.5 + 0.5 * math.sin(ang)
-        sway1 = math.sin(ang) * 6
-        sway2 = math.cos(ang * 2) * 4
+        sway1 = math.sin(ang) * (5 + tier_lvl * 0.6)
+        sway2 = math.cos(ang * 2) * (4 + tier_lvl * 0.4)
 
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        # Energy lines connecting both avatars to center fire
-        beam_alpha = int(120 + 105 * pulse)
-        d.line([(av1_x + av_size + 6, av1_y + av_size // 2), (cx - 46, 122)], fill=(*mid_rgb, beam_alpha), width=3)
-        d.line([(cx + 46, 122), (av2_x - 6, av2_y + av_size // 2)], fill=(*mid_rgb, beam_alpha), width=3)
+        # Diagonal luxury light sweep for Tier 3+
+        if tier_lvl >= 3:
+            sweep_x = int(-80 + t * (W + 160))
+            d.line([(sweep_x - 45, H - 18), (sweep_x + 45, 18)], fill=(*core_rgb, 28 + tier_lvl * 4), width=22)
 
-        # Glowing rings around both avatars
-        ring_w = 4
-        d.ellipse((av1_x - 4, av1_y - 4, av1_x + av_size + 4, av1_y + av_size + 4), outline=(*mid_rgb, int(170 + 80 * pulse)), width=ring_w)
-        d.ellipse((av2_x - 4, av2_y - 4, av2_x + av_size + 4, av2_y + av_size + 4), outline=(*mid_rgb, int(170 + 80 * pulse)), width=ring_w)
+        # Energy beams + traveling energy orbs between avatars and center flame
+        beam_alpha = int(115 + 110 * pulse)
+        l_start_x, l_end_x = av1_x + av_size + 10, cx - 56
+        r_start_x, r_end_x = cx + 56, av2_x - 10
+        beam_y = av1_y + av_size // 2
+        d.line([(l_start_x, beam_y), (l_end_x, beam_y)], fill=(*mid_rgb, beam_alpha), width=2 + (1 if tier_lvl >= 4 else 0))
+        d.line([(r_start_x, beam_y), (r_end_x, beam_y)], fill=(*mid_rgb, beam_alpha), width=2 + (1 if tier_lvl >= 4 else 0))
 
-        # Animated Flame right in the center between the two photos
+        # Traveling glowing orbs along both beams (Tier 2+)
+        if tier_lvl >= 2:
+            orb_l = int(l_start_x + (l_end_x - l_start_x) * t)
+            orb_r = int(r_end_x - (r_end_x - r_start_x) * t)
+            d.ellipse((orb_l - 4, beam_y - 4, orb_l + 4, beam_y + 4), fill=(*core_rgb, 235))
+            d.ellipse((orb_r - 4, beam_y - 4, orb_r + 4, beam_y + 4), fill=(*core_rgb, 235))
+
+        # Glowing Avatar Rings + Rotating Outer Arcs (Tier 2+)
+        for ax, ay in [(av1_x, av1_y), (av2_x, av2_y)]:
+            d.ellipse((ax - 4, ay - 4, ax + av_size + 4, ay + av_size + 4), outline=(*mid_rgb, int(175 + 75 * pulse)), width=4)
+            if tier_lvl >= 2:
+                deg = (t * 360) % 360
+                for off in (0, 180):
+                    d.arc((ax - 10, ay - 10, ax + av_size + 10, ay + av_size + 10), start=(deg + off) % 360, end=(deg + off + 65) % 360, fill=(*core_rgb, 190), width=2)
+
+        # Rotating Holographic Reactor Rings around center flame (scales by tier_lvl)
+        if tier_lvl >= 2:
+            r1 = 56
+            deg_cw = (t * 360) % 360
+            for off in (0, 120, 240):
+                d.arc((cx - r1, cy_center - r1, cx + r1, cy_center + r1), start=(deg_cw + off) % 360, end=(deg_cw + off + 55) % 360, fill=(*core_rgb, 180), width=2)
+        if tier_lvl >= 4:
+            r2 = 66
+            deg_ccw = (-t * 360) % 360
+            for off in (40, 160, 280):
+                d.arc((cx - r2, cy_center - r2, cx + r2, cy_center + r2), start=(deg_ccw + off) % 360, end=(deg_ccw + off + 45) % 360, fill=(*mid_rgb, 165), width=2)
+
+        # Immortal Crown above center flame (Tier 7: 365+ hari)
+        if tier_lvl >= 7:
+            cy_c = 54 - int(3 * pulse)
+            crown_pts = [(cx - 18, cy_c + 8), (cx - 14, cy_c - 4), (cx - 6, cy_c + 3), (cx, cy_c - 8), (cx + 6, cy_c + 3), (cx + 14, cy_c - 4), (cx + 18, cy_c + 8)]
+            d.polygon(crown_pts, fill=(255, 225, 95, 245), outline=(255, 255, 210, 255))
+
+        # Multi-layered Animated Flame at center
+        f_scale = 1.0 + min(0.22, tier_lvl * 0.03)
         outer_pts = [
-            (cx + sway1 * 0.7, 58 - pulse * 6),
-            (cx + 22 + sway2 * 0.4, 86),
-            (cx + 38, 118),
-            (cx + 34, 146),
-            (cx + 18, 162),
-            (cx, cy_base),
-            (cx - 18, 162),
-            (cx - 34, 146),
-            (cx - 38, 118),
-            (cx - 22 - sway2 * 0.4, 86),
+            (cx + sway1 * 0.75, 165 - int(102 * f_scale) - pulse * 7),
+            (cx + int(24 * f_scale) + sway2 * 0.45, 165 - int(74 * f_scale)),
+            (cx + int(42 * f_scale), 165 - int(44 * f_scale)),
+            (cx + int(36 * f_scale), 152),
+            (cx + int(19 * f_scale), 168),
+            (cx, 172),
+            (cx - int(19 * f_scale), 168),
+            (cx - int(36 * f_scale), 152),
+            (cx - int(42 * f_scale), 165 - int(44 * f_scale)),
+            (cx - int(24 * f_scale) - sway2 * 0.45, 165 - int(74 * f_scale)),
         ]
         d.polygon(outer_pts, fill=(*outer_rgb, 245))
 
+        # Side flame licks for Tier 3+
+        if tier_lvl >= 3:
+            d.polygon([(cx - 34 - sway2 * 0.6, 102), (cx - 22, 126), (cx - 36, 148), (cx - 46, 124)], fill=(*outer_rgb, 215))
+            d.polygon([(cx + 34 + sway1 * 0.6, 98), (cx + 46, 124), (cx + 36, 148), (cx + 22, 126)], fill=(*mid_rgb, 215))
+
         mid_pts = [
-            (cx + sway2 * 0.6, 76 - pulse * 4),
-            (cx + 18 + sway1 * 0.3, 104),
-            (cx + 26, 132),
-            (cx + 14, 156),
-            (cx, 160),
-            (cx - 14, 156),
-            (cx - 26, 132),
-            (cx - 18 - sway1 * 0.3, 104),
+            (cx + sway2 * 0.6, 165 - int(84 * f_scale) - pulse * 5),
+            (cx + int(19 * f_scale) + sway1 * 0.3, 165 - int(56 * f_scale)),
+            (cx + int(27 * f_scale), 138),
+            (cx + int(14 * f_scale), 162),
+            (cx, 167),
+            (cx - int(14 * f_scale), 162),
+            (cx - int(27 * f_scale), 138),
+            (cx - int(19 * f_scale) - sway1 * 0.3, 165 - int(56 * f_scale)),
         ]
         d.polygon(mid_pts, fill=(*mid_rgb, 255))
 
         core_pts = [
-            (cx - sway1 * 0.4, 102),
-            (cx + 12, 128),
-            (cx + 9, 148),
-            (cx, 154),
-            (cx - 9, 148),
-            (cx - 12, 128),
+            (cx - sway1 * 0.4, 165 - int(58 * f_scale)),
+            (cx + int(13 * f_scale), 132),
+            (cx + int(9 * f_scale), 154),
+            (cx, 160),
+            (cx - int(9 * f_scale), 154),
+            (cx - int(13 * f_scale), 132),
         ]
         d.polygon(core_pts, fill=(*core_rgb, 255))
 
-        # Rising spark embers around center flame
-        for bx_off, phase in [(-24, 0.0), (24, 1.8), (0, 3.4), (-14, 4.7)]:
+        # Star Flares for Tier 5+ (Legendary / Mythic / Immortal)
+        if tier_lvl >= 5:
+            for sx, sy, ph in [(cx - 56, 78, 0.0), (cx + 56, 78, 2.1), (cx - 48, 162, 4.0), (cx + 48, 162, 1.2)]:
+                sp_sz = int(4 + 5 * (0.5 + 0.5 * math.sin(ang * 2 + ph)))
+                d.polygon([(sx, sy - sp_sz), (sx + 2, sy - 2), (sx + sp_sz, sy), (sx + 2, sy + 2), (sx, sy + sp_sz), (sx - 2, sy + 2), (sx - sp_sz, sy), (sx - 2, sy - 2)], fill=(255, 255, 255, 230))
+
+        # Rising spark embers
+        for bx_off, phase in spark_seeds:
             prog = (t + phase / (2 * math.pi)) % 1.0
-            ey = int(105 - prog * 52)
-            ex = int(cx + bx_off + math.sin(ang + phase) * 5)
+            ey = int(125 - prog * (58 + tier_lvl * 5))
+            ex = int(cx + bx_off + math.sin(ang + phase) * 6)
             er = 3 if prog < 0.65 else 2
-            ea = int(240 * (1.0 - prog))
+            ea = int(245 * (1.0 - prog))
             d.ellipse((ex - er, ey - er, ex + er, ey + er), fill=(*core_rgb, ea))
 
         comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
@@ -388,13 +484,12 @@ def render_streak_card_gif_sync(
         format="GIF",
         save_all=True,
         append_images=frames[1:],
-        duration=65,
+        duration=60,
         loop=0,
         optimize=True,
     )
     buf.seek(0)
     return buf
-
 
 async def build_streak_card_file(
     user1: discord.abc.User,
