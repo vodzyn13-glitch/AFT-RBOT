@@ -863,4 +863,78 @@ def setup_slash_commands(bot_instance: commands.Bot):
 
     tree.add_command(goodbye_group)
 
+    stock_group = app_commands.Group(name="stock", description="Bursa saham dinamis AETH Stock Market")
+
+    @stock_group.command(name="market", description="Lihat harga saham terkini yang bergerak berdasarkan aktivitas server")
+    async def slash_stock_market(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "stock")
+
+    @stock_group.command(name="buy", description="Beli lembar saham")
+    @app_commands.describe(kode="Kode saham", jumlah="Jumlah lembar saham")
+    @app_commands.choices(kode=[
+        app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
+        app_commands.Choice(name="VOX — Vox Voice Corp", value="VOX"),
+        app_commands.Choice(name="CHAOS — Chaos Gaming Ltd", value="CHAOS"),
+        app_commands.Choice(name="LOVE — Eternal Ring Co.", value="LOVE"),
+    ])
+    async def slash_stock_buy(interaction: discord.Interaction, kode: str, jumlah: int):
+        await _run_prefix_command(interaction, "stock buy", kode, jumlah)
+
+    @stock_group.command(name="sell", description="Jual lembar saham")
+    @app_commands.describe(kode="Kode saham", jumlah="Jumlah lembar atau 'all'")
+    @app_commands.choices(kode=[
+        app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
+        app_commands.Choice(name="VOX — Vox Voice Corp", value="VOX"),
+        app_commands.Choice(name="CHAOS — Chaos Gaming Ltd", value="CHAOS"),
+        app_commands.Choice(name="LOVE — Eternal Ring Co.", value="LOVE"),
+    ])
+    async def slash_stock_sell(interaction: discord.Interaction, kode: str, jumlah: str):
+        await _run_prefix_command(interaction, "stock sell", kode, jumlah)
+
+    @stock_group.command(name="portfolio", description="Lihat portofolio saham milikmu atau member lain")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_stock_portfolio(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "stock portfolio", member)
+
+    @stock_group.command(name="channel", description="[Admin] Atur channel broadcast FOMO saham")
+    @app_commands.describe(channel="Channel pengumuman atau kosongkan untuk cek status")
+    async def slash_stock_channel(interaction: discord.Interaction, channel: discord.TextChannel | None = None):
+        if channel is None:
+            await _run_prefix_command(interaction, "stock channel")
+        else:
+            await _run_prefix_command(interaction, "stock channel", str(channel.id))
+
+    tree.add_command(stock_group)
+
+    fish_group = app_commands.Group(name="fish", description="Memancing ikan dengan sistem Skill, Tiering Rod & Rarity")
+
+    @fish_group.command(name="cast", description="Lempar kail untuk memancing ikan")
+    async def slash_fish_cast(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "fish")
+
+    @fish_group.command(name="bag", description="Lihat tas ikan dan estimasi harga jual di Shop")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_fish_bag(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "fish bag", member)
+
+    @fish_group.command(name="rod", description="Lihat daftar joran atau beli tier tertentu")
+    @app_commands.describe(kode_joran="Kode joran yang ingin dibeli (opsional)")
+    @app_commands.choices(kode_joran=[
+        app_commands.Choice(name="Carbon Rod (15K)", value="carbon"),
+        app_commands.Choice(name="Pro Cyber Rod (60K)", value="pro"),
+        app_commands.Choice(name="Mythic Leviathan Rod (250K)", value="mythic"),
+    ])
+    async def slash_fish_rod(interaction: discord.Interaction, kode_joran: str | None = None):
+        await _run_prefix_command(interaction, "fish rod", kode_joran)
+
+    @fish_group.command(name="upgrade", description="Upgrade joran pancing ke tier berikutnya")
+    async def slash_fish_upgrade(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "fish rod", "upgrade")
+
+    @fish_group.command(name="sell", description="Jual seluruh hasil pancing di tas ke Shop")
+    async def slash_fish_sell(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "fish sell")
+
+    tree.add_command(fish_group)
+
     logger.info("Slash commands registered onto bot.tree")
