@@ -2160,10 +2160,22 @@ class MarryView(discord.ui.View):
                     )
                     db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (p_uid, t_uid, now_iso, self.ring_key))
                     db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (t_uid, p_uid, now_iso, self.ring_key))
+        av1_bytes = None
+        av2_bytes = None
+        try:
+            av1_bytes = await self.proposer.display_avatar.with_size(256).read()
+        except Exception:
+            pass
+        try:
+            av2_bytes = await self.target.display_avatar.with_size(256).read()
+        except Exception:
+            pass
         marry_gif = await generate_marriage_gif(
             self.proposer.display_name,
             self.target.display_name,
             self.ring_key,
+            av1_bytes=av1_bytes,
+            av2_bytes=av2_bytes,
         )
         embed = make_econ_embed(
             f"{get_ring_display_emoji(self.ring_key)} SELAMAT MENEMPUH HIDUP BARU!",
