@@ -3111,6 +3111,162 @@ def _draw_infinity_icon(d, cx: int, cy: int, col):
     d.ellipse((cx, cy - 5, cx + 12, cy + 6), outline=col, width=2)
 
 
+def get_marry_template_path() -> str | None:
+    candidates = [
+        os.getenv("MARRY_TEMPLATE_PATH", "").strip(),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "marry_template.png"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "marry_template.png"),
+        "assets/marry_template.png",
+        "marry_template.png",
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def _render_marriage_from_template(
+    tpl_path: str,
+    proposer_name: str,
+    target_name: str,
+    ring_key: str,
+    ring_name: str,
+    av1_bytes: bytes | None = None,
+    av2_bytes: bytes | None = None,
+) -> io.BytesIO | None:
+    from PIL import Image, ImageDraw
+    W, H = 960, 540
+    base = Image.open(tpl_path).convert("RGBA")
+    if base.size != (W, H):
+        base = base.resize((W, H), Image.Resampling.LANCZOS)
+
+    v_hi = (218, 175, 255)
+    c_hi = (255, 175, 210)
+    silver_col = (218, 210, 238)
+    silver_hi = (252, 248, 255)
+
+    # 1. Paste circular avatars cleanly inside the ornate left & right frames
+    av_d = 136
+    av1_cx, av1_cy = 193, 229
+    av2_cx, av2_cy = 770, 229
+    av1 = _marry_circle_avatar(av1_bytes, av_d, proposer_name, v_hi)
+    av2 = _marry_circle_avatar(av2_bytes, av_d, target_name, c_hi)
+    base.paste(av1, (av1_cx - av_d // 2, av1_cy - av_d // 2), av1)
+    base.paste(av2, (av2_cx - av_d // 2, av2_cy - av_d // 2), av2)
+
+    ud = ImageDraw.Draw(base)
+
+    def _glow_text(cx: int, cy: int, text: str, font, fill_col, glow_col):
+        bb = ud.textbbox((0, 0), text, font=font)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        tx, ty = cx - tw // 2, cy - th // 2 - 2
+        for ox, oy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            ud.text((tx + ox, ty + oy), text, font=font, fill=glow_col)
+        ud.text((tx, ty), text, font=font, fill=fill_col)
+        return tw
+
+    # 2. Top Banner: JUST MARRIED + FOREVER TOGETHER
+    jm_f = _marry_serif_font(30, True)
+    _glow_text(W // 2, 84, "JUST MARRIED", jm_f, silver_hi + (255,), (150, 50, 210, 170))
+    ft_f = _marry_serif_font(12, True)
+    ft_w = _glow_text(W // 2, 117, "F O R E V E R   T O G E T H E R", ft_f, silver_col + (245,), (90, 30, 140, 140))
+    _draw_4pt_gem(ud, W // 2 - ft_w // 2 - 14, 117, 4, v_hi + (245,), silver_hi + (255,))
+    _draw_4pt_gem(ud, W // 2 + ft_w // 2 + 14, 117, 4, c_hi + (245,), silver_hi + (255,))
+
+    # 3. Left & Right Nameplates
+    nf = _marry_serif_font(17, True)
+    for n_cx, raw_nm, n_glow, c_col in [
+        (av1_cx, proposer_name, (140, 60, 235, 170), v_hi),
+        (av2_cx, target_name, (225, 45, 115, 170), c_hi),
+    ]:
+        nm = raw_nm[:13]
+        nw = _glow_text(n_cx, 326, nm, nf, silver_hi + (255,), n_glow)
+        _draw_4pt_gem(ud, n_cx - nw // 2 - 16, 326, 4, c_col + (255,), silver_hi + (255,))
+        _draw_mini_crown_icon(ud, n_cx + nw // 2 + 16, 326, c_col + (245,))
+
+    # 4. Couple Nameplate ("VodZyn & Laura")
+    cf = _marry_serif_font(28, True)
+    c1, c2 = proposer_name[:13], target_name[:13]
+    b1 = ud.textbbox((0, 0), c1, font=cf)
+    ba = ud.textbbox((0, 0), "  &  ", font=cf)
+    b2 = ud.textbbox((0, 0), c2, font=cf)
+    w1, wa, w2 = b1[2] - b1[0], ba[2] - ba[0], b2[2] - b2[0]
+    tot_w = w1 + wa + w2
+    sx = (W - tot_w) // 2
+    cy_cp = 352
+    ud.text((sx + 1, cy_cp + 1), c1, font=cf, fill=(130, 55, 220, 180))
+    ud.text((sx, cy_cp), c1, font=cf, fill=silver_hi + (255,))
+    ud.text((sx + w1, cy_cp), "  &  ", font=cf, fill=(248, 115, 195, 255))
+    ud.text((sx + w1 + wa + 1, cy_cp + 1), c2, font=cf, fill=(220, 45, 110, 180))
+    ud.text((sx + w1 + wa, cy_cp), c2, font=cf, fill=silver_hi + (255,))
+
+    # Subtitle
+    sf = _marry_serif_font(13, True)
+    sw = _glow_text(W // 2, 396, "Eternal Love", sf, silver_col + (245,), (140, 45, 190, 150))
+    _draw_heart(ud, W // 2 - sw // 2 - 14, 397, 4, v_hi + (245,))
+    _draw_heart(ud, W // 2 + sw // 2 + 14, 397, 4, c_hi + (245,))
+
+    # 5. 3-Column Info Bar (Married Since | Together Forever | Ring Tier)
+    info_y = 434
+    date_str = now_utc().astimezone(JAKARTA).strftime("%d %b %Y")
+    lbl_f = _marry_serif_font(10, False)
+    val_f = _marry_serif_font(13, True)
+
+    _draw_calendar_icon(ud, 232, info_y, v_hi + (245,))
+    ud.text((252, info_y - 14), "Married Since", font=lbl_f, fill=silver_col + (215,))
+    ud.text((252, info_y + 1), date_str, font=val_f, fill=silver_hi + (255,))
+
+    _draw_infinity_icon(ud, 424, info_y, silver_hi + (245,))
+    ud.text((448, info_y - 14), "Together Forever", font=lbl_f, fill=silver_col + (215,))
+    ud.text((448, info_y + 1), "Until Eternity", font=val_f, fill=silver_hi + (255,))
+
+    _draw_heart(ud, 616, info_y, 7, c_hi + (250,))
+    ud.text((634, info_y - 14), "Ring Tier", font=lbl_f, fill=silver_col + (215,))
+    ud.text((634, info_y + 1), ring_name.replace(" Ring", "")[:19], font=val_f, fill=silver_hi + (255,))
+
+    # 6. Quote at Bottom
+    qf = _marry_serif_font(12, False)
+    _glow_text(W // 2, 476, '"No matter what happens,', qf, silver_col + (235,), (120, 40, 180, 120))
+    qw2 = _glow_text(W // 2 - 6, 492, "I'll always be by your side.\"", qf, silver_col + (235,), (120, 40, 180, 120))
+    _draw_heart(ud, W // 2 + qw2 // 2 + 6, 493, 4, v_hi + (245,))
+
+    # 7. Subtle Animated Sparkles & Orbiting Halo Glints
+    frames = []
+    num_frames = 10
+    cx, cy = W // 2, 224
+    for idx in range(num_frames):
+        t = idx / num_frames
+        phase = t * 2 * math.pi
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+
+        # Orbiting glints around center heart halo
+        for tilt, rx, ry, dir_s, gcol in [(-0.28, 124, 38, 1, v_hi), (0.26, 118, 34, -1, c_hi)]:
+            oa = phase * dir_s
+            ohx, ohy = rx * math.cos(oa), ry * math.sin(oa)
+            opx = cx + int(ohx * math.cos(tilt) - ohy * math.sin(tilt))
+            opy = cy + int(ohx * math.sin(tilt) + ohy * math.cos(tilt))
+            d.ellipse((opx - 4, opy - 4, opx + 4, opy + 4), fill=silver_hi + (240,))
+            d.ellipse((opx - 7, opy - 7, opx + 7, opy + 7), outline=gcol + (160,), width=1)
+
+        # Twinkling 4-point star flares
+        for sx, sy, ph, base_sp in [
+            (285, 92, 0.0, 8), (W - 285, 92, 1.8, 8),
+            (330, 195, 2.7, 7), (W - 330, 195, 4.1, 7),
+            (235, 395, 1.0, 6), (W - 235, 395, 3.3, 6),
+        ]:
+            sp = max(2, int(base_sp * (0.4 + 0.6 * math.sin(phase * 2 + ph))))
+            d.polygon([(sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2), (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2)], fill=silver_hi + (235,))
+
+        comp = Image.alpha_composite(base, layer).convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        frames.append(comp)
+
+    buf = io.BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=False)
+    buf.seek(0)
+    return buf
+
+
 def _render_marriage_gif_sync(
     proposer_name: str,
     target_name: str,
@@ -3123,6 +3279,15 @@ def _render_marriage_gif_sync(
         from PIL import Image, ImageDraw, ImageFilter
     except ImportError:
         return None
+
+    tpl_path = get_marry_template_path()
+    if tpl_path:
+        try:
+            return _render_marriage_from_template(
+                tpl_path, proposer_name, target_name, ring_key, ring_name, av1_bytes, av2_bytes
+            )
+        except Exception as err:
+            logger.warning("Marry template render failed, fallback ke procedural: %s", err)
 
     W, H = 880, 495
     # Dual-Tone Royal Gothic Palette: Violet (Left) x Crimson-Rose (Right)
@@ -4342,4 +4507,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+    ]
