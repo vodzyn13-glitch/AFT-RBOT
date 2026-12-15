@@ -476,6 +476,9 @@ async def on_ready():
     if not process_birthdays.is_running():
         process_birthdays.start()
 
+    if not process_stock_market.is_running():
+        process_stock_market.start()
+
     logger.info(
         "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
         "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
@@ -757,3 +760,70 @@ async def on_message_pair_streak(message: discord.Message):
 async def on_ready_sync_streak_emojis():
     from streak_emojis import sync_streak_application_emojis
     await sync_streak_application_emojis(bot)
+
+
+@tasks.loop(minutes=15)
+async def process_stock_market():
+    try:
+        alerts = update_stock_market_prices(force=False)
+        if not alerts:
+            return
+
+        with get_db() as db:
+            stock_rows = db.execute("SELECT guild_id, channel_id FROM stock_settings").fetchall()
+        target_channels = {str(r["guild_id"]): int(r["channel_id"]) for r in stock_rows}
+
+        for uc in get_all_enabled_update_channels():
+            gid = str(uc["guild_id"])
+            if gid not in target_channels and uc.get("channel_id"):
+                target_channels[gid] = int(uc["channel_id"])
+
+        if not target_channels:
+            return
+
+        for alert in alerts:
+            sym = alert["symbol"]
+            pct = float(alert["pct"])
+            is_up = pct >= 0
+            emoji = STOCK_DEFS.get(sym, {}).get("emoji", "📊")
+            headline = (
+                f"🚀 SAHAM {sym} MELONJAK +{pct:.1f}%!"
+                if is_up
+                else f"📉 SAHAM {sym} TURUN {pct:.1f}%!"
+            )
+            desc = (
+                f"{emoji} **{alert['name']}** (`{sym}`) baru saja bergerak **{pct:+.1f}%**!\n\n"
+                f"💵 Harga Sebelumnya: `{format_cash(alert['old_price'])}`\n"
+                f"💰 Harga Sekarang: **{format_cash(alert['new_price'])}** / lembar\n"
+                f"🏭 Sektor Pemicu: *{alert['sector']}* "
+                f"({alert['tx_cnt']} transaksi / {alert['voice_now']} user voice aktif)\n\n"
+                f"⚡ Cek bursa dengan `!stock` atau langsung beli/jual via `!stock buy {sym} <jumlah>`!"
+            )
+            embed = make_econ_embed(
+                headline,
+                desc,
+                color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER,
+            )
+
+            for gid, ch_id in target_channels.items():
+                await asyncio.sleep(0)
+                guild = bot.get_guild(int(gid))
+                if guild is None or is_server_blacklisted(guild.id):
+                    continue
+                ch = guild.get_channel(ch_id)
+                if ch is None or not isinstance(ch, discord.TextChannel):
+                    continue
+                me = guild.me
+                if me is None or not ch.permissions_for(me).send_messages:
+                    continue
+                try:
+                    await ch.send(embed=embed)
+                except Exception:
+                    pass
+    except Exception as exc:
+        logger.warning(f"process_stock_market error: {exc}")
+
+
+@process_stock_market.before_loop
+async def before_process_stock_market():
+    await bot.wait_until_ready()
