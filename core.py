@@ -166,11 +166,10 @@ logger = logging.getLogger("aetherbot")
 
 @contextmanager
 def get_db():
-    db = sqlite3.connect(DB_PATH, timeout=30)
+    db = sqlite3.connect(DB_PATH, timeout=5)
     db.row_factory = sqlite3.Row
     try:
-        db.execute("PRAGMA busy_timeout = 30000")
-        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("PRAGMA busy_timeout = 5000")
         yield db
         db.commit()
     except Exception:
@@ -182,11 +181,10 @@ def get_db():
 
 @contextmanager
 def get_db_immediate():
-    db = sqlite3.connect(DB_PATH, timeout=30, isolation_level=None)
+    db = sqlite3.connect(DB_PATH, timeout=5, isolation_level=None)
     db.row_factory = sqlite3.Row
     try:
-        db.execute("PRAGMA busy_timeout = 30000")
-        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("PRAGMA busy_timeout = 5000")
         db.execute("BEGIN IMMEDIATE")
         yield db
         db.execute("COMMIT")
@@ -202,6 +200,7 @@ def get_db_immediate():
 
 def init_database():
     with get_db() as db:
+        db.execute("PRAGMA journal_mode = WAL")
         # Existing tables (preserved)
         db.execute("""CREATE TABLE IF NOT EXISTS members (
             user_id TEXT PRIMARY KEY,
@@ -4507,4 +4506,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-    ]
+                         ]
