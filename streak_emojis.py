@@ -2121,6 +2121,24 @@ def _make_circular_avatar(avatar_bytes: bytes | None, size: int) -> Image.Image:
     return out
 
 
+def _fit_text_in_box(draw: ImageDraw.ImageDraw, text: str, max_w: int, start_size: int, min_size: int = 12, bold: bool = True):
+    """Perkecil font otomatis dan beri '...' jika masih melebihi lebar kotak."""
+    txt = str(text or "").strip()
+    for sz in range(start_size, min_size - 1, -1):
+        font = _load_pil_font(sz, bold=bold)
+        bbox = draw.textbbox((0, 0), txt, font=font)
+        if (bbox[2] - bbox[0]) <= max_w:
+            return txt, font
+    font = _load_pil_font(min_size, bold=bold)
+    while len(txt) > 3:
+        cand = txt[:-1] + "..."
+        bbox = draw.textbbox((0, 0), cand, font=font)
+        if (bbox[2] - bbox[0]) <= max_w:
+            return cand, font
+        txt = txt[:-1]
+    return txt, font
+
+
 def render_profile_card_png(
     display_name: str,
     level: int,
@@ -2131,74 +2149,99 @@ def render_profile_card_png(
     partner_str: str = "",
     fish_level: int = 1,
     avatar_bytes: bytes | None = None,
+    server_name: str = "AETHER SQUAD",
+    bio_text: str = "",
+    status_str: str = "online",
+    joined_str: str = "-",
 ) -> io.BytesIO:
-    """Render kartu profil member modern 860x320 PNG."""
+    """Render kartu profil member berbasis profile_template.png (1280x720) dengan auto-fit anti overflow."""
+    import os
+
+    tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile_template.png")
+    if os.path.exists(tpl_path):
+        img = Image.open(tpl_path).convert("RGBA").resize((1280, 720), Image.Resampling.LANCZOS)
+        d = ImageDraw.Draw(img)
+
+        # 1. Avatar bulat di frame kiri (center ~ 205, 322, diameter 216)
+        av_size = 216
+        av = _make_circular_avatar(avatar_bytes, av_size)
+        img.paste(av, (205 - av_size // 2, 322 - av_size // 2), av)
+
+        # 2. Level number di sebelah tulisan 'LEVEL' (kotak kiri tengah y~485)
+        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=72, start_size=34, min_size=18, bold=True)
+        d.text((232, 468), lvl_txt, font=f_lvl, fill=(255, 255, 255, 255))
+
+        # 3. Pill bawah kiri (Title / Fish Skill) x=120..295, y=542
+        sub_pill = title_str if title_str else f"Fish Lv.{fish_level}"
+        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=146, start_size=17, min_size=11, bold=True)
+        pb = d.textbbox((0, 0), p_txt, font=f_pill)
+        d.text((228 - (pb[2] - pb[0]) // 2, 541), p_txt, font=f_pill, fill=(226, 232, 240, 255))
+
+        # 4. Nama Display (x=405..735, y=248)
+        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=325, start_size=38, min_size=20, bold=True)
+        d.text((405, 248), name_txt, font=f_name, fill=(255, 255, 255, 255))
+
+        # 5. Nama Server di samping ikon Discord (x=462..735, y=306)
+        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=270, start_size=20, min_size=12, bold=True)
+        d.text((462, 306), srv_txt, font=f_srv, fill=(203, 213, 225, 255))
+
+        # 6. Bio box (x=414..814, y=374)
+        clean_bio = bio_text.strip() if bio_text and bio_text.strip() else "Always active with AETHERBOT"
+        bio_quoted = f'"{clean_bio}"'
+        bio_fit, f_bio = _fit_text_in_box(d, bio_quoted, max_w=390, start_size=19, min_size=12, bold=False)
+        d.text((418, 376), bio_fit, font=f_bio, fill=(241, 245, 249, 255))
+
+        # 7. Box 1: Total AETH Cash (x=390..671)
+        d.text((462, 452), "TOTAL AETH CASH:", font=_load_pil_font(14, bold=True), fill=(203, 213, 225, 255))
+        cash_fit, f_cash = _fit_text_in_box(d, total_cash_str, max_w=238, start_size=24, min_size=14, bold=True)
+        d.text((414, 496), cash_fit, font=f_cash, fill=(74, 222, 128, 255))
+
+        # 8. Box 2: Total Voice Time (x=681..964)
+        d.text((748, 452), "TOTAL VOICE TIME:", font=_load_pil_font(14, bold=True), fill=(203, 213, 225, 255))
+        voice_fit, f_voice = _fit_text_in_box(d, total_voice_str, max_w=240, start_size=24, min_size=14, bold=True)
+        d.text((706, 496), voice_fit, font=f_voice, fill=(103, 232, 249, 255))
+
+        # 9. Box 3: Partner Status (x=970..1244)
+        d.text((996, 452), "PARTNER STATUS:", font=_load_pil_font(14, bold=True), fill=(203, 213, 225, 255))
+        part_val = partner_str if partner_str else "Single"
+        part_fit, f_part = _fit_text_in_box(d, part_val, max_w=230, start_size=24, min_size=14, bold=True)
+        d.text((996, 496), part_fit, font=f_part, fill=(244, 114, 182, 255))
+
+        # 10. Bottom bar: Status dot + text (x=414..520, y=582)
+        st_low = str(status_str or "online").lower()
+        st_map = {
+            "online": ("ONLINE", (34, 197, 94, 255)),
+            "idle": ("IDLE", (250, 204, 21, 255)),
+            "dnd": ("DND", (239, 68, 68, 255)),
+            "offline": ("OFFLINE", (148, 163, 184, 255)),
+        }
+        st_lbl, st_col = st_map.get(st_low, ("ONLINE", (34, 197, 94, 255)))
+        d.ellipse((414, 581, 434, 601), fill=st_col)
+        d.text((444, 581), st_lbl, font=_load_pil_font(17, bold=True), fill=st_col)
+
+        # 11. Bottom bar: Join date after 'Member Sejak' (x=722..940, y=582)
+        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=17, min_size=12, bold=True)
+        d.text((726, 584), join_fit, font=f_join, fill=(241, 245, 249, 255))
+
+        # 12. Bottom-right server pill (x=1046..1234, y=581)
+        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=180, start_size=16, min_size=11, bold=True)
+        d.text((1048, 582), bsrv_fit, font=f_bsrv, fill=(226, 232, 240, 255))
+
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, format="PNG")
+        buf.seek(0)
+        return buf
+
+    # Fallback jika profile_template.png tidak ditemukan
     W, H = 860, 320
     img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
     d = ImageDraw.Draw(img)
-
-    # Subtle cyber gradient & glow accents
-    for y in range(H):
-        r = int(10 + (y / H) * 10)
-        g = int(15 + (y / H) * 12)
-        b = int(28 + (y / H) * 24)
-        d.line([(0, y), (W, y)], fill=(r, g, b, 255))
-
-    d.rounded_rectangle((16, 16, W - 16, H - 16), radius=18, fill=(17, 24, 42, 245), outline=(56, 189, 248, 130), width=2)
-    d.rounded_rectangle((32, 32, 232, 288), radius=14, fill=(13, 20, 36, 255), outline=(38, 52, 82, 255), width=1)
-
-    # Avatar + glow ring
-    av_size = 132
-    ax, ay = 66, 54
-    d.ellipse((ax - 5, ay - 5, ax + av_size + 5, ay + av_size + 5), outline=(124, 58, 237, 255), width=4)
-    av = _make_circular_avatar(avatar_bytes, av_size)
-    img.paste(av, (ax, ay), av)
-
-    f_xl = _load_pil_font(28, bold=True)
-    f_lg = _load_pil_font(18, bold=True)
-    f_md = _load_pil_font(15, bold=True)
-    f_sm = _load_pil_font(13, bold=False)
-
-    # Level pill below avatar
-    d.rounded_rectangle((62, 206, 202, 242), radius=18, fill=(88, 28, 165, 255), outline=(167, 139, 250, 255), width=2)
-    lvl_txt = f"LEVEL {level}"
-    bbox = d.textbbox((0, 0), lvl_txt, font=f_lg)
-    tw = bbox[2] - bbox[0]
-    d.text((132 - tw // 2, 213), lvl_txt, font=f_lg, fill=(255, 255, 255, 255))
-
-    d.text((66, 254), f"Fish Skill Lv.{fish_level}", font=f_sm, fill=(148, 163, 184, 255))
-
-    # Right panel header
-    name_clean = (display_name or "Member")[:24]
-    d.text((260, 38), name_clean, font=f_xl, fill=(248, 250, 252, 255))
-    sub_line = title_str if title_str else "AETHERBOT MEMBER"
-    d.text((260, 74), sub_line[:48], font=f_sm, fill=(56, 189, 248, 255))
-
-    # XP / Level progress bar
-    bx0, by0, bx1, by1 = 260, 108, 822, 128
-    d.rounded_rectangle((bx0, by0, bx1, by1), radius=10, fill=(30, 41, 59, 255))
-    pct_clamped = max(0.04, min(1.0, float(progress_pct)))
-    fill_w = int((bx1 - bx0) * pct_clamped)
-    d.rounded_rectangle((bx0, by0, bx0 + fill_w, by1), radius=10, fill=(56, 189, 248, 255))
-    d.text((260, 134), f"Progress Level Berikutnya: {int(progress_pct * 100)}%", font=f_sm, fill=(148, 163, 184, 255))
-
-    # 3 Stat boxes
-    stats = [
-        ("TOTAL AETH CASH", total_cash_str, (34, 197, 94, 255)),
-        ("TOTAL VOICE TIME", total_voice_str, (56, 189, 248, 255)),
-        ("PARTNER / STATUS", partner_str if partner_str else "Single", (244, 114, 182, 255)),
-    ]
-    sw = 176
-    sgap = 15
-    for i, (lbl, val, col) in enumerate(stats):
-        sx0 = 260 + i * (sw + sgap)
-        sy0, sx1, sy1 = 172, sx0 + sw, 272
-        d.rounded_rectangle((sx0, sy0, sx1, sy1), radius=12, fill=(13, 20, 36, 255), outline=(38, 52, 82, 255), width=1)
-        d.text((sx0 + 14, sy0 + 14), lbl, font=f_sm, fill=(148, 163, 184, 255))
-        d.text((sx0 + 14, sy0 + 46), str(val)[:18], font=f_md, fill=col)
-
-    d.text((260, 282), "ΛΞTHERBØT  •  PROFILE CARD", font=f_sm, fill=(100, 116, 139, 255))
-
+    d.rounded_rectangle((16, 16, W - 16, H - 16), radius=18, fill=(17, 24, 42, 245), outline=(124, 58, 237, 180), width=2)
+    av = _make_circular_avatar(avatar_bytes, 128)
+    img.paste(av, (52, 56), av)
+    d.text((220, 40), (display_name or "Member")[:24], font=_load_pil_font(28, bold=True), fill=(248, 250, 252, 255))
+    d.text((220, 82), f'"{bio_text or "AETHERBOT MEMBER"}"'[:45], font=_load_pil_font(15), fill=(56, 189, 248, 255))
+    d.text((220, 130), f"Level {level}  •  {total_cash_str}  •  {total_voice_str}", font=_load_pil_font(16, bold=True), fill=(226, 232, 240, 255))
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
