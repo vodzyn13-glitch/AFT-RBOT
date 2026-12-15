@@ -2292,6 +2292,12 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
         (int(860 * scale), int(380 * scale), 0.8),
     ]
 
+    # Buat palet 256 warna bersama yang memberi bobot ekstra pada warna asli avatar agar foto profil tidak jadi abu-abu
+    av_crop = base_rgba.crop((max(0, cx - r_in), max(0, cy - r_in), min(W, cx + r_in), min(H, cy + r_in))).convert("RGB")
+    pal_canvas = base_rgba.convert("RGB").copy()
+    pal_canvas.paste(av_crop.resize((360, 360), Image.Resampling.BILINEAR), (0, 0))
+    shared_palette = pal_canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+
     frames = []
     n_frames = 8
     for f_idx in range(n_frames):
@@ -2328,7 +2334,7 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
             od.ellipse((sx - 2, sy - 2, sx + 2, sy + 2), fill=(255, 255, 255, sa))
 
         composed = Image.alpha_composite(fr, ov).convert("RGB")
-        frames.append(composed.convert("P", palette=Image.Palette.ADAPTIVE))
+        frames.append(composed.quantize(palette=shared_palette, dither=Image.Dither.FLOYDSTEINBERG))
 
     buf = io.BytesIO()
     frames[0].save(
