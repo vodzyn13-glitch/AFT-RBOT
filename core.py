@@ -59,92 +59,10 @@ VOICE_DAILY_CAP = 1500
 # Shop Constants (Configurable defaults)
 SHOP_DURATIONS = (1, 3, 7, 30)
 
-SHOP_ITEMS = {
-    "custom_role": {
-        "name": "Custom Role",
-        "emoji": "👑",
-        "description": "Role eksklusif pribadi dengan nama kustom di server ini.",
-        "input_label": "Nama Role (maks 50 karakter)",
-        "input_placeholder": "Contoh: Cyber Phantom",
-        "requires_input": True,
-    },
-    "role_color": {
-        "name": "Role Color",
-        "emoji": "🎨",
-        "description": "Role warna hex kustom (#RRGGBB) untuk tampilan nama Anda.",
-        "input_label": "Kode Warna Hex (#RRGGBB)",
-        "input_placeholder": "Contoh: #7C3AED",
-        "requires_input": True,
-    },
-    "private_voice": {
-        "name": "Private Voice Channel",
-        "emoji": "🔊",
-        "description": "Voice channel pribadi khusus Anda & Admin server.",
-        "input_label": "Nama Voice Channel (maks 50 karakter)",
-        "input_placeholder": "Contoh: VIP Lounge",
-        "requires_input": True,
-    },
-    "private_text": {
-        "name": "Private Text Channel",
-        "emoji": "💬",
-        "description": "Text channel pribadi khusus Anda & Admin server.",
-        "input_label": "Nama Text Channel (maks 50 karakter)",
-        "input_placeholder": "Contoh: cyber-vault",
-        "requires_input": True,
-    },
-    "custom_nickname": {
-        "name": "Custom Nickname",
-        "emoji": "🪪",
-        "description": "Ubah nickname Anda di server ini selama masa aktif.",
-        "input_label": "Nickname Baru (maks 32 karakter)",
-        "input_placeholder": "Contoh: ⚡ CyberAce",
-        "requires_input": True,
-    },
-    "voice_booster": {
-        "name": "Voice Cash Booster 2x",
-        "emoji": "⚡",
-        "description": "Pendapatan Voice Reward jadi 2x lipat (200 AETH / 30 menit).",
-        "input_label": "",
-        "input_placeholder": "",
-        "requires_input": False,
-    },
-    "profile_title": {
-        "name": "Custom Profile Title",
-        "emoji": "🏷️",
-        "description": "Pasang gelar/status custom yang tampil di kartu !profile.",
-        "input_label": "Gelar Profile (maks 40 karakter)",
-        "input_placeholder": "Contoh: Sultan AETH",
-        "requires_input": True,
-    },
-    "lucky_charm": {
-        "name": "Lucky Charm (+5% Game)",
-        "emoji": "🍀",
-        "description": "Tambah +5% peluang menang di semua mini games selama aktif.",
-        "input_label": "",
-        "input_placeholder": "",
-        "requires_input": False,
-    },
-    "vip_role": {
-        "name": "Role VIP / Priority",
-        "emoji": "🎟️",
-        "description": "Dapatkan Role VIP eksklusif server selama masa aktif.",
-        "input_label": "",
-        "input_placeholder": "",
-        "requires_input": False,
-    },
-}
+# Kosong sementara — siap diisi item shop server baru
+SHOP_ITEMS = {}
 
-DEFAULT_SHOP_PRICES = {
-    "custom_role": {1: 5000, 3: 12500, 7: 25000, 30: 75000},
-    "role_color": {1: 2500, 3: 6500, 7: 13000, 30: 40000},
-    "private_voice": {1: 15000, 3: 37500, 7: 75000, 30: 225000},
-    "private_text": {1: 10000, 3: 25000, 7: 50000, 30: 150000},
-    "custom_nickname": {1: 2000, 3: 5000, 7: 10000, 30: 30000},
-    "voice_booster": {1: 3000, 3: 7500, 7: 15000, 30: 45000},
-    "profile_title": {1: 1500, 3: 4000, 7: 8000, 30: 25000},
-    "lucky_charm": {1: 4000, 3: 10000, 7: 20000, 30: 60000},
-    "vip_role": {1: 6000, 3: 15000, 7: 30000, 30: 90000},
-}
+DEFAULT_SHOP_PRICES = {}
 
 # Cyber Royal Purple Theme
 ECON_COLOR_PRIMARY = discord.Color.from_rgb(88, 28, 165)
@@ -2238,13 +2156,112 @@ class ShopInputModal(discord.ui.Modal):
         await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
 
 
+class _ShopItemSelect(discord.ui.Select):
+    def __init__(self):
+        options = [
+            discord.SelectOption(
+                label=meta["name"],
+                value=key,
+                emoji=meta["emoji"],
+                description=meta["description"][:80]
+            )
+            for key, meta in SHOP_ITEMS.items()
+        ]
+        super().__init__(placeholder="1. Pilih Item Shop...", options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        self.view.selected_item = self.values[0]
+        await interaction.response.defer()
+
+
+class _ShopDurationSelect(discord.ui.Select):
+    def __init__(self):
+        options = [
+            discord.SelectOption(label="1 Hari", value="1", emoji="⏱️"),
+            discord.SelectOption(label="3 Hari", value="3", emoji="⏱️"),
+            discord.SelectOption(label="7 Hari", value="7", emoji="⏱️"),
+            discord.SelectOption(label="30 Hari", value="30", emoji="⏱️"),
+        ]
+        super().__init__(placeholder="2. Pilih Masa Aktif...", options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        self.view.selected_duration = int(self.values[0])
+        await interaction.response.defer()
+
+
+class _ShopBuyButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="Beli / Perpanjang", style=discord.ButtonStyle.primary, emoji="🛒")
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ShopCatalogView = self.view
+        if not view.selected_item or view.selected_item not in SHOP_ITEMS:
+            return await interaction.response.send_message(
+                "🛍️ Shop server sedang kosong, belum ada item yang bisa dibeli.",
+                ephemeral=True
+            )
+        if not is_shop_item_enabled(view.guild_id, view.selected_item):
+            return await interaction.response.send_message(
+                f"⚠️ Item **{SHOP_ITEMS[view.selected_item]['name']}** sedang dinonaktifkan oleh Admin.",
+                ephemeral=True
+            )
+        if not SHOP_ITEMS[view.selected_item].get("requires_input", True):
+            confirm_embed = build_confirm_embed(
+                interaction.guild, interaction.user, view.selected_item, view.selected_duration, None
+            )
+            confirm_view = ShopConfirmView(
+                view.author_id, view.guild_id, view.selected_item, view.selected_duration, None
+            )
+            return await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
+        modal = ShopInputModal(view.author_id, view.guild_id, view.selected_item, view.selected_duration)
+        await interaction.response.send_modal(modal)
+
+
+class _ShopRingSelect(discord.ui.Select):
+    def __init__(self):
+        options = [
+            discord.SelectOption(
+                label=f"{MARRIAGE_RINGS[k]['name']} ({format_cash(MARRIAGE_RINGS[k]['price'])})",
+                value=k,
+                emoji=get_ring_display_emoji(k),
+                description=_format_ring_effects(MARRIAGE_RINGS[k])[:95],
+            )
+            for k in MARRIAGE_RING_ORDER
+        ]
+        super().__init__(placeholder="💍 Pilih cincin untuk lihat detail & cara beli...", options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        r_key = self.values[0]
+        r = MARRIAGE_RINGS[r_key]
+        r_em = get_ring_display_emoji(r_key)
+        embed = make_econ_embed(
+            f"{r_em} {r['name'].upper()}",
+            (
+                f"**Kode:** `{r_key}` • **Harga:** **{format_cash(r['price'])}**\n"
+                f"**Bentuk:** `{r['art']}`\n"
+                f"**Efek Aktif (Berdua):** {_format_ring_effects(r)}\n\n"
+                f"Cara pakai:\n"
+                f"• Lamar pasangan baru: `!marry @pasangan {r_key}`\n"
+                f"• Upgrade cincin pasangan: `!upgradering {r_key}`"
+            ),
+            color=ECON_COLOR_ACCENT,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
 class ShopCatalogView(discord.ui.View):
     def __init__(self, author_id: int, guild_id: int):
         super().__init__(timeout=120)
         self.author_id = author_id
         self.guild_id = guild_id
-        self.selected_item = "custom_role"
+        self.selected_item = next(iter(SHOP_ITEMS), None)
         self.selected_duration = 1
+        if SHOP_ITEMS:
+            self.add_item(_ShopItemSelect())
+            self.add_item(_ShopDurationSelect())
+            self.add_item(_ShopBuyButton())
+        else:
+            self.add_item(_ShopRingSelect())
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -2255,56 +2272,29 @@ class ShopCatalogView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.select(
-        placeholder="1. Pilih Item Shop...",
-        options=[
-            discord.SelectOption(
-                label=meta["name"],
-                value=key,
-                emoji=meta["emoji"],
-                description=meta["description"][:80]
-            )
-            for key, meta in SHOP_ITEMS.items()
-        ]
-    )
-    async def select_item(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.selected_item = select.values[0]
-        await interaction.response.defer()
-
-    @discord.ui.select(
-        placeholder="2. Pilih Masa Aktif...",
-        options=[
-            discord.SelectOption(label="1 Hari", value="1", emoji="⏱️"),
-            discord.SelectOption(label="3 Hari", value="3", emoji="⏱️"),
-            discord.SelectOption(label="7 Hari", value="7", emoji="⏱️"),
-            discord.SelectOption(label="30 Hari", value="30", emoji="⏱️"),
-        ]
-    )
-    async def select_duration(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.selected_duration = int(select.values[0])
-        await interaction.response.defer()
-
-    @discord.ui.button(label="Beli / Perpanjang", style=discord.ButtonStyle.primary, emoji="🛒")
-    async def buy_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not is_shop_item_enabled(self.guild_id, self.selected_item):
-            return await interaction.response.send_message(
-                f"⚠️ Item **{SHOP_ITEMS[self.selected_item]['name']}** sedang dinonaktifkan oleh Admin.",
-                ephemeral=True
-            )
-        if not SHOP_ITEMS[self.selected_item].get("requires_input", True):
-            confirm_embed = build_confirm_embed(
-                interaction.guild, interaction.user, self.selected_item, self.selected_duration, None
-            )
-            confirm_view = ShopConfirmView(
-                self.author_id, self.guild_id, self.selected_item, self.selected_duration, None
-            )
-            return await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
-        modal = ShopInputModal(self.author_id, self.guild_id, self.selected_item, self.selected_duration)
-        await interaction.response.send_modal(modal)
-
 
 def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
     acc = get_econ_account(member.id)
+    if not SHOP_ITEMS:
+        embed = make_econ_embed(
+            "💍 ΛΞTHERBØT • AETH RING SHOP",
+            (
+                f"Wallet Anda: **{format_cash(acc['wallet'])}**\n"
+                f"Pilih cincin di dropdown bawah untuk detail lengkap, lalu gunakan `!marry @pasangan <kode>` atau `!upgradering <kode>`."
+            ),
+            color=ECON_COLOR_PRIMARY
+        )
+        for k in MARRIAGE_RING_ORDER:
+            r = MARRIAGE_RINGS[k]
+            r_em = get_ring_display_emoji(k)
+            embed.add_field(
+                name=f"{r_em} {r['name']} (`{k}`) — {format_cash(r['price'])}",
+                value=f"`{r['shape']}` • {_format_ring_effects(r)}",
+                inline=False
+            )
+        embed.set_footer(text="ΛΞTHERBØT • Gunakan !rings untuk katalog visual & !marry @user untuk melamar")
+        return embed
+
     embed = make_econ_embed(
         "✦ ΛΞTHERBØT • AETH CASH SHOP",
         (
@@ -2631,6 +2621,36 @@ def get_user_daily_quests(user_id: int) -> list[dict]:
 # =========================================
 
 MARRIAGE_RINGS = {
+    "copper": {
+        "name": "Copper Promise Ring",
+        "emoji": "🥉",
+        "price": 10000,
+        "shape": "○ Warm Copper Band",
+        "art": "╭──( ○ )──╮  Cincin Tembaga Klasik Sederhana",
+        "daily_work_pct": 3,
+        "voice_pct": 0,
+        "game_win_pct": 0,
+    },
+    "jade": {
+        "name": "Jade Harmony Ring",
+        "emoji": "💚",
+        "price": 25000,
+        "shape": "◇ Jade Leaf Cut",
+        "art": "╭──( ◇ )──╮  Cincin Giok Hijau Harmonis",
+        "daily_work_pct": 5,
+        "voice_pct": 2,
+        "game_win_pct": 0,
+    },
+    "rose": {
+        "name": "Rose Quartz Ring",
+        "emoji": "🌸",
+        "price": 50000,
+        "shape": "❀ Blossom Rose Gem",
+        "art": "╭─❀( ✿ )❀─╮  Cincin Kuarsa Mawar Romantis",
+        "daily_work_pct": 8,
+        "voice_pct": 5,
+        "game_win_pct": 1,
+    },
     "silver": {
         "name": "Silver Promise Ring",
         "emoji": "💍",
@@ -2638,12 +2658,8 @@ MARRIAGE_RINGS = {
         "shape": "◯ Silvery Cyber Band",
         "art": "╭──( ◯ )──╮  Cincin Perak Berukir Neon",
         "daily_work_pct": 10,
-        "voice_pct": 0,
-        "game_win_pct": 0,
-        "rpg_atk": 5,
-        "rpg_def": 5,
-        "rpg_hp": 0,
-        "rpg_crit": 0,
+        "voice_pct": 8,
+        "game_win_pct": 2,
     },
     "amethyst": {
         "name": "Amethyst Cyber Ring",
@@ -2652,12 +2668,8 @@ MARRIAGE_RINGS = {
         "shape": "◈ Amethyst Hex Cut",
         "art": "╭──( ◈ )──╮  Permata Hex Ungu Bercahaya",
         "daily_work_pct": 20,
-        "voice_pct": 10,
-        "game_win_pct": 0,
-        "rpg_atk": 12,
-        "rpg_def": 10,
-        "rpg_hp": 0,
-        "rpg_crit": 0,
+        "voice_pct": 12,
+        "game_win_pct": 3,
     },
     "obsidian": {
         "name": "Obsidian Eclipse Ring",
@@ -2667,11 +2679,7 @@ MARRIAGE_RINGS = {
         "art": "╭─◈( ❖ )◈─╮  Cincin Hitam Berlian Ganda",
         "daily_work_pct": 35,
         "voice_pct": 20,
-        "game_win_pct": 3,
-        "rpg_atk": 22,
-        "rpg_def": 18,
-        "rpg_hp": 40,
-        "rpg_crit": 0,
+        "game_win_pct": 4,
     },
     "celestial": {
         "name": "Celestial Starlight Ring",
@@ -2682,10 +2690,6 @@ MARRIAGE_RINGS = {
         "daily_work_pct": 50,
         "voice_pct": 35,
         "game_win_pct": 5,
-        "rpg_atk": 35,
-        "rpg_def": 28,
-        "rpg_hp": 80,
-        "rpg_crit": 5,
     },
     "eternal": {
         "name": "Eternal Royal Crown Ring",
@@ -2696,14 +2700,30 @@ MARRIAGE_RINGS = {
         "daily_work_pct": 75,
         "voice_pct": 50,
         "game_win_pct": 8,
-        "rpg_atk": 55,
-        "rpg_def": 45,
-        "rpg_hp": 150,
-        "rpg_crit": 10,
+    },
+    "mythic": {
+        "name": "Mythic Infinity Ring",
+        "emoji": "💎",
+        "price": 5000000,
+        "shape": "∞ Astral Infinity Prism",
+        "art": "✧══( ∞ )══✧  Cincin Prisma Tak Terbatas",
+        "daily_work_pct": 120,
+        "voice_pct": 85,
+        "game_win_pct": 12,
     },
 }
 
-MARRIAGE_RING_ORDER = ["silver", "amethyst", "obsidian", "celestial", "eternal"]
+MARRIAGE_RING_ORDER = [
+    "copper",
+    "jade",
+    "rose",
+    "silver",
+    "amethyst",
+    "obsidian",
+    "celestial",
+    "eternal",
+    "mythic",
+]
 
 
 def _get_marriage_ring(user_id: int, db=None) -> dict | None:
@@ -2722,9 +2742,9 @@ def _get_marriage_ring(user_id: int, db=None) -> dict | None:
 
 
 def get_ring_display_emoji(ring_key: str) -> str:
-    """Ambil emotikon cincin: cincin paling murah ('silver') emot biasa, lainnya emot sistem beranimasi."""
+    """Ambil emotikon cincin: cincin starter memakai emot biasa, tier atas memakai emot sistem beranimasi."""
     fallback = MARRIAGE_RINGS.get(ring_key, {}).get("emoji", "💍")
-    if ring_key == "silver":
+    if ring_key in {"copper", "silver"}:
         return fallback
     try:
         from streak_emojis import get_ring_emoji
@@ -2739,17 +2759,6 @@ def _format_ring_effects(ring: dict) -> str:
         parts.append(f"+{ring['voice_pct']}% Voice Cash")
     if ring.get("game_win_pct", 0) > 0:
         parts.append(f"+{ring['game_win_pct']}% Peluang Game")
-    rpg_bits = []
-    if ring.get("rpg_atk", 0):
-        rpg_bits.append(f"+{ring['rpg_atk']} ATK")
-    if ring.get("rpg_def", 0):
-        rpg_bits.append(f"+{ring['rpg_def']} DEF")
-    if ring.get("rpg_hp", 0):
-        rpg_bits.append(f"+{ring['rpg_hp']} HP")
-    if ring.get("rpg_crit", 0):
-        rpg_bits.append(f"+{ring['rpg_crit']}% CRIT")
-    if rpg_bits:
-        parts.append("RPG: " + ", ".join(rpg_bits))
     return " • ".join(parts)
 
 
@@ -2810,11 +2819,15 @@ async def _animate_embed_frames(ctx, frames: list[discord.Embed], final_embed: d
 
 
 RING_GIF_THEMES = {
+    "copper": {"bg1": (24, 14, 10), "bg2": (68, 36, 22), "ring": (217, 142, 95), "gem": (251, 191, 146), "glow": (180, 105, 65)},
+    "jade": {"bg1": (8, 24, 18), "bg2": (18, 64, 44), "ring": (134, 239, 172), "gem": (52, 211, 153), "glow": (16, 185, 129)},
+    "rose": {"bg1": (28, 10, 22), "bg2": (74, 22, 52), "ring": (251, 207, 232), "gem": (244, 114, 182), "glow": (236, 72, 153)},
     "silver": {"bg1": (12, 16, 30), "bg2": (34, 46, 78), "ring": (203, 213, 225), "gem": (125, 211, 252), "glow": (148, 163, 184)},
     "amethyst": {"bg1": (16, 8, 32), "bg2": (56, 20, 96), "ring": (216, 180, 254), "gem": (192, 132, 252), "glow": (168, 85, 247)},
     "obsidian": {"bg1": (10, 8, 16), "bg2": (42, 12, 34), "ring": (161, 161, 170), "gem": (244, 63, 94), "glow": (190, 24, 93)},
     "celestial": {"bg1": (8, 16, 38), "bg2": (24, 44, 98), "ring": (186, 230, 253), "gem": (253, 224, 71), "glow": (56, 189, 248)},
     "eternal": {"bg1": (24, 12, 28), "bg2": (76, 34, 24), "ring": (253, 224, 71), "gem": (244, 114, 182), "glow": (250, 204, 21)},
+    "mythic": {"bg1": (14, 8, 34), "bg2": (38, 18, 84), "ring": (165, 243, 252), "gem": (232, 121, 249), "glow": (56, 189, 248)},
 }
 
 
@@ -3578,12 +3591,12 @@ HELP_CATEGORIES = [
         "deposit", "withdraw", "send", "richest",
         "gamestats", "transactions"
     ]),
-    ("games", "🎮 Mini Games, RPG & War", "Mini games, trivia, cash drop, pet, battle monster & PvP war.", [
+    ("games", "🎮 Mini Games", "Mini games seru, trivia & cash drop.", [
         "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
-        "trivia", "drop", "rpg", "pet", "battle", "war"
+        "trivia", "drop"
     ]),
-    ("shop", "🛍️ AETH Shop", "Toko item eksklusif berjangka waktu dan manajemen inventaris.", [
-        "shop", "buy", "inventory", "shopadmin"
+    ("shop", "🛍️ AETH Shop", "Toko item eksklusif dan manajemen inventaris.", [
+        "shop", "buy", "inventory"
     ]),
     ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, cincin nikah, level reward, ticket, dan giveaway.", [
         "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce", "streak",
@@ -3595,7 +3608,7 @@ HELP_CATEGORIES = [
         "buildserver", "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
     ]),
     ("admin_owner", "🛡️ Admin & Owner Server", "Pengaturan ekonomi admin, pengumuman server, moderasi, builder, dan manajemen server oleh Admin & Owner Server.", [
-        "econadmin", "announceupdate", "updatechannel", "shopadmin", "ticketadmin",
+        "econadmin", "announceupdate", "updatechannel", "ticketadmin",
         "levelreward", "rolepanel", "tempvoice", "serverstats", "suggestadmin",
         "buildserver", "stylechannels", "voicerole", "autodetect", "modstats", "strikes",
         "modhistory", "resetstrike", "welcome", "goodbye", "intro"
@@ -3715,10 +3728,6 @@ HELP_COMMAND_INPUTS = {
     ],
     "upgradering": [
         ("kode_cincin", "Kode Cincin Baru (amethyst/obsidian/celestial/eternal)", "Contoh: obsidian", True, 30),
-    ],
-    "war": [
-        ("lawan", "Lawan War (@username atau User ID)", "Contoh: @teman", True, 60),
-        ("taruhan", "Taruhan (0 untuk duel gratis)", "0", False, 30),
     ],
     "blacklistserver": [
         ("guild_id", "Server ID (kosongkan untuk server ini)", "Contoh: 123456789012345678", False, 30),
@@ -3848,10 +3857,6 @@ async def _execute_help_command(
         elif cmd_name == "remotebots":
             gid = (inputs.get("guild_id") or "").strip() or None
             args = [gid]
-        elif cmd_name == "war":
-            opp = await commands.MemberConverter().convert(orig_ctx, inputs["lawan"])
-            bet_raw = (inputs.get("taruhan") or "0").strip() or "0"
-            args = [opp, bet_raw]
         elif cmd_name == "buy":
             dur = int(inputs["durasi"])
             val = (inputs.get("nilai") or "").strip()
@@ -4051,60 +4056,11 @@ def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[
     return results[:25]
 
 
-class BattleDifficultyButton(discord.ui.Button):
-    def __init__(self, orig_ctx: commands.Context, diff_key: str, label: str, style: discord.ButtonStyle):
-        super().__init__(label=label, style=style)
-        self.orig_ctx = orig_ctx
-        self.diff_key = diff_key
-
-    async def callback(self, interaction: discord.Interaction):
-        if interaction.user.id != self.orig_ctx.author.id:
-            return await interaction.response.send_message(
-                "Tombol battle ini hanya untuk pengguna yang memanggilnya.",
-                ephemeral=True
-            )
-        cmd = self.orig_ctx.bot.get_command("battle")
-        if cmd is None:
-            return await interaction.response.send_message("❌ Command `!battle` tidak ditemukan.", ephemeral=True)
-        await interaction.response.send_message(
-            f"⚔️ Memulai `!battle {self.diff_key}`...",
-            ephemeral=True
-        )
-        try:
-            await self.orig_ctx.invoke(cmd, kesulitan=self.diff_key)
-        except Exception as err:
-            logger.exception("Error executing battle %s", self.diff_key)
-            await self.orig_ctx.send(f"⚠️ Gagal menjalankan `!battle {self.diff_key}`: {err}")
-
-
-class BattleDifficultyView(discord.ui.View):
-    def __init__(self, orig_ctx: commands.Context):
-        super().__init__(timeout=120)
-        self.add_item(BattleDifficultyButton(orig_ctx, "easy", "🟢 Easy", discord.ButtonStyle.success))
-        self.add_item(BattleDifficultyButton(orig_ctx, "medium", "🟡 Medium", discord.ButtonStyle.primary))
-        self.add_item(BattleDifficultyButton(orig_ctx, "hard", "🔴 Hard", discord.ButtonStyle.danger))
-        self.add_item(BattleDifficultyButton(orig_ctx, "boss", "👑 Boss", discord.ButtonStyle.secondary))
-
-
 async def _trigger_help_command_action(
     interaction: discord.Interaction,
     orig_ctx: commands.Context,
     cmd_name: str,
 ):
-    if cmd_name == "battle":
-        embed = discord.Embed(
-            title="⚔️ PILIH TINGKATAN BATTLE",
-            description=(
-                "Klik salah satu tingkatan monster di bawah untuk langsung bertarung:\n"
-                "• **🟢 Easy** — Monster pemula (HP ~110–130)\n"
-                "• **🟡 Medium** — Monster menengah (HP ~240–280)\n"
-                "• **🔴 Hard** — Monster berat (HP ~480–540)\n"
-                "• **👑 Boss** — Void Leviathan (HP 950)"
-            ),
-            color=discord.Color.from_rgb(125, 70, 210),
-        )
-        return await interaction.response.send_message(embed=embed, view=BattleDifficultyView(orig_ctx), ephemeral=True)
-
     if cmd_name in HELP_COMMAND_INPUTS:
         modal = HelpCommandModal(orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
         return await interaction.response.send_modal(modal)
@@ -4119,7 +4075,7 @@ class HelpSearchResultSelect(discord.ui.Select):
             discord.SelectOption(
                 label=f"!{name}",
                 value=name,
-                emoji="⚔️" if name == "battle" else ("📝" if name in HELP_COMMAND_INPUTS else "⚡"),
+                emoji="📝" if name in HELP_COMMAND_INPUTS else "⚡",
                 description=f"[{cat[:22]}] {desc}"[:100]
             )
             for name, cat, desc in matches[:25]
@@ -4161,7 +4117,7 @@ class HelpSearchModal(discord.ui.Modal, title="🔍 Cari Fitur & Command ΛΞTHE
         matches = _search_help_commands(self.bot_instance, query)
         if not matches:
             return await interaction.response.send_message(
-                f"❌ Tidak ada command yang cocok dengan **`{query}`**. Coba kata kunci lain seperti `shop`, `voice`, `daily`, atau `rpg`.",
+                f"❌ Tidak ada command yang cocok dengan **`{query}`**. Coba kata kunci lain seperti `shop`, `voice`, `daily`, atau `marry`.",
                 ephemeral=True
             )
 
@@ -4216,8 +4172,8 @@ class HelpSearchButton(discord.ui.Button):
 
 class HelpCommandButton(discord.ui.Button):
     def __init__(self, cmd_name: str, row: int):
-        emoji = "⚔️" if cmd_name == "battle" else ("📝" if cmd_name in HELP_COMMAND_INPUTS else "⚡")
-        style = discord.ButtonStyle.primary if cmd_name == "battle" else discord.ButtonStyle.secondary
+        emoji = "📝" if cmd_name in HELP_COMMAND_INPUTS else "⚡"
+        style = discord.ButtonStyle.secondary
         super().__init__(label=f"!{cmd_name}", emoji=emoji, style=style, row=row)
         self.cmd_name = cmd_name
 
@@ -4393,7 +4349,7 @@ SHORT_COMMAND_ALIASES = {
     "by": "buy",
     "i": "inventory",
     "inv": "inventory",
-    # Mini Games & RPG
+    # Mini Games
     "cf": "coinflip",
     "dc": "dice",
     "rl": "roulette",
@@ -4402,11 +4358,6 @@ SHORT_COMMAND_ALIASES = {
     "du": "duel",
     "tr": "trivia",
     "dr": "drop",
-    "bt": "battle",
-    "ht": "battle",
-    "wr": "war",
-    "rp": "rpg",
-    "pt": "pet",
     # Couple
     "rn": "rings",
     "mr": "marry",
@@ -4427,7 +4378,6 @@ SHORT_COMMAND_ALIASES = {
     "ss": "serverstats",
     # Admin / Dev
     "ea": "econadmin",
-    "sa": "shopadmin",
     "ad": "autodetect",
     "ds": "devsettings",
     "bs": "buildserver",
@@ -4506,4 +4456,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+            ]
