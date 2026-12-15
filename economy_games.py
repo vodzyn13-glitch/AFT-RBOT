@@ -2733,17 +2733,7 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
     if rows is None:
         rows, _, alert_ch_id = fetch_stock_market_data(guild)
 
-    embed = make_econ_embed(
-        "📈 AETH STOCK EXCHANGE • LIVE MARKET",
-        (
-            f"Grafik aktif: **`{focus_sym}`** (klik tombol ticker di bawah untuk ganti grafik candlestick).\n"
-            "Harga bergerak otomatis tiap **10 menit** (Volatility + Trend + **aktivitas riil server**). "
-            "(transaksi, user voice, mini games, couple) + permintaan investor.\n"
-            "Beli/jual: `!trade buy <KODE> <jumlah>` • `!trade sell <KODE> <jumlah|all>` (atau `!stock buy/sell`)"
-        ),
-        color=ECON_COLOR_PRIMARY,
-    )
-
+    ticker_lines = []
     for r in rows:
         sym = r["symbol"]
         meta = STOCK_DEFS.get(sym, {})
@@ -2754,34 +2744,33 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
         pct = (diff / max(1, prev_p)) * 100.0
         if diff > 0:
             t_emo = get_stock_trend_emoji("up")
-            trend = f"{t_emo} **+{pct:.1f}%** (+{format_cash(diff)})"
+            pct_str = f"+{pct:.1f}%"
         elif diff < 0:
             t_emo = get_stock_trend_emoji("down")
-            trend = f"{t_emo} **{pct:.1f}%** ({format_cash(diff)})"
+            pct_str = f"{pct:.1f}%"
         else:
             t_emo = get_stock_trend_emoji("flat")
-            trend = f"{t_emo} **0.0%** (Stabil)"
-        marker = " 🔹" if sym == focus_sym else ""
+            pct_str = "0.0%"
         tb = float(r.get("trend_bias") or 0.0)
-        regime_str = "🐂 Bullish" if tb > 0.005 else ("🐻 Bearish" if tb < -0.005 else "⚖️ Sideways")
-        embed.add_field(
-            name=f"{emoji} {sym}{marker} — {r['name']}",
-            value=(
-                f"💰 Harga: **{format_cash(cur_p)}** / lembar\n"
-                f"📊 Tren: {trend} • `{regime_str}`\n"
-                f"🏭 Sektor: *{r['sector']}*"
-            ),
-            inline=True,
+        regime_str = "Bullish" if tb > 0.005 else ("Bearish" if tb < -0.005 else "Sideways")
+        active_tag = " ◀" if sym == focus_sym else ""
+        ticker_lines.append(
+            f"{emoji} **`{sym:<5}`**{active_tag} │ **{format_cash(cur_p)}** │ {t_emo} `{pct_str:>6}` │ *{regime_str}*"
         )
 
-    if guild is not None:
-        notif_str = f"<#{alert_ch_id}>" if alert_ch_id else "Belum diset (`!stock channel #channel`)"
-        embed.add_field(name="🔔 Broadcast FOMO Otomatis", value=notif_str, inline=False)
-
+    notif_line = f"<#{alert_ch_id}>" if alert_ch_id else "Belum diset (`!stock channel #ch`)"
+    embed = make_econ_embed(
+        f"📈 AETH STOCK EXCHANGE • CHART: {focus_sym}",
+        (
+            "\n".join(ticker_lines)
+            + "\n\n**Trade:** `!trade buy <KODE> <jml>` • `!trade sell <KODE> <jml|all>`\n"
+            + f"**Broadcast FOMO:** {notif_line}"
+        ),
+        color=0x0F172A,
+    )
     embed.set_image(url="attachment://stock_market.gif")
-    embed.set_footer(text="ΛΞTHERBØT • Stock Exchange • Candlestick & Trendline Live")
+    embed.set_footer(text="ΛΞTHERBØT • Live Candlestick + MA5 • Update tiap 10 menit")
     return embed
-
 
 def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AETH"):
     from streak_emojis import render_stock_market_gif
@@ -2793,7 +2782,7 @@ def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AE
     return embed, file
 
 
-def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
+def _build_portfolio_embed(user: discord.abc.User, page: int = 0, per_page: int = 3) -> tuple[discord.Embed, int]:
     from streak_emojis import get_stock_trend_emoji
 
     uid = str(user.id)
@@ -2809,10 +2798,13 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
         ).fetchall()
 
     if not rows:
-        return make_econ_embed(
-            f"💼 PORTOFOLIO • {user.display_name}",
-            "Portofolio saham masih kosong.\nMulai investasi dengan `!stock buy AETH 5`!",
-            color=ECON_COLOR_DARK,
+        return (
+            make_econ_embed(
+                f"💼 PORTOFOLIO • {user.display_name}",
+                "Portofolio saham masih kosong.\nMulai investasi dengan `!trade buy AETH 5`!",
+                color=ECON_COLOR_DARK,
+            ),
+            1,
         )
 
     total_val = 0
@@ -2826,13 +2818,17 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
     tot_pct = ((total_val - total_cost) / max(1.0, total_cost)) * 100.0
     tot_sign = "+" if tot_pnl >= 0 else ""
 
+    total_pages = max(1, (len(rows) + per_page - 1) // per_page)
+    page = max(0, min(page, total_pages - 1))
+    slice_rows = rows[page * per_page:(page + 1) * per_page]
+
     embed = make_econ_embed(
         f"💼 PORTOFOLIO SAHAM • {user.display_name}",
-        f"Menampilkan **{len(rows)} emiten** aktif. Jual cepat: `!trade sell <KODE> <jumlah|all>`",
+        f"**{len(rows)} emiten** aktif • Hal **{page + 1}/{total_pages}** • Jual: `!trade sell <KODE> <jml|all>`",
         color=ECON_COLOR_ACCENT if tot_pnl >= 0 else ECON_COLOR_DANGER,
     )
 
-    for idx, r in enumerate(rows):
+    for idx, r in enumerate(slice_rows):
         sym = r["symbol"]
         emoji = STOCK_DEFS.get(sym, {}).get("emoji", "📊")
         shares = int(r["shares"])
@@ -2844,12 +2840,12 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
         pnl_pct = ((val - cost) / max(1.0, cost)) * 100.0
         sign = "+" if pnl >= 0 else ""
         t_emo = get_stock_trend_emoji("up" if pnl >= 0 else "down")
-        divider = "\n────────────────────────" if idx < len(rows) - 1 else ""
+        divider = "\n────────────────────────" if idx < len(slice_rows) - 1 else ""
         embed.add_field(
             name=f"{emoji} {sym} — {r['name']} (`{shares}` lembar) {t_emo}",
             value=(
-                f"• Avg Beli: `{format_cash(int(round(avg_p)))}`  |  Harga Kini: `{format_cash(cur_p)}`\n"
-                f"• Nilai: **{format_cash(val)}**  |  P/L: **{sign}{format_cash(pnl)}** (`{sign}{pnl_pct:.1f}%`)"
+                f"• Avg Beli: `{format_cash(int(round(avg_p)))}`  │  Kini: `{format_cash(cur_p)}`\n"
+                f"• Nilai: **{format_cash(val)}**  │  P/L: **{sign}{format_cash(pnl)}** (`{sign}{pnl_pct:.1f}%`)"
                 f"{divider}"
             ),
             inline=False,
@@ -2857,7 +2853,40 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
 
     embed.add_field(name="💰 Total Nilai Portofolio", value=f"**{format_cash(total_val)}**", inline=True)
     embed.add_field(name="📈 Unrealized P/L", value=f"**{tot_sign}{format_cash(tot_pnl)}** (`{tot_sign}{tot_pct:.1f}%`)", inline=True)
-    return embed
+    return embed, total_pages
+
+
+class PortfolioView(discord.ui.View):
+    def __init__(self, target_user: discord.abc.User, page: int = 0, total_pages: int = 1):
+        super().__init__(timeout=180)
+        self.target_user = target_user
+        self.page = page
+        self.total_pages = total_pages
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        self.prev_btn.disabled = (self.page <= 0)
+        self.next_btn.disabled = (self.page >= self.total_pages - 1)
+
+    @discord.ui.button(label="Prev", style=discord.ButtonStyle.secondary, emoji="◀️")
+    async def prev_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = max(0, self.page - 1)
+        embed, self.total_pages = _build_portfolio_embed(self.target_user, page=self.page)
+        self._sync_buttons()
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="Refresh", style=discord.ButtonStyle.primary, emoji="🔄")
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed, self.total_pages = _build_portfolio_embed(self.target_user, page=self.page)
+        self._sync_buttons()
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary, emoji="▶️")
+    async def next_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = min(self.total_pages - 1, self.page + 1)
+        embed, self.total_pages = _build_portfolio_embed(self.target_user, page=self.page)
+        self._sync_buttons()
+        await interaction.response.edit_message(embed=embed, view=self)
 
 
 class _StockTickerButton(discord.ui.Button):
@@ -2899,8 +2928,8 @@ class StockMarketView(discord.ui.View):
 
     @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼", row=1)
     async def portfolio_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        embed = _build_portfolio_embed(interaction.user)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        embed, tot_pages = _build_portfolio_embed(interaction.user, page=0)
+        await interaction.response.send_message(embed=embed, view=PortfolioView(interaction.user, 0, tot_pages), ephemeral=True)
 
 
 @bot.group(name="stock", aliases=["saham", "stocks"], invoke_without_command=True)
@@ -3068,7 +3097,8 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
 async def stock_portfolio(ctx, member: discord.Member = None):
     """Lihat portofolio saham milikmu atau member lain."""
     target = member or ctx.author
-    await ctx.send(embed=_build_portfolio_embed(target))
+    embed, tot_pages = _build_portfolio_embed(target, page=0)
+    await ctx.send(embed=embed, view=PortfolioView(target, 0, tot_pages))
 
 
 @stock_group.command(name="channel", aliases=["ch", "notif"])
@@ -3325,11 +3355,38 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty} item** ({format_cash(bag_val)})", inline=True)
     embed.add_field(name="🏆 Total Tangkapan", value=f"**{total_caught:,}**", inline=True)
 
+    catch_file = None
+    if catch["rarity"] in ("rare", "epic", "mythic"):
+        try:
+            from streak_emojis import render_fish_catch_card_png
+            av_bytes = None
+            try:
+                av_bytes = await user.display_avatar.replace(size=128).read()
+            except Exception:
+                av_bytes = None
+            card_buf = render_fish_catch_card_png(
+                angler_name=user.display_name,
+                fish_name=catch["name"],
+                rarity=catch["rarity"],
+                sell_price_str=format_cash(catch["price"]),
+                rod_name=rod["name"],
+                skill_level=skill_level,
+                avatar_bytes=av_bytes,
+            )
+            card_buf.seek(0)
+            catch_file = discord.File(card_buf, filename="fish_catch.png")
+            embed.set_image(url="attachment://fish_catch.png")
+        except Exception:
+            catch_file = None
+
     view = FishView(user.id)
+    send_kw = {"embed": embed, "view": view}
+    if catch_file is not None:
+        send_kw["file"] = catch_file
     if is_inter:
-        await target_ctx_or_interaction.response.send_message(embed=embed, view=view)
+        await target_ctx_or_interaction.response.send_message(**send_kw)
     else:
-        await target_ctx_or_interaction.send(embed=embed, view=view)
+        await target_ctx_or_interaction.send(**send_kw)
 
 
 class FishView(discord.ui.View):
