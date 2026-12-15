@@ -1,0 +1,891 @@
+import asyncio
+import logging
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core import (
+    bot,
+    OWNER_USER_ID,
+    is_maintenance_mode,
+    make_maintenance_embed,
+    is_server_blacklisted,
+    get_server_blacklist_info,
+    make_blacklist_warning_embed,
+    is_auto_brand_enabled,
+    _apply_guild_brand_text,
+    _apply_guild_brand_kwargs,
+)
+
+logger = logging.getLogger("aetherbot")
+
+
+class _NoopTyping:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        return False
+
+
+class _SlashMessage:
+    def __init__(self, interaction: discord.Interaction, content: str):
+        self.id = interaction.id
+        self.author = interaction.user
+        self.guild = interaction.guild
+        self.channel = interaction.channel
+        self.content = content
+        self.mentions = []
+        self.role_mentions = []
+        self.channel_mentions = []
+        self.attachments = []
+        self.created_at = interaction.created_at
+
+    async def delete(self, *args, **kwargs):
+        return None
+
+
+class _SlashContext:
+    def __init__(
+        self,
+        bot_instance: commands.Bot,
+        interaction: discord.Interaction,
+        cmd_name: str,
+        command_obj: commands.Command | None,
+    ):
+        self.bot = bot_instance
+        self.interaction = interaction
+        self.guild = interaction.guild
+        self.channel = interaction.channel
+        self.author = interaction.user
+        self.command = command_obj
+        self.invoked_with = cmd_name
+        self.prefix = "/"
+        self.valid = command_obj is not None
+        self.message = _SlashMessage(interaction, f"/{cmd_name}")
+
+    def typing(self):
+        return _NoopTyping()
+
+    async def send(self, content=None, **kwargs):
+        kwargs.pop("reference", None)
+        kwargs.pop("mention_author", None)
+        delete_after = kwargs.pop("delete_after", None)
+
+        if self.guild is not None and is_auto_brand_enabled(self.guild.id):
+            if isinstance(content, str):
+                content = _apply_guild_brand_text(content, self.guild.name)
+            _apply_guild_brand_kwargs(kwargs, self.guild)
+
+        if not self.interaction.response.is_done():
+            await self.interaction.response.send_message(content=content, **kwargs)
+            msg = await self.interaction.original_response()
+        else:
+            msg = await self.interaction.followup.send(content=content, wait=True, **kwargs)
+
+        if delete_after and msg is not None:
+            async def _auto_del():
+                await asyncio.sleep(float(delete_after))
+                try:
+                    await msg.delete()
+                except discord.HTTPException:
+                    pass
+            asyncio.create_task(_auto_del())
+
+        return msg
+
+    async def reply(self, content=None, **kwargs):
+        return await self.send(content=content, **kwargs)
+
+    async def invoke(self, cmd, *args, **kwargs):
+        return await cmd(self, *args, **kwargs)
+
+
+async def _run_prefix_command(
+    interaction: discord.Interaction,
+    qualified_name: str,
+    *args,
+    defer: bool = True,
+    ephemeral_defer: bool = False,
+    **kwargs,
+):
+    if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+        if not interaction.response.is_done():
+            return await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
+        return
+
+    if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
+        info = get_server_blacklist_info(interaction.guild_id)
+        if not interaction.response.is_done():
+            return await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+        return
+
+    cmd = bot.get_command(qualified_name)
+    if cmd is None:
+        msg = f"❌ Perintah `/{qualified_name}` tidak ditemukan."
+        if not interaction.response.is_done():
+            return await interaction.response.send_message(msg, ephemeral=True)
+        return await interaction.followup.send(msg, ephemeral=True)
+
+    ctx = _SlashContext(bot, interaction, qualified_name, cmd)
+
+    try:
+        can_run = await cmd.can_run(ctx)
+    except commands.CommandError as err:
+        msg = f"⛔ Kamu tidak memiliki izin untuk menjalankan `/{qualified_name}` ({err})."
+        if not interaction.response.is_done():
+            return await interaction.response.send_message(msg, ephemeral=True)
+        return await interaction.followup.send(msg, ephemeral=True)
+
+    if not can_run:
+        msg = f"⛔ Kamu tidak memiliki izin untuk menjalankan `/{qualified_name}`."
+        if not interaction.response.is_done():
+            return await interaction.response.send_message(msg, ephemeral=True)
+        return await interaction.followup.send(msg, ephemeral=True)
+
+    if defer and not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=ephemeral_defer)
+
+    try:
+        await cmd(ctx, *args, **kwargs)
+    except commands.MissingRequiredArgument:
+        await ctx.send("Argumen belum lengkap. Periksa format perintah.")
+    except commands.BadArgument as err:
+        await ctx.send(f"Format input tidak valid: {err}")
+    except commands.CheckFailure:
+        await ctx.send("⛔ Akses ditolak untuk perintah ini.")
+    except Exception as err:
+        logger.exception("Error running slash command /%s", qualified_name)
+        await ctx.send(f"⚠️ Terjadi kesalahan saat menjalankan `/{qualified_name}`: {err}")
+
+
+def setup_slash_commands(bot_instance: commands.Bot):
+    tree = bot_instance.tree
+    if getattr(tree, "_aetherbot_slash_registered", False):
+        return
+    tree._aetherbot_slash_registered = True
+
+    # =========================================
+    # CORE, HELP & PROFILE
+    # =========================================
+
+    @tree.command(name="help", description="Buka menu bantuan interaktif ΛΞTHERBØT")
+    @app_commands.describe(command="Nama command spesifik yang ingin dilihat (opsional)")
+    async def slash_help(interaction: discord.Interaction, command: str | None = None):
+        if command:
+            await _run_prefix_command(interaction, "help", command)
+        else:
+            await _run_prefix_command(interaction, "help")
+
+    @tree.command(name="menu", description="Buka dashboard interaktif ΛΞTHERBØT dengan tombol cepat")
+    async def slash_menu(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "menu")
+
+    @tree.command(name="profile", description="Lihat profil level, pasangan, RPG, dan total voice")
+    @app_commands.describe(member="Member yang ingin dilihat profilnya (opsional)")
+    async def slash_profile(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "profile", member)
+
+    @tree.command(name="voicetime", description="Lihat total waktu voice Anda atau member lain")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_voicetime(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "voicetime", member)
+
+    @tree.command(name="leaderboard", description="Lihat podium leaderboard Voice, Cash, RPG, dan Couple")
+    async def slash_leaderboard(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "leaderboard")
+
+    @tree.command(name="topstreak", description="Lihat podium Top Streak server")
+    async def slash_topstreak(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "topstreak")
+
+    # =========================================
+    # ECONOMY & BANK
+    # =========================================
+
+    @tree.command(name="economy", description="Lihat panduan lengkap sistem Economy AETH Cash")
+    async def slash_economy(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "economy")
+
+    @tree.command(name="balance", description="Cek saldo Wallet dan Bank AETH Cash")
+    @app_commands.describe(member="Member yang ingin dicek saldonya (opsional)")
+    async def slash_balance(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "balance", member)
+
+    @tree.command(name="daily", description="Klaim bonus harian AETH Cash")
+    async def slash_daily(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "daily")
+
+    @tree.command(name="work", description="Bekerja untuk mendapatkan AETH Cash")
+    async def slash_work(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "work")
+
+    @tree.command(name="quest", description="Lihat dan klaim hadiah misi harian")
+    async def slash_quest(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "quest")
+
+    @tree.command(name="deposit", description="Simpan AETH Cash dari Wallet ke Bank")
+    @app_commands.describe(jumlah="Jumlah AETH Cash atau 'all'")
+    async def slash_deposit(interaction: discord.Interaction, jumlah: str):
+        await _run_prefix_command(interaction, "deposit", jumlah)
+
+    @tree.command(name="withdraw", description="Tarik AETH Cash dari Bank ke Wallet")
+    @app_commands.describe(jumlah="Jumlah AETH Cash atau 'all'")
+    async def slash_withdraw(interaction: discord.Interaction, jumlah: str):
+        await _run_prefix_command(interaction, "withdraw", jumlah)
+
+    @tree.command(name="send", description="Transfer AETH Cash ke member lain")
+    @app_commands.describe(member="Penerima transfer", jumlah="Jumlah AETH Cash")
+    async def slash_send(interaction: discord.Interaction, member: discord.Member, jumlah: str):
+        await _run_prefix_command(interaction, "send", member, jumlah)
+
+    @tree.command(name="richest", description="Lihat podium leaderboard Top 10 AETH Cash")
+    async def slash_richest(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "richest")
+
+    @tree.command(name="transactions", description="Lihat riwayat transaksi AETH Cash")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_transactions(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "transactions", member)
+
+    @tree.command(name="gamestats", description="Lihat statistik menang/kalah Mini Games")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_gamestats(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "gamestats", member)
+
+    # =========================================
+    # SHOP
+    # =========================================
+
+    @tree.command(name="shop", description="Buka katalog AETH Cash Shop")
+    async def slash_shop(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "shop")
+
+    @tree.command(name="buy", description="Beli item dari AETH Cash Shop")
+    @app_commands.describe(
+        item_key="Kode item (contoh: custom_role, voice_booster, lucky_charm, vip_role)",
+        durasi="Durasi aktif dalam hari (1, 3, 7, atau 30)",
+        nilai_kustom="Nama role/channel/warna/title (jika item butuh input)",
+    )
+    @app_commands.choices(durasi=[
+        app_commands.Choice(name="1 Hari", value=1),
+        app_commands.Choice(name="3 Hari", value=3),
+        app_commands.Choice(name="7 Hari", value=7),
+        app_commands.Choice(name="30 Hari", value=30),
+    ])
+    async def slash_buy(interaction: discord.Interaction, item_key: str, durasi: int, nilai_kustom: str | None = None):
+        if nilai_kustom:
+            await _run_prefix_command(interaction, "buy", item_key, durasi, nilai_kustom=nilai_kustom)
+        else:
+            await _run_prefix_command(interaction, "buy", item_key, durasi)
+
+    @tree.command(name="inventory", description="Lihat item shop aktif yang kamu miliki")
+    async def slash_inventory(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "inventory")
+
+    # =========================================
+    # MINI GAMES & RPG
+    # =========================================
+
+    @tree.command(name="coinflip", description="Main lempar koin berhadiah AETH Cash")
+    @app_commands.describe(pilihan="Pilih sisi koin", taruhan="Jumlah taruhan (contoh: 100, 1k, all)")
+    @app_commands.choices(pilihan=[
+        app_commands.Choice(name="Heads", value="heads"),
+        app_commands.Choice(name="Tails", value="tails"),
+    ])
+    async def slash_coinflip(interaction: discord.Interaction, pilihan: str, taruhan: str):
+        await _run_prefix_command(interaction, "coinflip", pilihan, taruhan)
+
+    @tree.command(name="dice", description="Tebak angka dadu (1-6) berhadiah AETH Cash")
+    @app_commands.describe(angka="Angka tebakan (1 sampai 6)", taruhan="Jumlah taruhan")
+    async def slash_dice(interaction: discord.Interaction, angka: app_commands.Range[int, 1, 6], taruhan: str):
+        await _run_prefix_command(interaction, "dice", str(angka), taruhan)
+
+    @tree.command(name="roulette", description="Main roulette berhadiah AETH Cash")
+    @app_commands.describe(warna="Pilihan taruhan", taruhan="Jumlah taruhan")
+    @app_commands.choices(warna=[
+        app_commands.Choice(name="Red (Merah)", value="red"),
+        app_commands.Choice(name="Black (Hitam)", value="black"),
+        app_commands.Choice(name="Green (Hijau)", value="green"),
+        app_commands.Choice(name="Even (Genap)", value="even"),
+        app_commands.Choice(name="Odd (Ganjil)", value="odd"),
+    ])
+    async def slash_roulette(interaction: discord.Interaction, warna: str, taruhan: str):
+        await _run_prefix_command(interaction, "roulette", warna, taruhan)
+
+    @tree.command(name="slot", description="Putar mesin slot AETH Cash")
+    @app_commands.describe(taruhan="Jumlah taruhan")
+    async def slash_slot(interaction: discord.Interaction, taruhan: str):
+        await _run_prefix_command(interaction, "slot", taruhan)
+
+    @tree.command(name="blackjack", description="Main Blackjack melawan dealer")
+    @app_commands.describe(taruhan="Jumlah taruhan")
+    async def slash_blackjack(interaction: discord.Interaction, taruhan: str):
+        await _run_prefix_command(interaction, "blackjack", taruhan)
+
+    @tree.command(name="duel", description="Tantang member lain duel taruhan AETH Cash")
+    @app_commands.describe(opponent="Lawan duel", jumlah="Jumlah taruhan", mode="Mode duel")
+    @app_commands.choices(mode=[
+        app_commands.Choice(name="Coinflip", value="coinflip"),
+        app_commands.Choice(name="Dice", value="dice"),
+    ])
+    async def slash_duel(interaction: discord.Interaction, opponent: discord.Member, jumlah: str, mode: str = "coinflip"):
+        await _run_prefix_command(interaction, "duel", opponent, jumlah, mode)
+
+    @tree.command(name="drop", description="Sebar AETH Cash di channel untuk diklaim tercepat")
+    @app_commands.describe(jumlah="Total AETH Cash yang disebar", kuota="Jumlah penerima tercepat (1-20)")
+    async def slash_drop(interaction: discord.Interaction, jumlah: str, kuota: app_commands.Range[int, 1, 20] = 1):
+        await _run_prefix_command(interaction, "drop", jumlah, kuota)
+
+    @tree.command(name="trivia", description="Jawab kuis trivia berhadiah AETH Cash")
+    async def slash_trivia(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "trivia")
+
+    @tree.command(name="battle", description="Bertarung melawan monster di RPG")
+    @app_commands.describe(kesulitan="Tingkat kesulitan monster")
+    @app_commands.choices(kesulitan=[
+        app_commands.Choice(name="Easy", value="easy"),
+        app_commands.Choice(name="Medium", value="medium"),
+        app_commands.Choice(name="Hard", value="hard"),
+        app_commands.Choice(name="Boss", value="boss"),
+    ])
+    async def slash_battle(interaction: discord.Interaction, kesulitan: str = "easy"):
+        await _run_prefix_command(interaction, "battle", kesulitan)
+
+    @tree.command(name="war", description="PvP War RPG melawan member lain")
+    @app_commands.describe(lawan="Lawan PvP", taruhan="Taruhan AETH Cash (0 untuk gratis)")
+    async def slash_war(interaction: discord.Interaction, lawan: discord.Member, taruhan: str = "0"):
+        await _run_prefix_command(interaction, "war", lawan, taruhan)
+
+    rpg_group = app_commands.Group(name="rpg", description="Sistem RPG, Senjata & Armor")
+
+    @rpg_group.command(name="profile", description="Lihat profil, senjata, armor, dan statistik RPG kamu")
+    async def slash_rpg_profile(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "rpg")
+
+    @rpg_group.command(name="shop", description="Buka toko senjata dan armor RPG")
+    async def slash_rpg_shop(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "rpg shop")
+
+    @rpg_group.command(name="buy", description="Beli item RPG dari toko")
+    @app_commands.describe(item_key="Kode senjata/armor RPG")
+    async def slash_rpg_buy(interaction: discord.Interaction, item_key: str):
+        await _run_prefix_command(interaction, "rpg buy", item_key)
+
+    @rpg_group.command(name="equip", description="Pasang senjata atau armor RPG")
+    @app_commands.describe(item_key="Kode senjata/armor RPG")
+    async def slash_rpg_equip(interaction: discord.Interaction, item_key: str):
+        await _run_prefix_command(interaction, "rpg equip", item_key)
+
+    tree.add_command(rpg_group)
+
+    pet_group = app_commands.Group(name="pet", description="Sistem Pet Pendamping RPG")
+
+    @pet_group.command(name="status", description="Lihat daftar dan status pet kamu")
+    async def slash_pet_status(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "pet")
+
+    @pet_group.command(name="buy", description="Adopsi pet baru")
+    @app_commands.describe(pet_key="Kode pet yang ingin dibeli")
+    async def slash_pet_buy(interaction: discord.Interaction, pet_key: str):
+        await _run_prefix_command(interaction, "pet buy", pet_key)
+
+    @pet_group.command(name="equip", description="Pasang pet pendamping aktif")
+    @app_commands.describe(pet_key="Kode pet")
+    async def slash_pet_equip(interaction: discord.Interaction, pet_key: str):
+        await _run_prefix_command(interaction, "pet equip", pet_key)
+
+    @pet_group.command(name="feed", description="Beri makan pet aktif kamu")
+    async def slash_pet_feed(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "pet feed")
+
+    tree.add_command(pet_group)
+
+    # =========================================
+    # COUPLE & STREAK
+    # =========================================
+
+    @tree.command(name="rings", description="Lihat katalog cincin pernikahan dan efeknya")
+    async def slash_rings(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "rings")
+
+    @tree.command(name="marry", description="Lamar member menjadi pasangan resmi")
+    @app_commands.describe(pasangan="Member yang ingin dilamar", kode_cincin="Kode cincin (opsional)")
+    @app_commands.choices(kode_cincin=[
+        app_commands.Choice(name="Silver Promise (100K)", value="silver"),
+        app_commands.Choice(name="Amethyst Cyber (250K)", value="amethyst"),
+        app_commands.Choice(name="Obsidian Eclipse (500K)", value="obsidian"),
+        app_commands.Choice(name="Celestial Starlight (750K)", value="celestial"),
+        app_commands.Choice(name="Eternal Royal Crown (1M)", value="eternal"),
+    ])
+    async def slash_marry(interaction: discord.Interaction, pasangan: discord.Member, kode_cincin: str | None = None):
+        await _run_prefix_command(interaction, "marry", pasangan, kode_cincin)
+
+    @tree.command(name="upgradering", description="Upgrade cincin pernikahan ke tier lebih tinggi")
+    @app_commands.describe(kode_cincin="Kode cincin baru")
+    @app_commands.choices(kode_cincin=[
+        app_commands.Choice(name="Amethyst Cyber (250K)", value="amethyst"),
+        app_commands.Choice(name="Obsidian Eclipse (500K)", value="obsidian"),
+        app_commands.Choice(name="Celestial Starlight (750K)", value="celestial"),
+        app_commands.Choice(name="Eternal Royal Crown (1M)", value="eternal"),
+    ])
+    async def slash_upgradering(interaction: discord.Interaction, kode_cincin: str):
+        await _run_prefix_command(interaction, "upgradering", kode_cincin)
+
+    @tree.command(name="divorce", description="Akhiri status pernikahan saat ini")
+    async def slash_divorce(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "divorce")
+
+    streak_group = app_commands.Group(name="streak", description="Sistem Pair Streak dengan teman atau pasangan")
+
+    @streak_group.command(name="info", description="Lihat streak aktif atau ajak member membuat streak baru")
+    @app_commands.describe(partner="Member yang ingin diajak atau dicek streak-nya (opsional)")
+    async def slash_streak_info(interaction: discord.Interaction, partner: discord.Member | None = None):
+        await _run_prefix_command(interaction, "streak", partner)
+
+    @streak_group.command(name="profil", description="Lihat kartu profil streak animasi bersama partner")
+    @app_commands.describe(partner="Partner streak (opsional)")
+    async def slash_streak_profil(interaction: discord.Interaction, partner: discord.Member | None = None):
+        await _run_prefix_command(interaction, "streak profil", partner)
+
+    @streak_group.command(name="list", description="Lihat daftar semua streak milikmu")
+    async def slash_streak_list(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "streak list")
+
+    @streak_group.command(name="top", description="Lihat podium Top Streak server")
+    async def slash_streak_top(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "streak top")
+
+    @streak_group.command(name="restore", description="Pulihkan streak yang padam")
+    @app_commands.describe(partner="Partner streak")
+    async def slash_streak_restore(interaction: discord.Interaction, partner: discord.Member):
+        await _run_prefix_command(interaction, "streak restore", partner)
+
+    @streak_group.command(name="putus", description="Hentikan streak dengan partner")
+    @app_commands.describe(partner="Partner streak")
+    async def slash_streak_putus(interaction: discord.Interaction, partner: discord.Member):
+        await _run_prefix_command(interaction, "streak putus", partner)
+
+    tree.add_command(streak_group)
+
+    # =========================================
+    # COMMUNITY & UTILITY
+    # =========================================
+
+    @tree.command(name="afk", description="Set status AFK dengan alasan")
+    @app_commands.describe(alasan="Alasan AFK (opsional)")
+    async def slash_afk(interaction: discord.Interaction, alasan: str = "Sedang AFK"):
+        await _run_prefix_command(interaction, "afk", alasan=alasan)
+
+    @tree.command(name="suggest", description="Kirim saran ke kotak saran server")
+    @app_commands.describe(saran="Isi saran untuk server")
+    async def slash_suggest(interaction: discord.Interaction, saran: str):
+        await _run_prefix_command(interaction, "suggest", saran=saran)
+
+    @tree.command(name="poll", description="Buat polling voting di channel")
+    @app_commands.describe(pertanyaan="Pertanyaan voting", opsi="Pilihan jawaban dipisahkan tanda | (contoh: Ya | Tidak)")
+    async def slash_poll(interaction: discord.Interaction, pertanyaan: str, opsi: str):
+        await _run_prefix_command(interaction, "poll", konten=f"{pertanyaan.strip()} | {opsi.strip()}")
+
+    @tree.command(name="pollclose", description="Tutup polling yang sedang berjalan")
+    @app_commands.describe(poll_id="ID Poll")
+    async def slash_pollclose(interaction: discord.Interaction, poll_id: int):
+        await _run_prefix_command(interaction, "pollclose", poll_id)
+
+    @tree.command(name="glist", description="Lihat daftar giveaway aktif di server")
+    async def slash_glist(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "glist")
+
+    birthday_group = app_commands.Group(name="birthday", description="Pengingat ulang tahun member")
+
+    @birthday_group.command(name="info", description="Lihat daftar ulang tahun terdekat di server")
+    async def slash_birthday_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "birthday")
+
+    @birthday_group.command(name="set", description="Atur tanggal ulang tahunmu (DD-MM)")
+    @app_commands.describe(tanggal="Format DD-MM (contoh: 17-08)")
+    async def slash_birthday_set(interaction: discord.Interaction, tanggal: str):
+        await _run_prefix_command(interaction, "birthday set", tanggal)
+
+    @birthday_group.command(name="remove", description="Hapus data ulang tahunmu")
+    async def slash_birthday_remove(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "birthday remove")
+
+    @birthday_group.command(name="channel", description="[Admin] Set channel ucapan ulang tahun")
+    @app_commands.describe(channel="Channel ucapan ulang tahun")
+    async def slash_birthday_channel(interaction: discord.Interaction, channel: discord.TextChannel):
+        await _run_prefix_command(interaction, "birthday channel", channel)
+
+    tree.add_command(birthday_group)
+
+    intro_group = app_commands.Group(name="intro", description="Sistem kartu perkenalan member")
+
+    @intro_group.command(name="lihat", description="Lihat kartu intro milikmu atau member lain")
+    @app_commands.describe(member="Member yang ingin dilihat (opsional)")
+    async def slash_intro_lihat(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "intro lihat", member)
+
+    @intro_group.command(name="set", description="[Admin] Set channel intro member")
+    @app_commands.describe(channel="Channel intro")
+    async def slash_intro_set(interaction: discord.Interaction, channel: discord.TextChannel):
+        await _run_prefix_command(interaction, "intro set", channel)
+
+    @intro_group.command(name="send", description="[Admin] Kirim panel tombol Isi Intro ke channel")
+    @app_commands.describe(channel="Channel tujuan (opsional)")
+    async def slash_intro_send(interaction: discord.Interaction, channel: discord.TextChannel | None = None):
+        await _run_prefix_command(interaction, "intro send", channel)
+
+    @intro_group.command(name="auto", description="[Admin] Aktif/nonaktifkan auto intro saat member join")
+    @app_commands.choices(mode=[app_commands.Choice(name="ON", value="on"), app_commands.Choice(name="OFF", value="off")])
+    async def slash_intro_auto(interaction: discord.Interaction, mode: str):
+        await _run_prefix_command(interaction, "intro auto", mode)
+
+    @intro_group.command(name="sticky", description="[Admin] Aktif/nonaktifkan sticky panel intro")
+    @app_commands.choices(mode=[app_commands.Choice(name="ON", value="on"), app_commands.Choice(name="OFF", value="off")])
+    async def slash_intro_sticky(interaction: discord.Interaction, mode: str):
+        await _run_prefix_command(interaction, "intro sticky", mode)
+
+    tree.add_command(intro_group)
+
+    ticket_group = app_commands.Group(name="ticket", description="Perintah di dalam channel ticket")
+
+    @ticket_group.command(name="info", description="Lihat informasi penggunaan ticket")
+    async def slash_ticket_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "ticket")
+
+    @ticket_group.command(name="close", description="Tutup ticket saat ini")
+    async def slash_ticket_close(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "ticket close")
+
+    @ticket_group.command(name="add", description="Tambahkan member ke ticket ini")
+    @app_commands.describe(member="Member yang ditambahkan")
+    async def slash_ticket_add(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "ticket add", member)
+
+    @ticket_group.command(name="remove", description="Keluarkan member dari ticket ini")
+    @app_commands.describe(member="Member yang dikeluarkan")
+    async def slash_ticket_remove(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "ticket remove", member)
+
+    tree.add_command(ticket_group)
+
+    tempvoice_group = app_commands.Group(name="tempvoice", description="Voice channel sementara otomatis")
+
+    @tempvoice_group.command(name="name", description="Ubah nama Temp Voice milikmu")
+    @app_commands.describe(nama="Nama voice channel baru")
+    async def slash_tv_name(interaction: discord.Interaction, nama: str):
+        await _run_prefix_command(interaction, "tempvoice name", nama=nama)
+
+    @tempvoice_group.command(name="limit", description="Atur batas jumlah user di Temp Voice milikmu")
+    @app_commands.describe(jumlah="Batas jumlah user (0 = tanpa batas)")
+    async def slash_tv_limit(interaction: discord.Interaction, jumlah: app_commands.Range[int, 0, 99]):
+        await _run_prefix_command(interaction, "tempvoice limit", jumlah)
+
+    @tempvoice_group.command(name="lock", description="Kunci Temp Voice milikmu")
+    async def slash_tv_lock(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "tempvoice lock")
+
+    @tempvoice_group.command(name="unlock", description="Buka kunci Temp Voice milikmu")
+    async def slash_tv_unlock(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "tempvoice unlock")
+
+    @tempvoice_group.command(name="setup", description="[Admin] Set voice lobby untuk Temp Voice")
+    @app_commands.describe(channel="Voice channel lobby")
+    async def slash_tv_setup(interaction: discord.Interaction, channel: discord.VoiceChannel):
+        await _run_prefix_command(interaction, "tempvoice setup", channel)
+
+    @tempvoice_group.command(name="off", description="[Admin] Nonaktifkan Temp Voice")
+    async def slash_tv_off(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "tempvoice off")
+
+    tree.add_command(tempvoice_group)
+
+    # =========================================
+    # ADMIN & OWNER SERVER COMMANDS
+    # =========================================
+
+    voicerole_group = app_commands.Group(
+        name="voicerole",
+        description="[Admin] Atur label role pada Voice Log (Owner, Head Admin, Admin, dll)",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @voicerole_group.command(name="list", description="Lihat daftar label Voice Log di server ini")
+    async def slash_vr_list(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "voicerole")
+
+    @voicerole_group.command(name="set", description="Atur label kustom Voice Log untuk member")
+    @app_commands.describe(member="Member yang diatur", role_title="Label (contoh: Owner, Head Admin, Admin, VIP)")
+    async def slash_vr_set(interaction: discord.Interaction, member: discord.Member, role_title: str):
+        await _run_prefix_command(interaction, "voicerole set", args=f"{member.mention} {role_title}")
+
+    @voicerole_group.command(name="owner", description="Tandai member sebagai Owner di Voice Log")
+    async def slash_vr_owner(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "voicerole owner", member)
+
+    @voicerole_group.command(name="headadmin", description="Tandai member sebagai Head Admin di Voice Log")
+    async def slash_vr_headadmin(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "voicerole headadmin", member)
+
+    @voicerole_group.command(name="admin", description="Tandai member sebagai Admin di Voice Log")
+    async def slash_vr_admin(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "voicerole admin", member)
+
+    @voicerole_group.command(name="remove", description="Hapus label khusus Voice Log milik member")
+    async def slash_vr_remove(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "voicerole remove", member)
+
+    tree.add_command(voicerole_group)
+
+    econadmin_group = app_commands.Group(
+        name="econadmin",
+        description="[Admin] Kelola saldo AETH Cash member",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @econadmin_group.command(name="addmoney", description="Tambah AETH Cash ke wallet member")
+    async def slash_ea_add(interaction: discord.Interaction, member: discord.Member, jumlah: str):
+        await _run_prefix_command(interaction, "econadmin addmoney", member, jumlah)
+
+    @econadmin_group.command(name="removemoney", description="Kurangi AETH Cash dari wallet member")
+    async def slash_ea_rem(interaction: discord.Interaction, member: discord.Member, jumlah: str):
+        await _run_prefix_command(interaction, "econadmin removemoney", member, jumlah)
+
+    @econadmin_group.command(name="setbalance", description="Set saldo wallet member ke angka tertentu")
+    async def slash_ea_set(interaction: discord.Interaction, member: discord.Member, jumlah: str):
+        await _run_prefix_command(interaction, "econadmin setbalance", member, jumlah)
+
+    tree.add_command(econadmin_group)
+
+    shopadmin_group = app_commands.Group(
+        name="shopadmin",
+        description="[Admin] Pengaturan AETH Cash Shop",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @shopadmin_group.command(name="setprice", description="Ubah harga item shop")
+    async def slash_sa_price(interaction: discord.Interaction, item_key: str, durasi: int, harga: str):
+        await _run_prefix_command(interaction, "shopadmin setprice", item_key, durasi, harga)
+
+    @shopadmin_group.command(name="toggle", description="Aktifkan/nonaktifkan item shop")
+    @app_commands.choices(mode=[app_commands.Choice(name="ON", value="on"), app_commands.Choice(name="OFF", value="off")])
+    async def slash_sa_toggle(interaction: discord.Interaction, item_key: str, mode: str):
+        await _run_prefix_command(interaction, "shopadmin toggle", item_key, mode)
+
+    @shopadmin_group.command(name="resetprices", description="Reset semua harga shop ke default")
+    async def slash_sa_reset(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "shopadmin resetprices")
+
+    @shopadmin_group.command(name="active", description="Lihat item shop aktif milik member")
+    async def slash_sa_active(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "shopadmin active", member)
+
+    @shopadmin_group.command(name="setvip", description="Atur role VIP untuk item vip_role di shop")
+    async def slash_sa_vip(interaction: discord.Interaction, role: discord.Role):
+        await _run_prefix_command(interaction, "shopadmin setvip", role)
+
+    @shopadmin_group.command(name="revoke", description="Cabut pembelian item shop berdasarkan ID")
+    async def slash_sa_revoke(interaction: discord.Interaction, purchase_id: int):
+        await _run_prefix_command(interaction, "shopadmin revoke", purchase_id)
+
+    tree.add_command(shopadmin_group)
+
+    lr_group = app_commands.Group(
+        name="levelreward",
+        description="[Admin] Atur hadiah role otomatis berdasarkan level",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @lr_group.command(name="list", description="Lihat daftar level reward saat ini")
+    async def slash_lr_list(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "levelreward")
+
+    @lr_group.command(name="set", description="Set role hadiah untuk level tertentu")
+    async def slash_lr_set(interaction: discord.Interaction, level: int, role: discord.Role):
+        await _run_prefix_command(interaction, "levelreward set", level, role)
+
+    @lr_group.command(name="remove", description="Hapus hadiah role pada level tertentu")
+    async def slash_lr_remove(interaction: discord.Interaction, level: int):
+        await _run_prefix_command(interaction, "levelreward remove", level)
+
+    tree.add_command(lr_group)
+
+    @tree.command(name="gstart", description="[Admin] Mulai giveaway baru")
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.describe(durasi="Durasi (contoh: 10m, 1h, 2d)", pemenang="Jumlah pemenang (1-20)", hadiah="Hadiah giveaway")
+    async def slash_gstart(interaction: discord.Interaction, durasi: str, pemenang: app_commands.Range[int, 1, 20], hadiah: str):
+        await _run_prefix_command(interaction, "gstart", durasi, pemenang, hadiah=hadiah)
+
+    @tree.command(name="gend", description="[Admin] Akhiri giveaway lebih awal")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_gend(interaction: discord.Interaction, giveaway_id: str):
+        await _run_prefix_command(interaction, "gend", giveaway_id)
+
+    @tree.command(name="greroll", description="[Admin] Kocok ulang pemenang giveaway")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_greroll(interaction: discord.Interaction, giveaway_id: str):
+        await _run_prefix_command(interaction, "greroll", giveaway_id)
+
+    @tree.command(name="autodetect", description="[Admin] Atur auto-moderasi kata toxic")
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.choices(mode=[app_commands.Choice(name="ON", value="on"), app_commands.Choice(name="OFF", value="off")])
+    async def slash_autodetect(interaction: discord.Interaction, mode: str | None = None):
+        await _run_prefix_command(interaction, "autodetect", mode)
+
+    @tree.command(name="modstats", description="[Admin] Lihat statistik moderasi server")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_modstats(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "modstats")
+
+    @tree.command(name="strikes", description="[Admin] Lihat jumlah strike toxic member")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_strikes(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "strikes", member)
+
+    @tree.command(name="modhistory", description="[Admin] Lihat riwayat log moderasi")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_modhistory(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "modhistory", member)
+
+    @tree.command(name="resetstrike", description="[Admin] Reset strike toxic member")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_resetstrike(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "resetstrike", member)
+
+    @tree.command(name="buildserver", description="[Admin] Bangun struktur channel/role server otomatis")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_buildserver(interaction: discord.Interaction, template: str | None = None, style: str | None = None):
+        await _run_prefix_command(interaction, "buildserver", template, style)
+
+    @tree.command(name="stylechannels", description="[Admin] Terapkan gaya dekorasi ke nama channel server")
+    @app_commands.default_permissions(administrator=True)
+    async def slash_stylechannels(interaction: discord.Interaction, style: str | None = None):
+        await _run_prefix_command(interaction, "stylechannels", style)
+
+    ss_group = app_commands.Group(
+        name="serverstats",
+        description="[Admin] Live counter jumlah member, online, dan voice",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @ss_group.command(name="setup", description="Pasang panel live server stats")
+    async def slash_ss_setup(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "serverstats setup")
+
+    @ss_group.command(name="off", description="Nonaktifkan live server stats")
+    async def slash_ss_off(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "serverstats off")
+
+    tree.add_command(ss_group)
+
+    sg_admin_group = app_commands.Group(
+        name="suggestadmin",
+        description="[Admin] Kelola kotak saran server",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @sg_admin_group.command(name="channel", description="Set channel kotak saran")
+    async def slash_sga_ch(interaction: discord.Interaction, channel: discord.TextChannel):
+        await _run_prefix_command(interaction, "suggestadmin channel", channel)
+
+    @sg_admin_group.command(name="approve", description="Setujui saran berdasarkan ID")
+    async def slash_sga_app(interaction: discord.Interaction, suggestion_id: int, catatan: str = "Disetujui"):
+        await _run_prefix_command(interaction, "suggestadmin approve", suggestion_id, catatan=catatan)
+
+    @sg_admin_group.command(name="reject", description="Tolak saran berdasarkan ID")
+    async def slash_sga_rej(interaction: discord.Interaction, suggestion_id: int, catatan: str = "Ditolak"):
+        await _run_prefix_command(interaction, "suggestadmin reject", suggestion_id, catatan=catatan)
+
+    tree.add_command(sg_admin_group)
+
+    uc_group = app_commands.Group(
+        name="updatechannel",
+        description="[Admin] Pengaturan channel pengumuman update",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @uc_group.command(name="set", description="Set channel pengumuman update")
+    async def slash_uc_set(interaction: discord.Interaction, channel: discord.TextChannel):
+        await _run_prefix_command(interaction, "updatechannel set", channel)
+
+    @uc_group.command(name="off", description="Nonaktifkan channel pengumuman update")
+    async def slash_uc_off(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "updatechannel off")
+
+    @uc_group.command(name="test", description="Kirim tes pengumuman ke update channel")
+    async def slash_uc_test(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "updatechannel test")
+
+    tree.add_command(uc_group)
+
+    @tree.command(name="announceupdate", description="[Admin] Kirim pengumuman update ke channel update server")
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.describe(judul="Judul pengumuman", isi="Isi pengumuman")
+    async def slash_announceupdate(interaction: discord.Interaction, judul: str, isi: str):
+        await _run_prefix_command(interaction, "announceupdate", pesan=f"{judul.strip()} | {isi.strip()}")
+
+    welcome_group = app_commands.Group(
+        name="welcome",
+        description="[Admin] Pengaturan sambutan member baru",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @welcome_group.command(name="info", description="Lihat status pengaturan welcome")
+    async def slash_wc_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "welcome")
+
+    @welcome_group.command(name="channel", description="Set channel welcome")
+    async def slash_wc_ch(interaction: discord.Interaction, channel: discord.TextChannel):
+        await _run_prefix_command(interaction, "welcome channel", channel)
+
+    @welcome_group.command(name="toggle", description="Aktif/nonaktifkan welcome")
+    async def slash_wc_toggle(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "welcome toggle")
+
+    @welcome_group.command(name="image", description="Aktif/nonaktifkan gambar banner welcome")
+    async def slash_wc_img(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "welcome image")
+
+    @welcome_group.command(name="message", description="Ubah teks pesan welcome")
+    async def slash_wc_msg(interaction: discord.Interaction, message: str):
+        await _run_prefix_command(interaction, "welcome message", message=message)
+
+    @welcome_group.command(name="preview", description="Preview tampilan pesan welcome")
+    async def slash_wc_prev(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "welcome preview")
+
+    tree.add_command(welcome_group)
+
+    goodbye_group = app_commands.Group(
+        name="goodbye",
+        description="[Admin] Pengaturan pesan perpisahan member keluar",
+        default_permissions=discord.Permissions(administrator=True),
+    )
+
+    @goodbye_group.command(name="info", description="Lihat status pengaturan goodbye")
+    async def slash_gb_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "goodbye")
+
+    @goodbye_group.command(name="channel", description="Set channel goodbye")
+    async def slash_gb_ch(interaction: discord.Interaction, channel: discord.TextChannel):
+        await _run_prefix_command(interaction, "goodbye channel", channel)
+
+    @goodbye_group.command(name="toggle", description="Aktif/nonaktifkan goodbye")
+    async def slash_gb_toggle(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "goodbye toggle")
+
+    @goodbye_group.command(name="image", description="Aktif/nonaktifkan gambar banner goodbye")
+    async def slash_gb_img(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "goodbye image")
+
+    @goodbye_group.command(name="message", description="Ubah teks pesan goodbye")
+    async def slash_gb_msg(interaction: discord.Interaction, message: str):
+        await _run_prefix_command(interaction, "goodbye message", message=message)
+
+    @goodbye_group.command(name="preview", description="Preview tampilan pesan goodbye")
+    async def slash_gb_prev(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "goodbye preview")
+
+    tree.add_command(goodbye_group)
+
+    logger.info("Slash commands registered onto bot.tree")
