@@ -228,6 +228,12 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_profile(interaction: discord.Interaction, member: discord.Member | None = None):
         await _run_prefix_command(interaction, "profile", member)
 
+    @tree.command(name="bio", description="Atur bio custom untuk kartu !profile")
+    @app_commands.describe(teks="Teks bio (maks 80 karakter, atau 'reset' untuk hapus)")
+    async def slash_bio(interaction: discord.Interaction, teks: str | None = None):
+        await _run_prefix_command(interaction, "bio", teks=teks)
+
+
     @tree.command(name="voicetime", description="Lihat total waktu voice Anda atau member lain")
     @app_commands.describe(member="Member yang ingin dicek (opsional)")
     async def slash_voicetime(interaction: discord.Interaction, member: discord.Member | None = None):
