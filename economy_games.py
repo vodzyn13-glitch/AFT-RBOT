@@ -130,12 +130,18 @@ async def daily(ctx):
             ring_bonus = int(base_daily * (ring_info.get("daily_work_pct", 0) / 100.0)) if ring_info else 0
             reward = base_daily + ring_bonus
             next_available = (now + timedelta(hours=DAILY_COOLDOWN_HOURS)).isoformat()
+            pre_acc = db.execute(
+                "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
+                (uid,)
+            ).fetchone()
+            bank_bal = int(pre_acc["bank"]) if pre_acc else 0
+            bank_interest = min(BANK_INTEREST_MAX, int(bank_bal * BANK_INTEREST_RATE)) if bank_bal >= 100 else 0
 
             db.execute(
                 """UPDATE economy_accounts
-                SET wallet = wallet + ?, updated_at = ?
+                SET wallet = wallet + ?, bank = bank + ?, updated_at = ?
                 WHERE user_id = ?""",
-                (reward, now_iso, uid)
+                (reward, bank_interest, now_iso, uid)
             )
             acc_row = db.execute(
                 "SELECT wallet, bank FROM economy_accounts WHERE user_id = ?",
@@ -159,6 +165,13 @@ async def daily(ctx):
                 f"Daily reward (Streak hari ke-{streak})",
                 guild_id=gid, timestamp=now_iso
             )
+            if bank_interest > 0:
+                _log_econ_tx(
+                    db, uid, "bank_interest", bank_interest,
+                    int(acc_row["wallet"]), int(acc_row["bank"]),
+                    f"Bunga Bank harian ({BANK_INTEREST_RATE * 100:.1f}%)",
+                    guild_id=gid, timestamp=now_iso
+                )
             _increment_daily_quest_tx(db, uid, "daily_claim", 1, today_jakarta_str(), now_iso)
 
     embed = make_econ_embed(
@@ -169,7 +182,9 @@ async def daily(ctx):
     embed.add_field(name="🎁 Bonus Dasar", value=format_cash(DAILY_BASE_REWARD), inline=True)
     embed.add_field(name="⚡ Streak Bonus", value=f"+{format_cash(bonus)} (Hari #{streak})", inline=True)
     if ring_bonus > 0 and ring_info:
-        embed.add_field(name=f"{ring_info['emoji']} Efek Cincin (+{ring_info['daily_work_pct']}%)", value=f"+{format_cash(ring_bonus)}", inline=True)
+        embed.add_field(name=f"{get_ring_display_emoji(ring_info['key'])} Efek Cincin (+{ring_info['daily_work_pct']}%)", value=f"+{format_cash(ring_bonus)}", inline=True)
+    if bank_interest > 0:
+        embed.add_field(name=f"🏦 Bunga Bank (+{BANK_INTEREST_RATE * 100:.1f}%)", value=f"+{format_cash(bank_interest)} ➜ Bank", inline=True)
     embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=False)
     await ctx.send(embed=embed)
 
@@ -2300,14 +2315,358 @@ async def upgrade_ring_command(ctx, kode_cincin: str):
     await ctx.send(embed=embed)
 
 
+def _couple_pair_key(u1: int | str, u2: int | str) -> str:
+    a, b = sorted((int(u1), int(u2)))
+    return f"{a}:{b}"
+
+
+def _ensure_couple_bank_tx(db, pair_key: str, ts: str):
+    db.execute(
+        """INSERT OR IGNORE INTO couple_banks (pair_key, balance, last_anniv_days, last_date_at, updated_at)
+        VALUES (?, 0, 0, NULL, ?)""",
+        (pair_key, ts)
+    )
+
+
 @bot.command(name="divorce")
 async def divorce_command(ctx):
-    """Berpisah dari pasangan saat ini."""
+    """Berpisah dari pasangan saat ini (saldo Bank Couple dibagi rata)."""
     uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+    split_note = ""
     with get_db_immediate() as db:
         row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
         if not row:
             return await ctx.send(embed=make_econ_embed("ℹ️ BELUM BERPASANGAN", "Kamu belum memiliki pasangan.", ECON_COLOR_DARK))
         pid = row["partner_id"]
+        pkey = _couple_pair_key(uid, pid)
+        cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+        cbal = int(cb["balance"]) if cb else 0
+        if cbal > 0:
+            half_partner = cbal // 2
+            half_self = cbal - half_partner
+            _ensure_econ_account_tx(db, uid, now_iso)
+            _ensure_econ_account_tx(db, pid, now_iso)
+            if half_self > 0:
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (half_self, now_iso, uid))
+            if half_partner > 0:
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (half_partner, now_iso, pid))
+            split_note = f"\n\n🏦 Saldo Bank Couple (**{format_cash(cbal)}**) dibagi rata ke Wallet masing-masing."
+        db.execute("DELETE FROM couple_banks WHERE pair_key = ?", (pkey,))
         db.execute("DELETE FROM marriages WHERE user_id IN (?, ?)", (uid, pid))
-    await ctx.send(embed=make_econ_embed("💔 BERPISAH", f"{ctx.author.mention} dan <@{pid}> kini resmi berpisah.", color=ECON_COLOR_DARK))
+    await ctx.send(embed=make_econ_embed("💔 BERPISAH", f"{ctx.author.mention} dan <@{pid}> kini resmi berpisah.{split_note}", color=ECON_COLOR_DARK))
+
+
+@bot.group(name="couple", invoke_without_command=True)
+async def couple_command(ctx):
+    """Lihat status pernikahan, Anniversary & saldo Bank Couple."""
+    uid = str(ctx.author.id)
+    now = now_utc()
+    now_iso = now.isoformat()
+    gid = str(ctx.guild.id) if ctx.guild else None
+
+    with get_db_immediate() as db:
+        row = db.execute("SELECT partner_id, married_at, ring_key FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+        if not row:
+            return await ctx.send(embed=make_econ_embed(
+                "💍 BELUM BERPASANGAN",
+                "Kamu belum menikah. Gunakan `!marry @pasangan` atau lihat katalog cincin dengan `!rings`.",
+                ECON_COLOR_DARK
+            ))
+        pid = row["partner_id"]
+        r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+        married_at = datetime.fromisoformat(row["married_at"])
+        elapsed = max(timedelta(0), now - married_at)
+        days_married = elapsed.days
+        hours_rem = elapsed.seconds // 3600
+
+        pkey = _couple_pair_key(uid, pid)
+        _ensure_couple_bank_tx(db, pkey, now_iso)
+        cb = db.execute("SELECT balance, last_anniv_days, last_date_at FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+        cbal = int(cb["balance"])
+        last_anniv = int(cb["last_anniv_days"])
+
+        anniv_claimed = []
+        for m_days, m_reward, m_title in COUPLE_ANNIV_MILESTONES:
+            if days_married >= m_days and last_anniv < m_days:
+                cbal += m_reward
+                last_anniv = m_days
+                anniv_claimed.append((m_title, m_reward))
+
+        if anniv_claimed:
+            db.execute(
+                "UPDATE couple_banks SET balance = ?, last_anniv_days = ?, updated_at = ? WHERE pair_key = ?",
+                (cbal, last_anniv, now_iso, pkey)
+            )
+            total_anniv = sum(r for _, r in anniv_claimed)
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "couple_anniversary", total_anniv,
+                int(acc["wallet"]), int(acc["bank"]),
+                f"Bonus Anniversary ke Bank Couple ({anniv_claimed[-1][0]})",
+                related_user_id=pid, guild_id=gid, timestamp=now_iso
+            )
+
+    ring = MARRIAGE_RINGS[r_key]
+    r_em = get_ring_display_emoji(r_key)
+    next_m = next(((d, rew, t) for d, rew, t in COUPLE_ANNIV_MILESTONES if days_married < d), None)
+    next_txt = f"**{next_m[2]}** (hadiah **{format_cash(next_m[1])}**, sisa {next_m[0] - days_married} hari)" if next_m else "🏆 Semua milestone Anniversary tercapai!"
+
+    desc_lines = [
+        f"💑 **Pasangan:** {ctx.author.mention} ❤️ <@{pid}>",
+        f"⏳ **Umur Pernikahan:** **{days_married} hari {hours_rem} jam**",
+        f"{r_em} **Cincin Aktif:** **{ring['name']}** (`{r_key}`)",
+        f"✨ **Efek Berdua:** {_format_ring_effects(ring)}",
+        f"🏦 **Saldo Bank Couple:** **{format_cash(cbal)}**",
+        f"🎉 **Anniversary Berikutnya:** {next_txt}",
+    ]
+    if anniv_claimed:
+        bonuses_txt = ", ".join(f"**{t}** (+{format_cash(rew)})" for t, rew in anniv_claimed)
+        desc_lines.append(f"\n🎊 **SELAMAT ANNIVERSARY!** Klaim otomatis masuk ke Bank Couple: {bonuses_txt}!")
+
+    embed = make_econ_embed("💑 COUPLE & ANNIVERSARY HUB", "\n".join(desc_lines), color=ECON_COLOR_ACCENT)
+    embed.add_field(
+        name="Perintah Couple",
+        value="`!couple deposit <jumlah>` • `!couple withdraw <jumlah>` • `!date` • `!upgradering <kode>`",
+        inline=False
+    )
+    await ctx.send(embed=embed)
+
+
+@couple_command.command(name="deposit", aliases=["dep", "nabung"])
+async def couple_deposit(ctx, jumlah: str):
+    """Nabung AETH Cash dari Wallet ke Bank Couple."""
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+    gid = str(ctx.guild.id) if ctx.guild else None
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+            if not row:
+                return await send_econ_error(ctx, "Kamu belum menikah. Gunakan `!marry @pasangan` terlebih dahulu.")
+            pid = row["partner_id"]
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            wallet = int(acc["wallet"])
+            try:
+                amount = parse_transfer_amount(jumlah, wallet)
+            except ValueError as err:
+                return await send_econ_error(ctx, str(err))
+            if wallet < amount:
+                return await send_econ_error(ctx, f"Saldo Wallet tidak cukup (Wallet: {format_cash(wallet)}).")
+
+            pkey = _couple_pair_key(uid, pid)
+            _ensure_couple_bank_tx(db, pkey, now_iso)
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (amount, now_iso, uid))
+            db.execute("UPDATE couple_banks SET balance = balance + ?, updated_at = ? WHERE pair_key = ?", (amount, now_iso, pkey))
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            new_cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+            _log_econ_tx(
+                db, uid, "couple_deposit", -amount,
+                int(new_acc["wallet"]), int(new_acc["bank"]),
+                "Setor ke Bank Couple", related_user_id=pid, guild_id=gid, timestamp=now_iso
+            )
+
+    embed = make_econ_embed(
+        "🏦 SETOR BANK COUPLE BERHASIL",
+        f"{ctx.author.mention} menabung **{format_cash(amount)}** ke Bank Couple bersama <@{pid}>.",
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(name="💳 Wallet Kamu", value=format_cash(int(new_acc["wallet"])), inline=True)
+    embed.add_field(name="🏦 Bank Couple", value=f"**{format_cash(int(new_cb['balance']))}**", inline=True)
+    await ctx.send(embed=embed)
+
+
+@couple_command.command(name="withdraw", aliases=["wd", "tarik"])
+async def couple_withdraw(ctx, jumlah: str):
+    """Tarik AETH Cash dari Bank Couple ke Wallet."""
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+    gid = str(ctx.guild.id) if ctx.guild else None
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+            if not row:
+                return await send_econ_error(ctx, "Kamu belum menikah.")
+            pid = row["partner_id"]
+            pkey = _couple_pair_key(uid, pid)
+            _ensure_couple_bank_tx(db, pkey, now_iso)
+            cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+            cbal = int(cb["balance"])
+            try:
+                amount = parse_transfer_amount(jumlah, cbal)
+            except ValueError as err:
+                return await send_econ_error(ctx, str(err))
+            if cbal < amount:
+                return await send_econ_error(ctx, f"Saldo Bank Couple tidak cukup (Saldo: {format_cash(cbal)}).")
+
+            _ensure_econ_account_tx(db, uid, now_iso)
+            db.execute("UPDATE couple_banks SET balance = balance - ?, updated_at = ? WHERE pair_key = ?", (amount, now_iso, pkey))
+            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (amount, now_iso, uid))
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            new_cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+            _log_econ_tx(
+                db, uid, "couple_withdraw", amount,
+                int(new_acc["wallet"]), int(new_acc["bank"]),
+                "Tarik dari Bank Couple", related_user_id=pid, guild_id=gid, timestamp=now_iso
+            )
+
+    embed = make_econ_embed(
+        "🏦 TARIK BANK COUPLE BERHASIL",
+        f"{ctx.author.mention} menarik **{format_cash(amount)}** dari Bank Couple ke Wallet.",
+        color=ECON_COLOR_ACCENT
+    )
+    embed.add_field(name="💳 Wallet Kamu", value=f"**{format_cash(int(new_acc['wallet']))}**", inline=True)
+    embed.add_field(name="🏦 Bank Couple", value=format_cash(int(new_cb["balance"])), inline=True)
+    await ctx.send(embed=embed)
+
+
+COUPLE_DATE_SCENARIOS = [
+    ("☕ Ngopi Santai di Cyber Cafe", "menikmati latte hangat dan ngobrol santai berdua"),
+    ("🎬 Nonton Film Tengah Malam", "nonton film favorit di kursi VIP sambil berbagi popcorn"),
+    ("🌃 Jalan Malam di Rooftop Kota", "melihat lampu kota dari atas gedung sambil foto bareng"),
+    ("🍜 Kulineran Street Food", "berburu jajanan malam dan ketawa bareng sampai kenyang"),
+    ("🎮 Main Arcade Berdua", "adu skor di mesin arcade dan menangin boneka couple"),
+]
+
+
+@bot.command(name="date", aliases=["kencan"])
+async def date_command(ctx):
+    """Kencan bersama pasangan (cooldown 12 jam) untuk mengisi Bank Couple!"""
+    uid = str(ctx.author.id)
+    now = now_utc()
+    now_iso = now.isoformat()
+    gid = str(ctx.guild.id) if ctx.guild else None
+
+    with get_db_immediate() as db:
+        row = db.execute("SELECT partner_id, ring_key FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+        if not row:
+            return await send_econ_error(ctx, "Kamu belum menikah. Gunakan `!marry @pasangan` terlebih dahulu.")
+        pid = row["partner_id"]
+        r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+        ring = MARRIAGE_RINGS[r_key]
+        pkey = _couple_pair_key(uid, pid)
+        _ensure_couple_bank_tx(db, pkey, now_iso)
+        cb = db.execute("SELECT balance, last_date_at FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+        if cb["last_date_at"]:
+            last_dt = datetime.fromisoformat(cb["last_date_at"])
+            next_dt = last_dt + timedelta(hours=COUPLE_DATE_COOLDOWN_HOURS)
+            if now < next_dt:
+                rem = int((next_dt - now).total_seconds())
+                return await ctx.send(embed=make_econ_embed(
+                    "⏳ DATE COOLDOWN",
+                    f"Kamu dan <@{pid}> baru saja berkencan.\nKencan berikutnya tersedia dalam **{format_time(rem)}**.",
+                    color=ECON_COLOR_DARK
+                ))
+
+        base_rew = SECURE_RNG.randint(COUPLE_DATE_MIN_REWARD, COUPLE_DATE_MAX_REWARD)
+        ring_bonus = int(base_rew * (ring.get("daily_work_pct", 0) / 100.0))
+        total_rew = base_rew + ring_bonus
+        new_cbal = int(cb["balance"]) + total_rew
+        db.execute(
+            "UPDATE couple_banks SET balance = ?, last_date_at = ?, updated_at = ? WHERE pair_key = ?",
+            (new_cbal, now_iso, now_iso, pkey)
+        )
+        _ensure_econ_account_tx(db, uid, now_iso)
+        acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        _log_econ_tx(
+            db, uid, "couple_date", total_rew,
+            int(acc["wallet"]), int(acc["bank"]),
+            "Bonus Kencan Couple ke Bank Couple", related_user_id=pid, guild_id=gid, timestamp=now_iso
+        )
+
+    place, act = SECURE_RNG.choice(COUPLE_DATE_SCENARIOS)
+    embed = make_econ_embed(
+        f"💞 COUPLE DATE • {place}",
+        (
+            f"{ctx.author.mention} dan <@{pid}> {act}!\n\n"
+            f"🎁 **Hadiah Kencan:** **+{format_cash(total_rew)}** masuk ke **Bank Couple**!\n"
+            f"🏦 **Saldo Bank Couple:** **{format_cash(new_cbal)}**"
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    if ring_bonus > 0:
+        embed.add_field(name=f"{get_ring_display_emoji(r_key)} Bonus Cincin (+{ring['daily_work_pct']}%)", value=f"+{format_cash(ring_bonus)}", inline=True)
+    embed.add_field(name="⏱️ Cooldown", value=f"{COUPLE_DATE_COOLDOWN_HOURS} jam", inline=True)
+    await ctx.send(embed=embed)
+
+
+SPIN_REWARDS = [
+    (30, 1000, "🪙 Receh Hoki"),
+    (28, 2500, "💵 Lumayan Banget"),
+    (20, 5000, "💰 Rezeki Harian"),
+    (12, 10000, "💎 Jackpot Mini"),
+    (7, 20000, "🌟 Super Lucky"),
+    (3, 50000, "👑 MEGA JACKPOT"),
+]
+
+
+@bot.command(name="spin", aliases=["wheel", "luckywheel"])
+async def spin_command(ctx):
+    """Putar Roda Hoki Harian gratis (1x per 24 jam) berhadiah hingga 50.000 AETH Cash!"""
+    uid = str(ctx.author.id)
+    now = now_utc()
+    now_iso = now.isoformat()
+    gid = str(ctx.guild.id) if ctx.guild else None
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            _ensure_econ_account_tx(db, uid, now_iso)
+            cd = db.execute(
+                "SELECT next_available_at FROM economy_cooldowns WHERE user_id = ? AND command_name = 'spin'",
+                (uid,)
+            ).fetchone()
+            if cd:
+                next_at = datetime.fromisoformat(cd["next_available_at"])
+                if now < next_at:
+                    rem = int((next_at - now).total_seconds())
+                    return await ctx.send(embed=make_econ_embed(
+                        "⏳ SPIN COOLDOWN",
+                        f"Roda Hoki harian sudah diputar.\nPutaran berikutnya tersedia dalam **{format_time(rem)}**.",
+                        color=ECON_COLOR_DARK
+                    ))
+
+            roll = SECURE_RNG.randint(1, 100)
+            cum = 0
+            won_amt, won_label = SPIN_REWARDS[0][1], SPIN_REWARDS[0][2]
+            for weight, amt, label in SPIN_REWARDS:
+                cum += weight
+                if roll <= cum:
+                    won_amt, won_label = amt, label
+                    break
+
+            next_avail = (now + timedelta(hours=SPIN_COOLDOWN_HOURS)).isoformat()
+            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (won_amt, now_iso, uid))
+            acc_row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            db.execute(
+                """INSERT INTO economy_cooldowns (user_id, command_name, last_used_at, next_available_at, streak)
+                VALUES (?, 'spin', ?, ?, 1)
+                ON CONFLICT(user_id, command_name) DO UPDATE SET
+                    last_used_at = excluded.last_used_at,
+                    next_available_at = excluded.next_available_at""",
+                (uid, now_iso, next_avail)
+            )
+            _log_econ_tx(
+                db, uid, "spin", won_amt,
+                int(acc_row["wallet"]), int(acc_row["bank"]),
+                f"Roda Hoki Harian ({won_label})",
+                guild_id=gid, timestamp=now_iso
+            )
+
+    frames = [
+        make_econ_embed("🎡 RODA HOKI HARIAN", f"**{ctx.author.display_name}** memutar roda...\n\n🪙 `1.000` ➜ 💰 `5.000` ➜ 👑 `50.000` ➜ ...", ECON_COLOR_PRIMARY),
+    ]
+    final_embed = make_econ_embed(
+        f"🎡 RODA HOKI • {won_label}",
+        (
+            f"Selamat {ctx.author.mention}! Roda berhenti di **{won_label}**!\n\n"
+            f"🎁 **Hadiah:** **+{format_cash(won_amt)}** masuk ke Wallet."
+        ),
+        color=ECON_COLOR_ACCENT
+    )
+    final_embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=True)
+    final_embed.add_field(name="⏱️ Cooldown", value=f"{SPIN_COOLDOWN_HOURS} jam", inline=True)
+    await _animate_embed_frames(ctx, frames, final_embed, delay=0.45)
