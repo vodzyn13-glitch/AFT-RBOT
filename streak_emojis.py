@@ -985,6 +985,185 @@ async def build_streak_card_file(
     return discord.File(buf, filename="streak_card.gif")
 
 
+def _find_topstreak_template() -> str | None:
+    import os
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for cand in (
+        os.path.join(base_dir, "assets", "topstreak_template.png"),
+        os.path.join(base_dir, "topstreak_template.png"),
+        "assets/topstreak_template.png",
+        "topstreak_template.png",
+    ):
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _draw_topstreak_flame(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float = 1.0, pulse: float = 1.0):
+    outer = [
+        (cx, cy - (12 + 1.5 * pulse) * s), (cx + 6 * s, cy - 4 * s), (cx + 9 * s, cy + 3 * s),
+        (cx + 6 * s, cy + 10 * s), (cx, cy + 12 * s), (cx - 6 * s, cy + 10 * s),
+        (cx - 9 * s, cy + 3 * s), (cx - 6 * s, cy - 4 * s),
+    ]
+    inner = [
+        (cx, cy - 5 * s), (cx + 4 * s, cy + 1 * s), (cx + 4 * s, cy + 8 * s),
+        (cx, cy + 10 * s), (cx - 4 * s, cy + 8 * s), (cx - 4 * s, cy + 1 * s),
+    ]
+    draw.polygon(outer, fill=(255, int(115 + 30 * pulse), 22, 255))
+    draw.polygon(inner, fill=(255, int(215 + 25 * pulse), 95, 255))
+
+
+def _render_streak_podium_from_template(
+    tpl_path: str,
+    title: str,
+    subtitle: str,
+    podium_entries: list[dict],
+    list_entries: list[dict],
+    highest_count: int = 0,
+    your_rank_text: str = "—",
+    your_rank_label: str = "YOUR PAIR",
+) -> io.BytesIO:
+    W, H = 1280, 720
+    tpl = Image.open(tpl_path).convert("RGBA")
+    if tpl.size != (W, H):
+        tpl = tpl.resize((W, H), Image.Resampling.LANCZOS)
+
+    static_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(static_layer)
+
+    f_name_1 = _load_pil_font(17, True)
+    f_name_23 = _load_pil_font(15, True)
+    f_cnt_1 = _load_pil_font(20, True)
+    f_cnt_23 = _load_pil_font(17, True)
+    f_chat_1 = _load_pil_font(13, True)
+    f_chat_23 = _load_pil_font(12, True)
+    f_stat_val = _load_pil_font(22, True)
+    f_stat_lbl = _load_pil_font(11, True)
+    f_rank = _load_pil_font(15, True)
+    f_row_name = _load_pil_font(17, True)
+    f_row_val = _load_pil_font(18, True)
+
+    def _paste_av(av_bytes: bytes | None, name: str, cx: int, cy: int, r: int, border_col: tuple[int, int, int, int]):
+        d_sz = r * 2
+        if av_bytes:
+            try:
+                av = Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((d_sz, d_sz), Image.Resampling.LANCZOS)
+            except Exception:
+                av = None
+        else:
+            av = None
+        if av is None:
+            av = Image.new("RGBA", (d_sz, d_sz), (44, 28, 86, 255))
+            ad = ImageDraw.Draw(av)
+            initial = (name[:1] or "?").upper()
+            ad.text((r, r), initial, font=_load_pil_font(max(14, int(r * 0.9)), True), fill=(235, 225, 255, 255), anchor="mm")
+        mask = Image.new("L", (d_sz, d_sz), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, d_sz - 1, d_sz - 1), fill=255)
+        static_layer.paste(av, (cx - r, cy - r), mask)
+        sd.ellipse((cx - r, cy - r, cx + r, cy + r), outline=border_col, width=3)
+
+    # Podium slots: (#2 left, #1 center, #3 right)
+    slot_specs = [
+        (1, 306, 192, 29, 27, 246, 271, 296, (210, 222, 255, 255)),
+        (0, 640, 143, 34, 32, 206, 232, 259, (255, 220, 105, 255)),
+        (2, 972, 195, 29, 27, 247, 272, 297, (245, 175, 120, 255)),
+    ]
+
+    flame_positions = []
+    for entry_idx, cx, ay, r, dx, ny, sy, cy_pill, bcol in slot_specs:
+        if entry_idx >= len(podium_entries):
+            continue
+        ent = podium_entries[entry_idx]
+        is_first = (entry_idx == 0)
+        _paste_av(ent.get("av1"), ent.get("name1", "?"), cx - dx, ay, r, bcol)
+        _paste_av(ent.get("av2"), ent.get("name2", "?"), cx + dx, ay, r, bcol)
+
+        n1 = (ent.get("name1") or "User")[:11]
+        n2 = (ent.get("name2") or "User")[:11]
+        pair_txt = f"{n1} & {n2}"
+        fn = f_name_1 if is_first else f_name_23
+        fc = f_cnt_1 if is_first else f_cnt_23
+        fch = f_chat_1 if is_first else f_chat_23
+
+        sd.text((cx, ny), pair_txt, font=fn, fill=(255, 255, 255, 255), anchor="mm")
+        cnt_str = str(ent.get("count", 0))
+        flame_positions.append((cx - 18, sy, 0.88 if is_first else 0.78))
+        sd.text((cx + 10, sy), cnt_str, font=fc, fill=(255, 255, 255, 255), anchor="mm")
+
+        meta_txt = (ent.get("meta") or "")[:22]
+        if meta_txt:
+            sd.text((cx, cy_pill), meta_txt, font=fch, fill=(255, 238, 205, 255), anchor="mm")
+
+    # Top-left subtitle pill (nama server dinamis)
+    f_sub_pill = _load_pil_font(14, True)
+    sub_txt = (subtitle or "LEADERBOARD").upper()[:36]
+    sd.text((232, 31), sub_txt, font=f_sub_pill, fill=(235, 228, 255, 255), anchor="mm")
+
+    # Top-right stat pill: HIGHEST & YOUR PAIR
+    # Trophy icon at (980, 44)
+    sd.polygon([(973, 35), (987, 35), (984, 46), (976, 46)], fill=(255, 205, 65, 255))
+    sd.rectangle((978, 46, 982, 51), fill=(255, 205, 65, 255))
+    sd.rectangle((974, 51, 986, 54), fill=(245, 180, 45, 255))
+    sd.text((1026, 36), str(highest_count), font=f_stat_val, fill=(255, 255, 255, 255), anchor="mm")
+    sd.text((1026, 58), "HIGHEST", font=f_stat_lbl, fill=(215, 205, 245, 255), anchor="mm")
+
+    # Star icon at (1130, 44)
+    sx, sy_s = 1130, 44
+    star_pts = []
+    for k in range(10):
+        ang = math.radians(k * 36 - 90)
+        rad = 11 if k % 2 == 0 else 4.8
+        star_pts.append((sx + rad * math.cos(ang), sy_s + rad * math.sin(ang)))
+    sd.polygon(star_pts, fill=(255, 215, 75, 255))
+    sd.text((1178, 36), str(your_rank_text), font=f_stat_val, fill=(255, 220, 90, 255), anchor="mm")
+    sd.text((1178, 58), (your_rank_label or "YOUR PAIR")[:12], font=f_stat_lbl, fill=(215, 205, 245, 255), anchor="mm")
+
+    # Bottom list 04..10
+    for idx, row in enumerate(list_entries[:7]):
+        ry = 409 + idx * 40 + 20
+        hx, hr = 162, 14
+        pts = [(hx + hr * math.cos(math.radians(60 * k - 30)), ry + hr * math.sin(math.radians(60 * k - 30))) for k in range(6)]
+        sd.polygon(pts, fill=(45, 25, 95, 235), outline=(145, 95, 245, 255))
+        rk_txt = str(row.get("rank", f"{idx + 4:02d}"))
+        sd.text((hx, ry), rk_txt, font=f_rank, fill=(225, 210, 255, 255), anchor="mm")
+        lbl_txt = (row.get("label") or "")[:36]
+        sd.text((205, ry), lbl_txt, font=f_row_name, fill=(245, 245, 255, 255), anchor="lm")
+        flame_positions.append((1084, ry, 0.75))
+        sd.text((1112, ry), str(row.get("count", 0)), font=f_row_val, fill=(255, 255, 255, 255), anchor="mm")
+
+    base_comp = Image.alpha_composite(tpl, static_layer)
+
+    # Render 4 smooth frames with subtle flame pulse + sparkle twinkle
+    frames = []
+    n_frames = 4
+    for f_idx in range(n_frames):
+        pulse = 0.5 + 0.5 * math.sin(2 * math.pi * f_idx / n_frames)
+        fl_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(fl_layer)
+        for fx, fy, fs in flame_positions:
+            _draw_topstreak_flame(fd, fx, fy, s=fs, pulse=pulse)
+        # Subtle sparkle on #1 crown
+        sp_a = int(140 + 115 * pulse)
+        for spx, spy in [(572, 102), (708, 102), (640, 56)]:
+            fd.line([(spx - 5, spy), (spx + 5, spy)], fill=(255, 245, 190, sp_a), width=2)
+            fd.line([(spx, spy - 5), (spx, spy + 5)], fill=(255, 245, 190, sp_a), width=2)
+        comp = Image.alpha_composite(base_comp, fl_layer).convert("RGB")
+        frames.append(comp.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG))
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=220,
+        loop=0,
+        optimize=False,
+    )
+    buf.seek(0)
+    return buf
+
+
 def render_streak_podium_gif_sync(
     title: str,
     subtitle: str,
@@ -996,6 +1175,21 @@ def render_streak_podium_gif_sync(
     your_rank_label: str = "YOUR RANK",
 ) -> io.BytesIO:
     """Render Podium 3D modern ala Top Streak (Juara 2-1-3 di atas balok podium + list 04-10 di bawah)."""
+    tpl_path = _find_topstreak_template()
+    if tpl_path:
+        try:
+            return _render_streak_podium_from_template(
+                tpl_path,
+                title,
+                subtitle,
+                podium_entries,
+                list_entries,
+                highest_count=highest_count,
+                your_rank_text=your_rank_text,
+                your_rank_label=your_rank_label,
+            )
+        except Exception as err:
+            logger.warning("Topstreak template render fallback ke procedural: %s", err)
     W = 820
     podium_area_h = 372
     list_rows = list_entries[:7]  # 04 sampai 10
