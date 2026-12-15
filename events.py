@@ -769,6 +769,9 @@ async def process_stock_market():
         if not alerts:
             return
 
+        from streak_emojis import get_stock_trend_emoji, render_stock_market_gif
+        rows, hist_by_sym, _ = _fetch_stock_market_data()
+
         with get_db() as db:
             stock_rows = db.execute("SELECT guild_id, channel_id FROM stock_settings").fetchall()
         target_channels = {str(r["guild_id"]): int(r["channel_id"]) for r in stock_rows}
@@ -786,10 +789,11 @@ async def process_stock_market():
             pct = float(alert["pct"])
             is_up = pct >= 0
             emoji = STOCK_DEFS.get(sym, {}).get("emoji", "📊")
+            t_emo = get_stock_trend_emoji("up" if is_up else "down")
             headline = (
-                f"🚀 SAHAM {sym} MELONJAK +{pct:.1f}%!"
+                f"{t_emo} SAHAM {sym} MELONJAK +{pct:.1f}%!"
                 if is_up
-                else f"📉 SAHAM {sym} TURUN {pct:.1f}%!"
+                else f"{t_emo} SAHAM {sym} TURUN {pct:.1f}%!"
             )
             desc = (
                 f"{emoji} **{alert['name']}** (`{sym}`) baru saja bergerak **{pct:+.1f}%**!\n\n"
@@ -797,13 +801,15 @@ async def process_stock_market():
                 f"💰 Harga Sekarang: **{format_cash(alert['new_price'])}** / lembar\n"
                 f"🏭 Sektor Pemicu: *{alert['sector']}* "
                 f"({alert['tx_cnt']} transaksi / {alert['voice_now']} user voice aktif)\n\n"
-                f"⚡ Cek bursa dengan `!stock` atau langsung beli/jual via `!stock buy {sym} <jumlah>`!"
+                f"⚡ Cek grafik candlestick di `!stock` atau beli/jual via `!stock buy {sym} <jumlah>`!"
             )
             embed = make_econ_embed(
                 headline,
                 desc,
                 color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER,
             )
+            embed.set_image(url="attachment://stock_market.gif")
+            gif_bytes = render_stock_market_gif(rows, hist_by_sym, focus_sym=sym).getvalue()
 
             for gid, ch_id in target_channels.items():
                 await asyncio.sleep(0)
@@ -817,7 +823,8 @@ async def process_stock_market():
                 if me is None or not ch.permissions_for(me).send_messages:
                     continue
                 try:
-                    await ch.send(embed=embed)
+                    file = discord.File(io.BytesIO(gif_bytes), filename="stock_market.gif")
+                    await ch.send(embed=embed, file=file)
                 except Exception:
                     pass
     except Exception as exc:
