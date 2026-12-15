@@ -2769,21 +2769,54 @@ class _ShopRingSelect(discord.ui.Select):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+class _ShopCategoryButton(discord.ui.Button):
+    def __init__(self, cat_key: str, label: str, emoji: str, active: bool):
+        super().__init__(
+            label=label,
+            emoji=emoji,
+            style=discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary,
+            row=4,
+        )
+        self.cat_key = cat_key
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ShopCatalogView = self.view
+        view.category = self.cat_key
+        view._sync_cat_styles()
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=self.cat_key)
+        await interaction.response.edit_message(embed=embed, view=view)
+
+
 class ShopCatalogView(discord.ui.View):
-    def __init__(self, author_id: int, guild_id: int):
+    def __init__(self, author_id: int, guild_id: int, category: str = "all"):
         super().__init__(timeout=120)
         self.author_id = author_id
         self.guild_id = guild_id
+        self.category = category
         self.selected_item = next(iter(SHOP_ITEMS), None)
         self.selected_duration = 1
+        self._cat_buttons: list[_ShopCategoryButton] = []
         if SHOP_ITEMS:
             self.add_item(_ShopItemSelect())
             self.add_item(_ShopDurationSelect())
             self.add_item(_ShopRingSelect())
             self.add_item(_ShopBuyButton())
             self.add_item(_ShopSellFishButton())
+            for ck, lbl, em in [
+                ("all", "Semua", "🛍️"),
+                ("boosters", "Booster & Item", "⚡"),
+                ("rings", "Cincin", "💍"),
+                ("fish", "Fish Market", "🎣"),
+            ]:
+                btn = _ShopCategoryButton(ck, lbl, em, active=(ck == category))
+                self._cat_buttons.append(btn)
+                self.add_item(btn)
         else:
             self.add_item(_ShopRingSelect())
+
+    def _sync_cat_styles(self):
+        for btn in self._cat_buttons:
+            btn.style = discord.ButtonStyle.primary if btn.cat_key == self.category else discord.ButtonStyle.secondary
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -2795,7 +2828,7 @@ class ShopCatalogView(discord.ui.View):
         return True
 
 
-def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> discord.Embed:
+def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, category: str = "all") -> discord.Embed:
     acc = get_econ_account(member.id)
     if not SHOP_ITEMS:
         embed = make_econ_embed(
@@ -2826,39 +2859,53 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> di
         color=ECON_COLOR_PRIMARY
     )
 
-    for key, meta in SHOP_ITEMS.items():
-        enabled = is_shop_item_enabled(guild.id, key)
-        status_tag = "" if enabled else " *(Nonaktif)*"
-        if meta.get("consumable"):
-            price_txt = f"Harga: **{format_cash(get_shop_price(guild.id, key, 1))}** *(Sekali Pakai)*"
+    if category in ("all", "boosters"):
+        for key, meta in SHOP_ITEMS.items():
+            enabled = is_shop_item_enabled(guild.id, key)
+            status_tag = "" if enabled else " *(Nonaktif)*"
+            if meta.get("consumable"):
+                price_txt = f"Harga: **{format_cash(get_shop_price(guild.id, key, 1))}** *(Sekali Pakai)*"
+            else:
+                prices = [
+                    f"`{d}h`: {format_cash(get_shop_price(guild.id, key, d))}"
+                    for d in SHOP_DURATIONS
+                ]
+                price_txt = " • ".join(prices)
+            embed.add_field(
+                name=f"{meta['emoji']} {meta['name']}{status_tag} (`{key}`)",
+                value=f"{meta['description']}\n{price_txt}",
+                inline=False
+            )
+
+    if category in ("all", "fish"):
+        fish_items, fish_qty, fish_val = get_user_fish_bag_summary(member.id)
+        if fish_qty > 0:
+            preview = "\n".join(f"• {it['emoji']} {it['name']} `x{it['qty']}` — **{format_cash(it['val'])}**" for it in fish_items[:8])
+            fish_line = f"{preview}\n\nTotal: **{fish_qty} item** senilai **{format_cash(fish_val)}** • Klik **Jual Ikan ke Shop** atau `!shop sell`."
         else:
-            prices = [
-                f"`{d}h`: {format_cash(get_shop_price(guild.id, key, d))}"
-                for d in SHOP_DURATIONS
-            ]
-            price_txt = " • ".join(prices)
+            fish_line = "Tas ikan kosong. Ketik `!fish` untuk memancing lalu jual hasilnya ke sini (`!shop sell`)."
         embed.add_field(
-            name=f"{meta['emoji']} {meta['name']}{status_tag} (`{key}`)",
-            value=f"{meta['description']}\n{price_txt}",
+            name="🎣 Fish Market Counter (Jual Hasil Pancing)",
+            value=fish_line,
             inline=False
         )
 
-    _, fish_qty, fish_val = get_user_fish_bag_summary(member.id)
-    fish_line = (
-        f"Kamu punya **{fish_qty} tangkapan** senilai **{format_cash(fish_val)}** — klik **Jual Ikan ke Shop** atau ketik `!shop sell`."
-        if fish_qty > 0 else
-        "Tas ikan kosong. Ketik `!fish` untuk memancing lalu jual hasilnya ke sini (`!shop sell`)."
-    )
-    embed.add_field(
-        name="🎣 Fish Market Counter (Jual Hasil Pancing)",
-        value=fish_line,
-        inline=False
-    )
-    embed.add_field(
-        name="💍 Katalog Cincin Pernikahan (10.000 – 5.000.000)",
-        value="Pilih cincin di dropdown **💍 Pilih cincin...** di bawah atau ketik `!rings`.",
-        inline=False
-    )
+    if category in ("all", "rings"):
+        if category == "rings":
+            for k in MARRIAGE_RING_ORDER:
+                r = MARRIAGE_RINGS[k]
+                r_em = get_ring_display_emoji(k)
+                embed.add_field(
+                    name=f"{r_em} {r['name']} (`{k}`) — {format_cash(r['price'])}",
+                    value=f"`{r['shape']}` • {_format_ring_effects(r)}",
+                    inline=False
+                )
+        else:
+            embed.add_field(
+                name="💍 Katalog Cincin Pernikahan (10.000 – 5.000.000)",
+                value="Pilih cincin di dropdown **💍 Pilih cincin...** atau klik tab **💍 Cincin** di bawah.",
+                inline=False
+            )
     return embed
 
 
@@ -5003,4 +5050,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
