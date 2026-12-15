@@ -596,7 +596,7 @@ async def gamestats(ctx, member: discord.User = None):
 # SHOP COMMANDS
 # =========================================
 
-@bot.command(name="shop")
+@bot.group(name="shop", invoke_without_command=True)
 async def shop_command(ctx):
     """Buka katalog AETH Cash Shop interaktif."""
     if ctx.guild is None:
@@ -605,6 +605,18 @@ async def shop_command(ctx):
     embed = build_shop_catalog_embed(ctx.guild, ctx.author)
     view = ShopCatalogView(ctx.author.id, ctx.guild.id)
     await ctx.send(embed=embed, view=view)
+
+
+@shop_command.command(name="sell", aliases=["jual", "fish", "ikan"])
+async def shop_sell_command(ctx):
+    """Jual seluruh hasil pancing di tas ke AETH Cash Shop."""
+    await _handle_sell_fish_to_shop(ctx)
+
+
+@bot.command(name="sellfish", aliases=["jualikan"])
+async def sellfish_command(ctx):
+    """Shortcut untuk menjual seluruh hasil pancing ke Shop."""
+    await _handle_sell_fish_to_shop(ctx)
 
 
 @bot.command(name="buy")
@@ -2688,3 +2700,685 @@ async def spin_command(ctx):
     final_embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=True)
     final_embed.add_field(name="⏱️ Cooldown", value=f"{SPIN_COOLDOWN_HOURS} jam", inline=True)
     await _animate_embed_frames(ctx, frames, final_embed, delay=0.45)
+
+
+
+# =========================================
+# AETH STOCK MARKET (DYNAMIC ACTIVITY-BASED)
+# =========================================
+
+def build_stock_market_embed(guild: discord.Guild = None) -> discord.Embed:
+    with get_db() as db:
+        ensure_stock_market_seeded(db)
+        rows = db.execute("SELECT * FROM stock_market ORDER BY base_price DESC").fetchall()
+        alert_ch_id = None
+        if guild is not None:
+            srow = db.execute("SELECT channel_id FROM stock_settings WHERE guild_id = ?", (str(guild.id),)).fetchone()
+            if srow:
+                alert_ch_id = srow["channel_id"]
+
+    embed = make_econ_embed(
+        "📈 AETH STOCK MARKET • BURSA DINAMIS",
+        (
+            "Harga saham bergerak otomatis setiap **15 menit** berdasarkan **aktivitas riil server** "
+            "(volume transaksi, user voice aktif, mini games, & aktivitas couple) + permintaan investor.\n"
+            "Gunakan `!stock buy <kode> <jumlah>` atau `!stock sell <kode> <jumlah|all>`."
+        ),
+        color=ECON_COLOR_PRIMARY,
+    )
+
+    for r in rows:
+        sym = r["symbol"]
+        meta = STOCK_DEFS.get(sym, {})
+        emoji = meta.get("emoji", "📊")
+        cur_p = int(r["current_price"])
+        prev_p = int(r["prev_price"] or cur_p)
+        diff = cur_p - prev_p
+        pct = (diff / max(1, prev_p)) * 100.0
+        if diff > 0:
+            trend = f"📈 **+{pct:.1f}%** (+{format_cash(diff)})"
+        elif diff < 0:
+            trend = f"📉 **{pct:.1f}%** ({format_cash(diff)})"
+        else:
+            trend = "➖ **0.0%** (Stabil)"
+        embed.add_field(
+            name=f"{emoji} {sym} — {r['name']}",
+            value=(
+                f"💰 Harga: **{format_cash(cur_p)}** / lembar\n"
+                f"📊 Tren: {trend}\n"
+                f"🏭 Sektor: *{r['sector']}*"
+            ),
+            inline=True,
+        )
+
+    if guild is not None:
+        notif_str = f"<#{alert_ch_id}>" if alert_ch_id else "Belum diset (`!stock channel #channel`)"
+        embed.add_field(name="🔔 Broadcast FOMO Otomatis", value=notif_str, inline=False)
+
+    embed.set_footer(text="ΛΞTHERBØT • Stock Market • Alert otomatis saat gerak >= 10%")
+    return embed
+
+
+def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
+    uid = str(user.id)
+    with get_db() as db:
+        ensure_stock_market_seeded(db)
+        rows = db.execute(
+            """SELECT p.symbol, p.shares, p.avg_buy_price, m.current_price, m.name
+            FROM stock_portfolios p
+            JOIN stock_market m ON p.symbol = m.symbol
+            WHERE p.user_id = ? AND p.shares > 0
+            ORDER BY (p.shares * m.current_price) DESC""",
+            (uid,)
+        ).fetchall()
+
+    if not rows:
+        return make_econ_embed(
+            f"💼 PORTOFOLIO • {user.display_name}",
+            "Portofolio saham masih kosong.\nMulai investasi dengan `!stock buy AETH 5`!",
+            color=ECON_COLOR_DARK,
+        )
+
+    total_val = 0
+    total_cost = 0.0
+    lines = []
+    for r in rows:
+        sym = r["symbol"]
+        emoji = STOCK_DEFS.get(sym, {}).get("emoji", "📊")
+        shares = int(r["shares"])
+        avg_p = float(r["avg_buy_price"])
+        cur_p = int(r["current_price"])
+        val = shares * cur_p
+        cost = shares * avg_p
+        pnl = val - cost
+        pnl_pct = (pnl / max(1.0, cost)) * 100.0
+        total_val += val
+        total_cost += cost
+        sign = "+" if pnl >= 0 else ""
+        lines.append(
+            f"{emoji} **{sym}** — `{shares}` lembar\n"
+            f"   Avg Beli: `{format_cash(int(round(avg_p)))}` • Kini: `{format_cash(cur_p)}` • "
+            f"Nilai: **{format_cash(val)}** (`{sign}{pnl_pct:.1f}%`)"
+        )
+
+    tot_pnl = int(round(total_val - total_cost))
+    tot_pct = ((total_val - total_cost) / max(1.0, total_cost)) * 100.0
+    sign = "+" if tot_pnl >= 0 else ""
+    embed = make_econ_embed(
+        f"💼 PORTOFOLIO SAHAM • {user.display_name}",
+        "\n\n".join(lines),
+        color=ECON_COLOR_ACCENT if tot_pnl >= 0 else ECON_COLOR_DANGER,
+    )
+    embed.add_field(name="💰 Total Nilai Portofolio", value=f"**{format_cash(total_val)}**", inline=True)
+    embed.add_field(name="📈 Unrealized P/L", value=f"**{sign}{format_cash(tot_pnl)}** ({sign}{tot_pct:.1f}%)", inline=True)
+    return embed
+
+
+class StockMarketView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.button(label="Refresh Harga", style=discord.ButtonStyle.primary, emoji="🔄")
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = build_stock_market_embed(interaction.guild)
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼")
+    async def portfolio_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = _build_portfolio_embed(interaction.user)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@bot.group(name="stock", aliases=["saham", "stocks"], invoke_without_command=True)
+async def stock_group(ctx):
+    """Lihat bursa saham dinamis AETH Stock Market."""
+    embed = build_stock_market_embed(ctx.guild)
+    await ctx.send(embed=embed, view=StockMarketView())
+
+
+@stock_group.command(name="buy", aliases=["beli"])
+async def stock_buy(ctx, kode: str = None, jumlah: int = None):
+    """Beli lembar saham: !stock buy <KODE> <jumlah>"""
+    if not kode or jumlah is None:
+        return await send_econ_error(ctx, "Format: `!stock buy <KODE> <jumlah>`\nContoh: `!stock buy AETH 10`")
+    sym = kode.strip().upper()
+    if sym not in STOCK_DEFS:
+        valid = ", ".join(f"`{k}`" for k in STOCK_DEFS)
+        return await send_econ_error(ctx, f"Kode saham tidak ditemukan. Pilihan: {valid}")
+    if jumlah <= 0 or jumlah > 100000:
+        return await send_econ_error(ctx, "Jumlah lembar harus antara `1` sampai `100.000`.")
+
+    uid = str(ctx.author.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            ensure_stock_market_seeded(db)
+            _ensure_econ_account_tx(db, uid, now_iso)
+            srow = db.execute("SELECT current_price, name FROM stock_market WHERE symbol = ?", (sym,)).fetchone()
+            price = int(srow["current_price"])
+            cost = price * jumlah
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            wallet = int(acc["wallet"])
+            if wallet < cost:
+                return await send_econ_error(
+                    ctx,
+                    f"Saldo Wallet tidak cukup! Butuh **{format_cash(cost)}** untuk `{jumlah}` lembar **{sym}** "
+                    f"(Wallet: **{format_cash(wallet)}**)."
+                )
+
+            existing = db.execute(
+                "SELECT shares, avg_buy_price FROM stock_portfolios WHERE user_id = ? AND symbol = ?",
+                (uid, sym)
+            ).fetchone()
+            old_shares = int(existing["shares"]) if existing else 0
+            old_avg = float(existing["avg_buy_price"]) if existing else 0.0
+            new_shares = old_shares + jumlah
+            new_avg = ((old_shares * old_avg) + cost) / new_shares
+
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (cost, now_iso, uid))
+            db.execute(
+                """INSERT INTO stock_portfolios (user_id, symbol, shares, avg_buy_price, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, symbol) DO UPDATE SET
+                    shares = excluded.shares,
+                    avg_buy_price = excluded.avg_buy_price,
+                    updated_at = excluded.updated_at""",
+                (uid, sym, new_shares, new_avg, now_iso)
+            )
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "stock_buy", -cost,
+                int(new_acc["wallet"]), int(new_acc["bank"]),
+                f"Beli {jumlah} {sym} @ {price}",
+                guild_id=gid, timestamp=now_iso
+            )
+
+    emoji = STOCK_DEFS[sym]["emoji"]
+    embed = make_econ_embed(
+        f"{emoji} PEMBELIAN SAHAM BERHASIL",
+        (
+            f"**{ctx.author.display_name}** membeli **{jumlah} lembar {sym}** ({srow['name']})\n"
+            f"💵 Harga Eksekusi: **{format_cash(price)}** / lembar\n"
+            f"💸 Total Dibayar: **-{format_cash(cost)}**\n"
+            f"📦 Total Kepemilikan {sym}: **{new_shares} lembar**"
+        ),
+        color=ECON_COLOR_ACCENT,
+    )
+    embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(new_acc['wallet']))}**", inline=True)
+    await ctx.send(embed=embed)
+
+
+@stock_group.command(name="sell", aliases=["jual"])
+async def stock_sell(ctx, kode: str = None, jumlah: str = None):
+    """Jual lembar saham: !stock sell <KODE> <jumlah|all>"""
+    if not kode or not jumlah:
+        return await send_econ_error(ctx, "Format: `!stock sell <KODE> <jumlah|all>`\nContoh: `!stock sell AETH all`")
+    sym = kode.strip().upper()
+    if sym not in STOCK_DEFS:
+        valid = ", ".join(f"`{k}`" for k in STOCK_DEFS)
+        return await send_econ_error(ctx, f"Kode saham tidak ditemukan. Pilihan: {valid}")
+
+    uid = str(ctx.author.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            ensure_stock_market_seeded(db)
+            _ensure_econ_account_tx(db, uid, now_iso)
+            port = db.execute(
+                "SELECT shares, avg_buy_price FROM stock_portfolios WHERE user_id = ? AND symbol = ?",
+                (uid, sym)
+            ).fetchone()
+            held = int(port["shares"]) if port else 0
+            if held <= 0:
+                return await send_econ_error(ctx, f"Kamu tidak memiliki saham **{sym}**.")
+
+            raw_qty = jumlah.strip().casefold()
+            if raw_qty in {"all", "semua", "max"}:
+                qty = held
+            elif raw_qty in {"half", "setengah"}:
+                qty = max(1, held // 2)
+            else:
+                try:
+                    qty = int(raw_qty)
+                except ValueError:
+                    return await send_econ_error(ctx, "Jumlah lembar harus berupa angka atau `all`.")
+
+            if qty <= 0 or qty > held:
+                return await send_econ_error(ctx, f"Jumlah tidak valid. Kamu hanya punya **{held} lembar {sym}**.")
+
+            srow = db.execute("SELECT current_price, name FROM stock_market WHERE symbol = ?", (sym,)).fetchone()
+            price = int(srow["current_price"])
+            proceeds = price * qty
+            avg_p = float(port["avg_buy_price"])
+            pnl = int(round(proceeds - (avg_p * qty)))
+            rem_shares = held - qty
+
+            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (proceeds, now_iso, uid))
+            if rem_shares <= 0:
+                db.execute("DELETE FROM stock_portfolios WHERE user_id = ? AND symbol = ?", (uid, sym))
+            else:
+                db.execute(
+                    "UPDATE stock_portfolios SET shares = ?, updated_at = ? WHERE user_id = ? AND symbol = ?",
+                    (rem_shares, now_iso, uid, sym)
+                )
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "stock_sell", proceeds,
+                int(new_acc["wallet"]), int(new_acc["bank"]),
+                f"Jual {qty} {sym} @ {price}",
+                guild_id=gid, timestamp=now_iso
+            )
+
+    emoji = STOCK_DEFS[sym]["emoji"]
+    sign = "+" if pnl >= 0 else ""
+    embed = make_econ_embed(
+        f"{emoji} PENJUALAN SAHAM BERHASIL",
+        (
+            f"**{ctx.author.display_name}** menjual **{qty} lembar {sym}** ({srow['name']})\n"
+            f"💵 Harga Eksekusi: **{format_cash(price)}** / lembar\n"
+            f"💰 Dana Masuk: **+{format_cash(proceeds)}**\n"
+            f"📊 Realized P/L: **{sign}{format_cash(pnl)}**\n"
+            f"📦 Sisa Kepemilikan {sym}: **{rem_shares} lembar**"
+        ),
+        color=ECON_COLOR_ACCENT if pnl >= 0 else ECON_COLOR_GOLD,
+    )
+    embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(new_acc['wallet']))}**", inline=True)
+    await ctx.send(embed=embed)
+
+
+@stock_group.command(name="portfolio", aliases=["porto", "pf", "portofolio"])
+async def stock_portfolio(ctx, member: discord.Member = None):
+    """Lihat portofolio saham milikmu atau member lain."""
+    target = member or ctx.author
+    await ctx.send(embed=_build_portfolio_embed(target))
+
+
+@stock_group.command(name="channel", aliases=["ch", "notif"])
+async def stock_channel(ctx, target: str = None):
+    """[Admin] Atur channel broadcast FOMO otomatis untuk pergerakan saham >= 10%."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Pengaturan channel hanya tersedia di server.")
+    if not (ctx.author.guild_permissions.administrator or is_bot_developer(ctx.author.id)):
+        return await send_econ_error(ctx, "Hanya Administrator server yang bisa mengatur channel notifikasi saham.")
+
+    gid = str(ctx.guild.id)
+    now_iso = now_utc().isoformat()
+
+    if target is None:
+        with get_db() as db:
+            row = db.execute("SELECT channel_id FROM stock_settings WHERE guild_id = ?", (gid,)).fetchone()
+        ch_str = f"<#{row['channel_id']}>" if row else "Belum diset (fallback ke Update Channel jika ada)"
+        return await ctx.send(embed=make_econ_embed(
+            "🔔 CHANNEL NOTIFIKASI SAHAM",
+            f"Channel aktif: {ch_str}\n\nGunakan `!stock channel #channel` untuk mengatur, atau `!stock channel off` untuk menonaktifkan.",
+            color=ECON_COLOR_PRIMARY,
+        ))
+
+    if target.strip().casefold() in {"off", "none", "disable", "hapus"}:
+        with get_db_immediate() as db:
+            db.execute("DELETE FROM stock_settings WHERE guild_id = ?", (gid,))
+        return await ctx.send(embed=make_econ_embed(
+            "🔕 NOTIFIKASI SAHAM DIMATIKAN",
+            "Channel broadcast khusus saham telah dihapus.",
+            color=ECON_COLOR_DARK,
+        ))
+
+    ch = None
+    if ctx.message.channel_mentions:
+        ch = ctx.message.channel_mentions[0]
+    else:
+        cid = target.strip().strip("<#>")
+        if cid.isdigit():
+            ch = ctx.guild.get_channel(int(cid))
+    if ch is None or not isinstance(ch, discord.TextChannel):
+        return await send_econ_error(ctx, "Channel tidak valid. Mention text channel, contoh: `!stock channel #market-news`")
+
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO stock_settings (guild_id, channel_id, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET channel_id = excluded.channel_id, updated_at = excluded.updated_at""",
+            (gid, str(ch.id), now_iso)
+        )
+    await ctx.send(embed=make_econ_embed(
+        "🔔 CHANNEL SAHAM DISIMPAN",
+        f"Broadcast FOMO saham (lonjakan/koreksi >= 10%) akan dikirim ke {ch.mention}!",
+        color=ECON_COLOR_ACCENT,
+    ))
+
+
+# =========================================
+# FISHING SYSTEM (SKILL, ROD TIERING & SHOP SELL)
+# =========================================
+
+def _get_or_create_fish_profile(db, uid: str, now_iso: str) -> dict:
+    row = db.execute("SELECT * FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+    if row is None:
+        db.execute(
+            """INSERT INTO fish_profiles (user_id, rod_key, skill_level, xp, total_caught, last_fish_at, updated_at)
+            VALUES (?, 'basic', 1, 0, 0, NULL, ?)""",
+            (uid, now_iso)
+        )
+        row = db.execute("SELECT * FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+    return dict(row)
+
+
+def _roll_fish_catch(rod_key: str, skill_level: int) -> dict:
+    rod = FISH_RODS.get(rod_key, FISH_RODS["basic"])
+    weights = dict(rod["weights"])
+    luck_bonus = min(15, max(0, skill_level - 1))
+    if luck_bonus > 0:
+        if weights.get("trash", 0) > 0:
+            shift = min(weights["trash"], luck_bonus // 2)
+            weights["trash"] -= shift
+            weights["uncommon"] = weights.get("uncommon", 0) + shift
+        if weights.get("rare", 0) > 0:
+            weights["rare"] += max(1, luck_bonus // 3)
+        if weights.get("mythic", 0) > 0 and skill_level >= 5:
+            weights["mythic"] += 1
+
+    tiers = [k for k, w in weights.items() if w > 0]
+    tier_weights = [weights[k] for k in tiers]
+    chosen_rarity = SECURE_RNG.choices(tiers, weights=tier_weights, k=1)[0]
+
+    candidates = [(k, v) for k, v in FISH_SPECIES.items() if v["rarity"] == chosen_rarity]
+    fish_key, fish_meta = SECURE_RNG.choice(candidates)
+    return {"key": fish_key, **fish_meta}
+
+
+async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool = False):
+    is_inter = isinstance(target_ctx_or_interaction, discord.Interaction)
+    user = target_ctx_or_interaction.user if is_inter else target_ctx_or_interaction.author
+    guild = target_ctx_or_interaction.guild
+    uid = str(user.id)
+    gid = str(guild.id) if guild else None
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(user.id):
+        with get_db_immediate() as db:
+            items, total_qty, total_val = get_user_fish_bag_summary(user.id, db=db)
+            if total_qty <= 0 or total_val <= 0:
+                msg = "🎣 Tas ikan kamu masih kosong! Ketik `!fish` dulu untuk memancing."
+                if is_inter:
+                    return await target_ctx_or_interaction.response.send_message(msg, ephemeral=True)
+                return await send_econ_error(target_ctx_or_interaction, msg)
+
+            _ensure_econ_account_tx(db, uid, now_iso)
+            db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
+            db.execute(
+                "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                (total_val, now_iso, uid)
+            )
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "fish_sell", total_val,
+                int(acc["wallet"]), int(acc["bank"]),
+                f"Jual {total_qty} hasil pancing ke Shop",
+                guild_id=gid, timestamp=now_iso
+            )
+
+    top_preview = ", ".join(f"{it['emoji']} {it['name']} x{it['qty']}" for it in items[:4])
+    if len(items) > 4:
+        top_preview += f" (+{len(items) - 4} jenis lainnya)"
+
+    embed = make_econ_embed(
+        "🛍️ HASIL PANCING TERJUAL KE SHOP!",
+        (
+            f"**{user.display_name}** menjual **{total_qty} item** hasil pancing ke **AETH Cash Shop**!\n\n"
+            f"📦 Ringkasan: {top_preview}\n"
+            f"💰 Total Pendapatan: **+{format_cash(total_val)}**"
+        ),
+        color=ECON_COLOR_ACCENT,
+    )
+    embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc['wallet']))}**", inline=True)
+    if is_inter:
+        await target_ctx_or_interaction.response.send_message(embed=embed, ephemeral=ephemeral)
+    else:
+        await target_ctx_or_interaction.send(embed=embed)
+
+
+def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
+    uid = str(user.id)
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        prof = _get_or_create_fish_profile(db, uid, now_iso)
+        items, total_qty, total_val = get_user_fish_bag_summary(user.id, db=db)
+
+    rod = FISH_RODS.get(prof["rod_key"], FISH_RODS["basic"])
+    xp_needed = int(prof["skill_level"]) * 100
+
+    if not items:
+        desc = (
+            f"Joran: {rod['emoji']} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
+            "Tas ikan masih kosong. Ketik `!fish` untuk mulai memancing!"
+        )
+        return make_econ_embed(f"🎒 TAS IKAN • {user.display_name}", desc, color=ECON_COLOR_DARK)
+
+    lines = []
+    for it in items[:15]:
+        rarity_label, _ = FISH_RARITY_LABELS.get(it["rarity"], ("🐟", 0))
+        lines.append(
+            f"{it['emoji']} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}** ({rarity_label})"
+        )
+
+    embed = make_econ_embed(
+        f"🎒 TAS IKAN • {user.display_name}",
+        (
+            f"Joran: {rod['emoji']} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
+            + "\n".join(lines)
+            + "\n\n💡 *Hasil tangkapan hanya bisa dijual ke Shop melalui `!shop sell` atau `!fish sell`.*"
+        ),
+        color=ECON_COLOR_PRIMARY,
+    )
+    embed.add_field(name="📦 Total Item", value=f"**{total_qty} ekor/item**", inline=True)
+    embed.add_field(name="🛍️ Nilai Jual Shop", value=f"**{format_cash(total_val)}**", inline=True)
+    return embed
+
+
+async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False):
+    is_inter = isinstance(target_ctx_or_interaction, discord.Interaction)
+    user = target_ctx_or_interaction.user if is_inter else target_ctx_or_interaction.author
+    uid = str(user.id)
+    now = now_utc()
+    now_iso = now.isoformat()
+
+    async with get_user_lock(user.id):
+        with get_db_immediate() as db:
+            prof = _get_or_create_fish_profile(db, uid, now_iso)
+            if prof["last_fish_at"]:
+                last_at = datetime.fromisoformat(prof["last_fish_at"])
+                elapsed = (now - last_at).total_seconds()
+                if elapsed < FISH_COOLDOWN_SECONDS:
+                    rem = int(FISH_COOLDOWN_SECONDS - elapsed)
+                    cd_embed = make_econ_embed(
+                        "⏳ COOLDOWN MEMANCING",
+                        f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
+                        color=ECON_COLOR_DARK,
+                    )
+                    if is_inter:
+                        return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
+                    return await target_ctx_or_interaction.send(embed=cd_embed)
+
+            rod_key = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+            skill_level = int(prof["skill_level"])
+            xp = int(prof["xp"])
+            total_caught = int(prof["total_caught"])
+
+            catch = _roll_fish_catch(rod_key, skill_level)
+            xp += int(catch["xp"])
+            total_caught += 1
+            leveled_up = False
+            while xp >= skill_level * 100:
+                xp -= skill_level * 100
+                skill_level += 1
+                leveled_up = True
+
+            db.execute(
+                """UPDATE fish_profiles
+                SET skill_level = ?, xp = ?, total_caught = ?, last_fish_at = ?, updated_at = ?
+                WHERE user_id = ?""",
+                (skill_level, xp, total_caught, now_iso, now_iso, uid)
+            )
+            db.execute(
+                """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                VALUES (?, ?, 1, ?)
+                ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                (uid, catch["key"], now_iso)
+            )
+            _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
+
+    rod = FISH_RODS[rod_key]
+    rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
+    xp_needed = skill_level * 100
+    lvl_note = f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else ""
+
+    embed = make_econ_embed(
+        f"🎣 TANGKAPAN BARU • {rarity_label}",
+        (
+            f"**{user.display_name}** melempar kail dengan {rod['emoji']} **{rod['name']}**...\n\n"
+            f"Dapat: {catch['emoji']} **{catch['name']}**!\n"
+            f"🛍️ Harga Jual di Shop: **{format_cash(catch['price'])}**\n"
+            f"✨ Skill XP: **+{catch['xp']} XP** (Lv.**{skill_level}** • `{xp}/{xp_needed}`)"
+            f"{lvl_note}\n\n"
+            f"💡 *Jual tangkapanmu ke Shop lewat tombol di bawah atau `!shop sell`.*"
+        ),
+        color=rarity_color,
+    )
+    embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty} item** ({format_cash(bag_val)})", inline=True)
+    embed.add_field(name="🏆 Total Tangkapan", value=f"**{total_caught:,}**", inline=True)
+
+    view = FishView(user.id)
+    if is_inter:
+        await target_ctx_or_interaction.response.send_message(embed=embed, view=view)
+    else:
+        await target_ctx_or_interaction.send(embed=embed, view=view)
+
+
+class FishView(discord.ui.View):
+    def __init__(self, author_id: int):
+        super().__init__(timeout=180)
+        self.author_id = author_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Gunakan `!fish` sendiri untuk memancing!", ephemeral=True
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Mancing Lagi", style=discord.ButtonStyle.primary, emoji="🎣")
+    async def cast_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await _execute_fish_cast(interaction, is_button=True)
+
+    @discord.ui.button(label="Tas Ikan", style=discord.ButtonStyle.secondary, emoji="🎒")
+    async def bag_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(embed=_build_fish_bag_embed(interaction.user), ephemeral=True)
+
+    @discord.ui.button(label="Jual ke Shop", style=discord.ButtonStyle.success, emoji="🛍️")
+    async def sell_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await _handle_sell_fish_to_shop(interaction, ephemeral=True)
+
+
+@bot.group(name="fish", aliases=["mancing", "fishing"], invoke_without_command=True)
+async def fish_group(ctx):
+    """Memancing ikan dengan sistem Skill, Tiering Rod & Rarity."""
+    await _execute_fish_cast(ctx)
+
+
+@fish_group.command(name="bag", aliases=["tas", "inv", "inventory"])
+async def fish_bag(ctx, member: discord.Member = None):
+    """Lihat isi tas ikan dan estimasi nilai jualnya di Shop."""
+    target = member or ctx.author
+    await ctx.send(embed=_build_fish_bag_embed(target))
+
+
+@fish_group.command(name="sell", aliases=["jual"])
+async def fish_sell(ctx):
+    """Jual seluruh hasil pancing di tas ke Shop."""
+    await _handle_sell_fish_to_shop(ctx)
+
+
+@fish_group.command(name="rod", aliases=["upgrade", "joran"])
+async def fish_rod(ctx, target_rod: str = None):
+    """Lihat daftar joran atau upgrade ke tier lebih tinggi: !fish rod [kode]"""
+    uid = str(ctx.author.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
+    now_iso = now_utc().isoformat()
+
+    with get_db_immediate() as db:
+        prof = _get_or_create_fish_profile(db, uid, now_iso)
+
+    cur_rod_key = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+    cur_idx = FISH_ROD_ORDER.index(cur_rod_key)
+
+    if target_rod is None:
+        lines = []
+        for idx, rk in enumerate(FISH_ROD_ORDER):
+            r = FISH_RODS[rk]
+            status = "✅ **DIMILIKI**" if idx <= cur_idx else f"💰 **{format_cash(r['price'])}**"
+            lines.append(f"{r['emoji']} **{r['name']}** (`{rk}`) — {status}\n   *{r['desc']}*")
+        next_hint = (
+            f"\nKetik `!fish rod {FISH_ROD_ORDER[cur_idx + 1]}` untuk upgrade ke tier berikutnya!"
+            if cur_idx + 1 < len(FISH_ROD_ORDER)
+            else "\n👑 Kamu sudah memiliki joran tier tertinggi!"
+        )
+        return await ctx.send(embed=make_econ_embed(
+            "🎣 TIERING JORAN PANCING",
+            "\n\n".join(lines) + next_hint,
+            color=ECON_COLOR_PRIMARY,
+        ))
+
+    rk = target_rod.strip().casefold()
+    if rk in {"next", "upgrade", "up"}:
+        if cur_idx + 1 >= len(FISH_ROD_ORDER):
+            return await send_econ_error(ctx, "Kamu sudah memiliki joran tier tertinggi (**Mythic Leviathan Rod**)!")
+        rk = FISH_ROD_ORDER[cur_idx + 1]
+
+    if rk not in FISH_RODS:
+        valid = ", ".join(f"`{k}`" for k in FISH_ROD_ORDER)
+        return await send_econ_error(ctx, f"Kode joran tidak ditemukan. Pilihan: {valid}")
+
+    target_idx = FISH_ROD_ORDER.index(rk)
+    if target_idx <= cur_idx:
+        return await send_econ_error(ctx, f"Kamu sudah memakai **{FISH_RODS[cur_rod_key]['name']}** (tier setara atau lebih tinggi).")
+
+    rod_info = FISH_RODS[rk]
+    price = int(rod_info["price"])
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            wallet = int(acc["wallet"])
+            if wallet < price:
+                return await send_econ_error(
+                    ctx,
+                    f"Saldo Wallet tidak cukup untuk membeli {rod_info['emoji']} **{rod_info['name']}**!\n"
+                    f"Butuh **{format_cash(price)}** (Wallet: **{format_cash(wallet)}**)."
+                )
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (price, now_iso, uid))
+            db.execute("UPDATE fish_profiles SET rod_key = ?, updated_at = ? WHERE user_id = ?", (rk, now_iso, uid))
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "fish_rod_upgrade", -price,
+                int(new_acc["wallet"]), int(new_acc["bank"]),
+                f"Upgrade joran ke {rod_info['name']}",
+                guild_id=gid, timestamp=now_iso
+            )
+
+    embed = make_econ_embed(
+        f"{rod_info['emoji']} UPGRADE JORAN BERHASIL!",
+        (
+            f"**{ctx.author.display_name}** kini menggunakan **{rod_info['name']}**!\n"
+            f"💸 Biaya: **-{format_cash(price)}**\n"
+            f"✨ Efek: *{rod_info['desc']}*"
+        ),
+        color=ECON_COLOR_ACCENT,
+    )
+    embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(new_acc['wallet']))}**", inline=True)
+    await ctx.send(embed=embed)
