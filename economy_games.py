@@ -888,7 +888,7 @@ async def roulette(ctx, warna: str = None, taruhan: str = None):
                 landed_icon = "⚫"
 
         if is_win:
-            payout = int(bet * 2.4) if choice == "green" else bet * 2
+            payout = bet * 3 if choice == "green" else bet * 2
         else:
             payout = 0
 
@@ -943,7 +943,7 @@ async def slot(ctx, taruhan: str = None):
         if is_win:
             if SECURE_RNG.random() < 0.15:
                 sym = "🍉"
-                payout = int(bet * 2.4)
+                payout = bet * 3
             else:
                 sym = SECURE_RNG.choice(["🍒", "🍋", "🍇", "🥕"])
                 payout = bet * 2
@@ -1941,7 +1941,7 @@ async def trivia_command(ctx):
         return await ctx.send(embed=make_econ_embed("⏳ TRIVIA AKTIF", "Masih ada pertanyaan trivia yang belum selesai di channel ini.", ECON_COLOR_DARK))
 
     q, opts, ans_idx = SECURE_RNG.choice(TRIVIA_QUESTIONS)
-    reward = SECURE_RNG.randint(300, 650)
+    reward = SECURE_RNG.randint(1000, 2000)
     _ACTIVE_TRIVIA_CHANNELS.add(ctx.channel.id)
 
     embed = make_econ_embed(
