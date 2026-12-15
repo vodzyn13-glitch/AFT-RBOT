@@ -4,6 +4,7 @@ import economy_games  # noqa: F401
 import admin  # noqa: F401
 import events  # noqa: F401
 from dev_diagnostics import setup_dev_diagnostics
+import slash_commands  # noqa: F401
 
 
 # =========================================
@@ -154,6 +155,7 @@ if __name__ == "__main__":
     load_blacklisted_guilds_cache()
     register_hidden_short_aliases(bot)
     setup_dev_diagnostics(bot, OWNER_USER_ID)
+    slash_commands.setup_slash_commands(bot)
 
     print("================================")
     print("       ΛΞTHERBØT SYSTEM READY")
