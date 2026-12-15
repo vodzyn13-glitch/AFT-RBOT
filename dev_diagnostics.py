@@ -126,6 +126,9 @@ MEMBER_OPEN_COMMANDS = {
     "poll",
     "streak",
     "topstreak",
+    "stock",
+    "fish",
+    "sellfish",
 }
 
 
