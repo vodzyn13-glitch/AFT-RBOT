@@ -2125,6 +2125,7 @@ class MarryView(discord.ui.View):
         self.done = True
         for c in self.children:
             c.disabled = True
+        await interaction.response.defer()
 
         ring = MARRIAGE_RINGS[self.ring_key]
         price = ring["price"]
@@ -2136,7 +2137,7 @@ class MarryView(discord.ui.View):
                     p_uid = str(self.proposer.id)
                     t_uid = str(self.target.id)
                     if db.execute("SELECT 1 FROM marriages WHERE user_id IN (?, ?)", (p_uid, t_uid)).fetchone():
-                        return await interaction.response.edit_message(
+                        return await interaction.edit_original_response(
                             embed=make_econ_embed("❌ GAGAL", "Salah satu dari kalian sudah memiliki pasangan.", ECON_COLOR_ERROR),
                             view=self
                         )
@@ -2146,7 +2147,7 @@ class MarryView(discord.ui.View):
                         (price, now_iso, p_uid, price)
                     )
                     if cur.rowcount == 0:
-                        return await interaction.response.edit_message(
+                        return await interaction.edit_original_response(
                             embed=make_econ_embed("❌ SALDO TIDAK CUKUP", f"Wallet {self.proposer.mention} tidak cukup untuk membeli **{get_ring_display_emoji(self.ring_key)} {ring['name']}** ({format_cash(price)}).", ECON_COLOR_ERROR),
                             view=self
                         )
@@ -2159,8 +2160,6 @@ class MarryView(discord.ui.View):
                     )
                     db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (p_uid, t_uid, now_iso, self.ring_key))
                     db.execute("INSERT INTO marriages (user_id, partner_id, married_at, ring_key) VALUES (?, ?, ?, ?)", (t_uid, p_uid, now_iso, self.ring_key))
-
-        await interaction.response.defer()
         marry_gif = await generate_marriage_gif(
             self.proposer.display_name,
             self.target.display_name,
