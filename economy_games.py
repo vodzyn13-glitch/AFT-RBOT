@@ -2817,8 +2817,22 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
 
     total_val = 0
     total_cost = 0.0
-    lines = []
     for r in rows:
+        shares = int(r["shares"])
+        total_val += shares * int(r["current_price"])
+        total_cost += shares * float(r["avg_buy_price"])
+
+    tot_pnl = int(round(total_val - total_cost))
+    tot_pct = ((total_val - total_cost) / max(1.0, total_cost)) * 100.0
+    tot_sign = "+" if tot_pnl >= 0 else ""
+
+    embed = make_econ_embed(
+        f"💼 PORTOFOLIO SAHAM • {user.display_name}",
+        f"Menampilkan **{len(rows)} emiten** aktif. Jual cepat: `!trade sell <KODE> <jumlah|all>`",
+        color=ECON_COLOR_ACCENT if tot_pnl >= 0 else ECON_COLOR_DANGER,
+    )
+
+    for idx, r in enumerate(rows):
         sym = r["symbol"]
         emoji = STOCK_DEFS.get(sym, {}).get("emoji", "📊")
         shares = int(r["shares"])
@@ -2826,28 +2840,23 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
         cur_p = int(r["current_price"])
         val = shares * cur_p
         cost = shares * avg_p
-        pnl = val - cost
-        pnl_pct = (pnl / max(1.0, cost)) * 100.0
-        total_val += val
-        total_cost += cost
+        pnl = int(round(val - cost))
+        pnl_pct = ((val - cost) / max(1.0, cost)) * 100.0
         sign = "+" if pnl >= 0 else ""
         t_emo = get_stock_trend_emoji("up" if pnl >= 0 else "down")
-        lines.append(
-            f"{emoji} **{sym}** — `{shares}` lembar {t_emo}\n"
-            f"   Avg Beli: `{format_cash(int(round(avg_p)))}` • Kini: `{format_cash(cur_p)}` • "
-            f"Nilai: **{format_cash(val)}** (`{sign}{pnl_pct:.1f}%`)"
+        divider = "\n────────────────────────" if idx < len(rows) - 1 else ""
+        embed.add_field(
+            name=f"{emoji} {sym} — {r['name']} (`{shares}` lembar) {t_emo}",
+            value=(
+                f"• Avg Beli: `{format_cash(int(round(avg_p)))}`  |  Harga Kini: `{format_cash(cur_p)}`\n"
+                f"• Nilai: **{format_cash(val)}**  |  P/L: **{sign}{format_cash(pnl)}** (`{sign}{pnl_pct:.1f}%`)"
+                f"{divider}"
+            ),
+            inline=False,
         )
 
-    tot_pnl = int(round(total_val - total_cost))
-    tot_pct = ((total_val - total_cost) / max(1.0, total_cost)) * 100.0
-    sign = "+" if tot_pnl >= 0 else ""
-    embed = make_econ_embed(
-        f"💼 PORTOFOLIO SAHAM • {user.display_name}",
-        "\n\n".join(lines),
-        color=ECON_COLOR_ACCENT if tot_pnl >= 0 else ECON_COLOR_DANGER,
-    )
     embed.add_field(name="💰 Total Nilai Portofolio", value=f"**{format_cash(total_val)}**", inline=True)
-    embed.add_field(name="📈 Unrealized P/L", value=f"**{sign}{format_cash(tot_pnl)}** ({sign}{tot_pct:.1f}%)", inline=True)
+    embed.add_field(name="📈 Unrealized P/L", value=f"**{tot_sign}{format_cash(tot_pnl)}** (`{tot_sign}{tot_pct:.1f}%`)", inline=True)
     return embed
 
 
