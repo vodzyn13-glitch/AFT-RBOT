@@ -4235,7 +4235,8 @@ async def record_pair_streak_activity(
     """Catat keaktifan chat harian & jumlah interaksi pasangan streak aktif di server."""
     today = _streak_today_wib()
     cache_key = (guild.id, user_id, today)
-
+    uid_str = str(user_id)
+    gid_str = str(guild.id)
 
     if _streak_daily_cache.get(cache_key):
         with get_db_immediate() as db:
@@ -4245,9 +4246,6 @@ async def record_pair_streak_activity(
                 (gid_str, uid_str, uid_str),
             )
         return
-
-    uid_str = str(user_id)
-    gid_str = str(guild.id)
     yesterday = _streak_yesterday_wib(1)
     day_before = _streak_yesterday_wib(2)
     completed_events: list[tuple[int, int, int, bool]] = []
