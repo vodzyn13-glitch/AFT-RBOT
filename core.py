@@ -56,6 +56,19 @@ VOICE_REWARD_INTERVAL_SECONDS = 1800  # 30 menit
 VOICE_REWARD_AMOUNT = 400
 VOICE_DAILY_CAP = 6000
 
+BANK_INTEREST_RATE = 0.015  # 1.5% bunga bank harian saat !daily
+BANK_INTEREST_MAX = 25000
+SPIN_COOLDOWN_HOURS = 24
+COUPLE_DATE_COOLDOWN_HOURS = 12
+COUPLE_DATE_MIN_REWARD = 1500
+COUPLE_DATE_MAX_REWARD = 3500
+COUPLE_ANNIV_MILESTONES = [
+    (7, 5000, "7 Hari Pernikahan"),
+    (30, 20000, "1 Bulan Pernikahan"),
+    (100, 75000, "100 Hari Pernikahan"),
+    (365, 300000, "1 Tahun Pernikahan"),
+]
+
 # Shop Constants (Configurable defaults)
 SHOP_DURATIONS = (1, 3, 7, 30)
 
@@ -594,6 +607,14 @@ def init_database():
             partner_id TEXT NOT NULL,
             married_at TEXT NOT NULL,
             ring_key TEXT NOT NULL DEFAULT 'silver'
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS couple_banks (
+            pair_key TEXT PRIMARY KEY,
+            balance INTEGER NOT NULL DEFAULT 0,
+            last_anniv_days INTEGER NOT NULL DEFAULT 0,
+            last_date_at TEXT,
+            updated_at TEXT NOT NULL
         )""")
 
         # Server Blacklist table
@@ -3586,8 +3607,8 @@ async def generate_marriage_gif(
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
-    ("economy", "💎 Economy & Quest", "Saldo AETH Cash global, quest harian, transfer, dan leaderboard.", [
-        "economy", "balance", "daily", "work", "quest",
+    ("economy", "💎 Economy & Quest", "Saldo AETH Cash global, quest harian, roda hoki, transfer, dan leaderboard.", [
+        "economy", "balance", "daily", "work", "spin", "quest",
         "deposit", "withdraw", "send", "richest",
         "gamestats", "transactions"
     ]),
@@ -3598,8 +3619,8 @@ HELP_CATEGORIES = [
     ("shop", "🛍️ AETH Shop", "Toko item eksklusif dan manajemen inventaris.", [
         "shop", "buy", "inventory"
     ]),
-    ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, cincin nikah, level reward, ticket, dan giveaway.", [
-        "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "upgradering", "divorce", "streak",
+    ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, bank couple, date, cincin nikah, level reward, ticket, dan giveaway.", [
+        "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "couple", "date", "upgradering", "divorce", "streak",
         "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist"
     ]),
     ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, intro, temp voice, self-role, server builder, AFK, poll, birthday, saran, stats & moderasi.", [
@@ -4359,8 +4380,11 @@ SHORT_COMMAND_ALIASES = {
     "tr": "trivia",
     "dr": "drop",
     # Couple
+    "sp": "spin",
     "rn": "rings",
     "mr": "marry",
+    "cp": "couple",
+    "dt": "date",
     "ur": "upgradering",
     "dv": "divorce",
     # Community & Server
