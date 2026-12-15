@@ -722,6 +722,12 @@ def init_database():
             updated_at TEXT NOT NULL
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS member_bios (
+            user_id TEXT PRIMARY KEY,
+            bio TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
+
         db.execute("""CREATE TABLE IF NOT EXISTS fish_inventory (
             user_id TEXT NOT NULL,
             fish_key TEXT NOT NULL,
@@ -2606,6 +2612,28 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
                 (sym, new_p, round(score, 3), now_iso)
             )
     return alerts
+
+
+def get_user_bio(user_id: int) -> str:
+    with get_db() as db:
+        row = db.execute("SELECT bio FROM member_bios WHERE user_id = ?", (str(user_id),)).fetchone()
+    return str(row["bio"]) if row and row["bio"] else ""
+
+
+def set_user_bio(user_id: int, bio: str):
+    uid = str(user_id)
+    now_iso = now_utc().isoformat()
+    clean = " ".join((bio or "").split()).strip()[:80]
+    with get_db_immediate() as db:
+        if not clean:
+            db.execute("DELETE FROM member_bios WHERE user_id = ?", (uid,))
+        else:
+            db.execute(
+                """INSERT INTO member_bios (user_id, bio, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, updated_at = excluded.updated_at""",
+                (uid, clean, now_iso)
+            )
 
 
 def get_user_fish_bag_summary(user_id: int, db=None) -> tuple[list[dict], int, int]:
@@ -5050,4 +5078,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+    ]
