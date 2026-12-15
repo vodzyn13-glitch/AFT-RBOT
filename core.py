@@ -679,8 +679,15 @@ def init_database():
             prev_price INTEGER NOT NULL,
             last_alert_price INTEGER NOT NULL,
             last_alert_at TEXT,
+            trend_bias REAL NOT NULL DEFAULT 0,
+            trend_until TEXT,
             updated_at TEXT NOT NULL
         )""")
+        sm_cols = {r[1] for r in db.execute("PRAGMA table_info(stock_market)").fetchall()}
+        if "trend_bias" not in sm_cols:
+            db.execute("ALTER TABLE stock_market ADD COLUMN trend_bias REAL NOT NULL DEFAULT 0")
+        if "trend_until" not in sm_cols:
+            db.execute("ALTER TABLE stock_market ADD COLUMN trend_until TEXT")
 
         db.execute("""CREATE TABLE IF NOT EXISTS stock_portfolios (
             user_id TEXT NOT NULL,
@@ -2351,28 +2358,32 @@ STOCK_DEFS = {
         "emoji": "💠",
         "sector": "Aktivitas Ekonomi & Voice",
         "base_price": 1000,
+        "volatility": 0.045,
     },
     "VOX": {
         "name": "Vox Voice Corp",
         "emoji": "🎙️",
         "sector": "Traffic Voice Channel",
         "base_price": 600,
+        "volatility": 0.050,
     },
     "CHAOS": {
         "name": "Chaos Gaming Ltd",
         "emoji": "🎰",
         "sector": "Volume Mini Games",
         "base_price": 800,
+        "volatility": 0.065,
     },
     "LOVE": {
         "name": "Eternal Ring Co.",
         "emoji": "💍",
         "sector": "Couple, Date & Bank",
         "base_price": 1200,
+        "volatility": 0.035,
     },
 }
 
-STOCK_UPDATE_INTERVAL_MINUTES = 15
+STOCK_UPDATE_INTERVAL_MINUTES = 10
 STOCK_ALERT_THRESHOLD_PCT = 10.0
 
 FISH_COOLDOWN_SECONDS = 10   # 10 detik
@@ -2522,17 +2533,42 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
             else:  # LOVE
                 score = min(1.5, (couple_cnt / 4.0) * 0.60 + (couple_bank_tot / 200000.0) * 0.45 + demand_boost)
 
-            # Target price: sepi (score=0) -> 0.75x base_price; ramai (score=1.5) -> 2.15x base_price
+            # Target price dari aktivitas riil: sepi -> 0.75x base_price; ramai -> 2.15x base_price
             target_mult = 0.75 + score * 0.93
             target_p = int(base_p * target_mult)
 
-            # Pergerakan bertahap 45% menuju target, dibatasi -18% s/d +22% per siklus
-            raw_delta = int((target_p - cur_p) * 0.45)
-            max_up = max(10, int(cur_p * 0.22))
-            max_dn = max(10, int(cur_p * 0.18))
-            delta = max(-max_dn, min(max_up, raw_delta))
+            # Trend Regime (Bullish / Bearish / Sideways) selama 20-40 menit
+            trend_bias = float(r["trend_bias"] or 0.0) if "trend_bias" in r.keys() else 0.0
+            trend_until_raw = r["trend_until"] if "trend_until" in r.keys() else None
+            need_new_trend = True
+            if trend_until_raw:
+                try:
+                    if now < datetime.fromisoformat(trend_until_raw):
+                        need_new_trend = False
+                except ValueError:
+                    need_new_trend = True
+            if need_new_trend:
+                # Aktivitas tinggi memperbesar peluang trend Bullish
+                bull_w = 45 + int(min(30, score * 20))
+                bear_w = 35 - int(min(15, score * 10))
+                side_w = 20
+                regime = SECURE_RNG.choices(["bull", "bear", "side"], weights=[bull_w, bear_w, side_w], k=1)[0]
+                if regime == "bull":
+                    trend_bias = round(SECURE_RNG.uniform(0.018, 0.040), 4)
+                elif regime == "bear":
+                    trend_bias = round(SECURE_RNG.uniform(-0.038, -0.015), 4)
+                else:
+                    trend_bias = 0.0
+                trend_until_raw = (now + timedelta(minutes=SECURE_RNG.randint(20, 40))).isoformat()
+
+            # Volatility Random Walk + Trend Bias + Tarikan Halus ke Target Aktivitas
+            vol = float(STOCK_DEFS.get(sym, {}).get("volatility", 0.05))
+            walk_pct = SECURE_RNG.uniform(-vol, vol)
+            activity_pull = max(-0.08, min(0.08, ((target_p - cur_p) / max(1, cur_p)) * 0.25))
+            change_pct = max(-0.18, min(0.22, walk_pct + trend_bias + activity_pull))
+
             min_floor = max(100, int(base_p * 0.35))
-            new_p = max(min_floor, cur_p + delta)
+            new_p = max(min_floor, int(round(cur_p * (1.0 + change_pct))))
 
             last_alert_p = int(r["last_alert_price"] or cur_p)
             pct_from_alert = ((new_p - last_alert_p) / max(1, last_alert_p)) * 100.0
@@ -2560,9 +2596,10 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
 
             db.execute(
                 """UPDATE stock_market
-                SET prev_price = ?, current_price = ?, last_alert_price = ?, last_alert_at = ?, updated_at = ?
+                SET prev_price = ?, current_price = ?, last_alert_price = ?, last_alert_at = ?,
+                    trend_bias = ?, trend_until = ?, updated_at = ?
                 WHERE symbol = ?""",
-                (cur_p, new_p, new_alert_p, new_alert_at, now_iso, sym)
+                (cur_p, new_p, new_alert_p, new_alert_at, trend_bias, trend_until_raw, now_iso, sym)
             )
             db.execute(
                 "INSERT INTO stock_history (symbol, price, activity_score, recorded_at) VALUES (?, ?, ?, ?)",
