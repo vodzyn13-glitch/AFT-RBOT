@@ -2901,11 +2901,11 @@ def _render_ring_gif_sync(ring_key: str, ring_name: str, price_text: str, shape_
         d.line([(10, 28), (10, 10), (28, 10)], fill=gem_col + (ca,), width=3)
         d.line([(W - 28, H - 10), (W - 10, H - 10), (W - 10, H - 28)], fill=gem_col + (ca,), width=3)
 
-        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=128)
+        comp = Image.alpha_composite(static_img, layer).convert("RGB").quantize(colors=224, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
         frames.append(comp)
 
     buf = io.BytesIO()
-    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=True)
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=False)
     buf.seek(0)
     return buf
 
@@ -2926,88 +2926,187 @@ async def generate_ring_showcase_gif(ring_key: str) -> discord.File | None:
     return discord.File(buf, filename=f"ring-{ring_key}.gif")
 
 
-def _render_marriage_gif_sync(proposer_name: str, target_name: str, ring_key: str, ring_name: str) -> io.BytesIO | None:
+def _marry_circle_avatar(avatar_bytes: bytes | None, size: int, fallback_letter: str, accent_rgb: tuple[int, int, int]):
+    from PIL import Image, ImageDraw, ImageOps
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+    if avatar_bytes:
+        try:
+            av = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
+            av = ImageOps.fit(av, (size, size), Image.Resampling.LANCZOS)
+            out.paste(av, (0, 0), mask)
+            return out
+        except Exception:
+            pass
+    draw = ImageDraw.Draw(out)
+    draw.ellipse((0, 0, size - 1, size - 1), fill=(36, 20, 58, 255))
+    f = _pil_font(size // 2, True)
+    ch = (fallback_letter or "?")[0].upper()
+    bb = draw.textbbox((0, 0), ch, font=f)
+    draw.text(((size - (bb[2] - bb[0])) // 2, (size - (bb[3] - bb[1])) // 2 - 4), ch, font=f, fill=accent_rgb + (255,))
+    return out
+
+
+def _render_marriage_gif_sync(
+    proposer_name: str,
+    target_name: str,
+    ring_key: str,
+    ring_name: str,
+    av1_bytes: bytes | None = None,
+    av2_bytes: bytes | None = None,
+) -> io.BytesIO | None:
     try:
         from PIL import Image, ImageDraw, ImageFilter
     except ImportError:
         return None
 
-    W, H = 720, 260
+    W, H = 760, 300
     theme = RING_GIF_THEMES.get(ring_key, RING_GIF_THEMES["silver"])
-    gem_col, ring_col = theme["gem"], theme["ring"]
+    bg1, bg2 = theme["bg1"], theme["bg2"]
+    gem_col, ring_col, glow_col = theme["gem"], theme["ring"], theme["glow"]
 
-    bg = Image.new("RGBA", (W, H), (18, 6, 30, 255))
+    # 1. Sleek dark luxury gradient background + subtle grid
+    bg = Image.new("RGBA", (W, H), (10, 8, 20, 255))
     bd = ImageDraw.Draw(bg)
-    for x in range(W):
-        t = x / (W - 1)
-        bd.line([(x, 0), (x, H)], fill=(
-            int(20 + 46 * t),
-            int(6 + 10 * t),
-            int(34 + 34 * (1 - t)),
+    for y in range(H):
+        t = y / (H - 1)
+        bd.line([(0, y), (W, y)], fill=(
+            int(10 + bg2[0] * 0.35 * (1 - t) + bg1[0] * 0.25 * t),
+            int(8 + bg2[1] * 0.35 * (1 - t) + bg1[1] * 0.25 * t),
+            int(20 + bg2[2] * 0.35 * (1 - t) + bg1[2] * 0.25 * t),
             255,
         ))
+    for gx in range(0, W, 38):
+        bd.line([(gx, 0), (gx, H)], fill=glow_col + (14,), width=1)
+    for gy in range(0, H, 30):
+        bd.line([(0, gy), (W, gy)], fill=glow_col + (14,), width=1)
 
+    # Soft ambient spotlight
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((180, -10, 540, 270), fill=(219, 39, 119, 105))
-    gd.ellipse((240, 20, 480, 240), fill=gem_col + (75,))
-    glow = glow.filter(ImageFilter.GaussianBlur(40))
+    gd.ellipse((W // 2 - 160, 10, W // 2 + 160, 230), fill=glow_col + (65,))
+    gd.ellipse((55, 45, 225, 215), fill=ring_col + (45,))
+    gd.ellipse((W - 225, 45, W - 55, 215), fill=gem_col + (45,))
+    glow = glow.filter(ImageFilter.GaussianBlur(34))
     bg = Image.alpha_composite(bg, glow)
 
+    # 2. Outer card frame + corner accents
     ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ud = ImageDraw.Draw(ui)
-    ud.rounded_rectangle((14, 14, W - 14, H - 14), radius=20, fill=(14, 6, 26, 165), outline=(244, 114, 182, 140), width=2)
+    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=22, fill=(12, 10, 26, 175), outline=glow_col + (175,), width=2)
+    ud.rounded_rectangle((18, 18, W - 18, H - 18), radius=17, outline=ring_col + (55,), width=1)
 
+    c_len = 22
+    for (cx0, cy0, dx, dy) in [(12, 12, 1, 1), (W - 12, 12, -1, 1), (12, H - 12, 1, -1), (W - 12, H - 12, -1, -1)]:
+        ud.line([(cx0, cy0 + dy * c_len), (cx0, cy0), (cx0 + dx * c_len, cy0)], fill=gem_col + (235,), width=3)
+
+    # Top pill badge
     tag = "JUST MARRIED  •  AETHERBOT"
-    tf = _pil_font(13, True)
+    tf = _pil_font(12, True)
     tb = ud.textbbox((0, 0), tag, font=tf)
-    ud.text(((W - (tb[2] - tb[0])) // 2, 28), tag, font=tf, fill=(252, 231, 243, 240))
+    tw = tb[2] - tb[0]
+    ud.rounded_rectangle(((W - tw) // 2 - 18, 22, (W + tw) // 2 + 18, 44), radius=11, fill=(22, 16, 44, 230), outline=gem_col + (190,), width=1)
+    ud.text(((W - tw) // 2, 26), tag, font=tf, fill=gem_col + (255,))
 
-    couple = f"{proposer_name[:16]}  &  {target_name[:16]}"
-    cf = _pil_font(28, True)
+    # 3. Circular Avatars on Left & Right
+    av_size = 104
+    av1_x, av1_y = 78, 68
+    av2_x, av2_y = W - 78 - av_size, 68
+    av1 = _marry_circle_avatar(av1_bytes, av_size, proposer_name, ring_col)
+    av2 = _marry_circle_avatar(av2_bytes, av_size, target_name, gem_col)
+    ui.paste(av1, (av1_x, av1_y), av1)
+    ui.paste(av2, (av2_x, av2_y), av2)
+
+    # Nameplates below avatars
+    nf = _pil_font(15, True)
+    for ax, raw_name, b_col in [(av1_x, proposer_name, ring_col), (av2_x, target_name, gem_col)]:
+        nm = raw_name[:14]
+        nb = ud.textbbox((0, 0), nm, font=nf)
+        nw = nb[2] - nb[0]
+        px1 = ax + av_size // 2 - max(nw // 2 + 14, 52)
+        px2 = ax + av_size // 2 + max(nw // 2 + 14, 52)
+        ud.rounded_rectangle((px1, 184, px2, 212), radius=11, fill=(18, 14, 38, 230), outline=b_col + (165,), width=1)
+        ud.text((ax + (av_size - nw) // 2, 189), nm, font=nf, fill=(248, 248, 255, 255))
+
+    # 4. Center Couple Title & Ring Badge
+    couple = f"{proposer_name[:14]}  &  {target_name[:14]}"
+    cf = _pil_font(24, True)
     cb = ud.textbbox((0, 0), couple, font=cf)
-    ud.text(((W - (cb[2] - cb[0])) // 2, 168), couple, font=cf, fill=(255, 255, 255, 255))
+    ud.text(((W - (cb[2] - cb[0])) // 2, 222), couple, font=cf, fill=(255, 255, 255, 255))
 
-    rf = _pil_font(15, True)
-    rb = ud.textbbox((0, 0), ring_name, font=rf)
-    ud.text(((W - (rb[2] - rb[0])) // 2, 212), ring_name, font=rf, fill=gem_col + (245,))
+    rf = _pil_font(13, True)
+    ring_badge = f"✦  {ring_name.upper()}  ✦"
+    rb = ud.textbbox((0, 0), ring_badge, font=rf)
+    rw = rb[2] - rb[0]
+    ud.rounded_rectangle(((W - rw) // 2 - 16, 256, (W + rw) // 2 + 16, 278), radius=10, fill=(24, 18, 48, 220), outline=ring_col + (150,), width=1)
+    ud.text(((W - rw) // 2, 260), ring_badge, font=rf, fill=ring_col + (250,))
+
     static_img = Image.alpha_composite(bg, ui)
 
+    # 5. Clean Animated Layer (no per-frame palette corruption)
     frames = []
-    num_frames = 16
+    num_frames = 14
+    cx, cy = W // 2, 124
+    beam_y = av1_y + av_size // 2
+    l_start, l_end = av1_x + av_size + 10, cx - 64
+    r_start, r_end = cx + 64, av2_x - 10
+
     for idx in range(num_frames):
-        phase = (idx / num_frames) * 2 * math.pi
+        t = idx / num_frames
+        phase = t * 2 * math.pi
         pulse = 0.5 + 0.5 * math.sin(phase)
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        cy = 104
-        r = 36
-        offset = 20 - int(4 * pulse)
-        d.ellipse((W // 2 - offset - r, cy - r, W // 2 - offset + r, cy + r), outline=ring_col + (245,), width=8)
-        d.ellipse((W // 2 + offset - r, cy - r, W // 2 + offset + r, cy + r), outline=gem_col + (245,), width=8)
+        # Glowing connection lines + traveling orbs
+        ba = int(120 + 110 * pulse)
+        d.line([(l_start, beam_y), (l_end, beam_y)], fill=ring_col + (ba,), width=2)
+        d.line([(r_start, beam_y), (r_end, beam_y)], fill=gem_col + (ba,), width=2)
+        orb_l = int(l_start + (l_end - l_start) * t)
+        orb_r = int(r_end - (r_end - r_start) * t)
+        d.ellipse((orb_l - 4, beam_y - 4, orb_l + 4, beam_y + 4), fill=(255, 255, 255, 240))
+        d.ellipse((orb_r - 4, beam_y - 4, orb_r + 4, beam_y + 4), fill=(255, 255, 255, 240))
 
-        gs = 9 + int(4 * pulse)
-        gx, gy = W // 2, cy - r + 4
-        d.polygon([(gx, gy - gs), (gx + gs, gy), (gx, gy + gs), (gx - gs, gy)], fill=(255, 255, 255, 240))
+        # Rotating avatar outer rings
+        deg = (t * 360) % 360
+        for ax, ay, acol in [(av1_x, av1_y, ring_col), (av2_x, av2_y, gem_col)]:
+            d.ellipse((ax - 4, ay - 4, ax + av_size + 4, ay + av_size + 4), outline=acol + (int(180 + 70 * pulse),), width=3)
+            for off in (0, 180):
+                d.arc((ax - 9, ay - 9, ax + av_size + 9, ay + av_size + 9), start=(deg + off) % 360, end=(deg + off + 65) % 360, fill=(255, 255, 255, 195), width=2)
 
-        for p in range(10):
-            px = 60 + p * 66 + int(10 * math.sin(phase + p))
-            py = int(H - 24 - ((idx * 14 + p * 23) % (H - 48)))
-            pr = 2 + (p % 3)
-            p_col = (244, 114, 182, 210) if p % 2 == 0 else (253, 224, 71, 210)
-            d.ellipse((px - pr, py - pr, px + pr, py + pr), fill=p_col)
+        # Center interlocking wedding rings
+        r = 34
+        offset = 18 - int(2 * pulse)
+        d.ellipse((cx - offset - r, cy - r, cx - offset + r, cy + r), outline=ring_col + (245,), width=7)
+        d.ellipse((cx + offset - r, cy - r, cx + offset + r, cy + r), outline=gem_col + (245,), width=7)
 
-        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=128)
+        # Diamond / Crown crest at top of rings
+        gs = 8 + int(3 * pulse)
+        gx, gy = cx, cy - r + 2
+        d.polygon([(gx, gy - gs), (gx + gs, gy), (gx, gy + gs), (gx - gs, gy)], fill=(255, 255, 255, 245), outline=gem_col + (255,))
+
+        # Soft 4-point sparkles around rings
+        for sx, sy, ph in [(cx - 56, cy - 34, 0.0), (cx + 56, cy - 34, 1.8), (cx - 48, cy + 38, 3.3), (cx + 48, cy + 38, 4.9)]:
+            sp = 3 + int(5 * (0.5 + 0.5 * math.sin(phase * 2 + ph)))
+            d.polygon([(sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2), (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2)], fill=(255, 255, 255, 230))
+
+        comp = Image.alpha_composite(static_img, layer).convert("RGB").quantize(colors=224, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
         frames.append(comp)
 
     buf = io.BytesIO()
-    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=True)
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=70, loop=0, optimize=False)
     buf.seek(0)
     return buf
 
 
-async def generate_marriage_gif(proposer_name: str, target_name: str, ring_key: str) -> discord.File | None:
+async def generate_marriage_gif(
+    proposer_name: str,
+    target_name: str,
+    ring_key: str,
+    av1_bytes: bytes | None = None,
+    av2_bytes: bytes | None = None,
+) -> discord.File | None:
     ring = MARRIAGE_RINGS.get(ring_key, MARRIAGE_RINGS["silver"])
     buf = await asyncio.to_thread(
         _render_marriage_gif_sync,
@@ -3015,11 +3114,12 @@ async def generate_marriage_gif(proposer_name: str, target_name: str, ring_key: 
         target_name,
         ring_key,
         ring["name"],
+        av1_bytes,
+        av2_bytes,
     )
     if buf is None:
         return None
     return discord.File(buf, filename=f"marry-{ring_key}.gif")
-
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
@@ -3956,4 +4056,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
