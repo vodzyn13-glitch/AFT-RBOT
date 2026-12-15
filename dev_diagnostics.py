@@ -129,6 +129,7 @@ MEMBER_OPEN_COMMANDS = {
     "stock",
     "fish",
     "sellfish",
+    "trade",
 }
 
 
@@ -733,4 +734,4 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-            )
+        )
