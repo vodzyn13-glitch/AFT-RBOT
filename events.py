@@ -770,7 +770,8 @@ async def process_stock_market():
             return
 
         from streak_emojis import get_stock_trend_emoji, render_stock_market_gif
-        rows, hist_by_sym, _ = _fetch_stock_market_data()
+        from economy_games import fetch_stock_market_data
+        rows, hist_by_sym, _ = fetch_stock_market_data()
 
         with get_db() as db:
             stock_rows = db.execute("SELECT guild_id, channel_id FROM stock_settings").fetchall()
