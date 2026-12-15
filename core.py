@@ -3046,6 +3046,71 @@ def _draw_3d_ring(d, cx: int, cy: int, r: int, thick: int, dark_col, mid_col, hi
     d.arc((cx - r + 2, cy - r + 2, cx + r - 2, cy + r - 2), start=20, end=135, fill=hi_col + (165,), width=max(2, thick // 4))
 
 
+def _draw_dual_beveled_banner(d, cx: int, cy: int, w: int, h: int, fill_col, left_col, right_col):
+    x1, x2 = cx - w // 2, cx + w // 2
+    y1, y2 = cy - h // 2, cy + h // 2
+    cut = h // 2
+    pts = [(x1 + cut, y1), (x2 - cut, y1), (x2, cy), (x2 - cut, y2), (x1 + cut, y2), (x1, cy)]
+    d.polygon(pts, fill=fill_col)
+    # Left half border (violet) + Right half border (crimson)
+    d.line([(cx, y1), (x1 + cut, y1), (x1, cy), (x1 + cut, y2), (cx, y2)], fill=left_col, width=2)
+    d.line([(cx, y1), (x2 - cut, y1), (x2, cy), (x2 - cut, y2), (cx, y2)], fill=right_col, width=2)
+    # Inner subtle trim
+    d.line([(cx, y1 + 3), (x1 + cut + 2, y1 + 3), (x1 + 4, cy), (x1 + cut + 2, y2 - 3), (cx, y2 - 3)], fill=left_col[:3] + (140,), width=1)
+    d.line([(cx, y1 + 3), (x2 - cut - 2, y1 + 3), (x2 - 4, cy), (x2 - cut - 2, y2 - 3), (cx, y2 - 3)], fill=right_col[:3] + (140,), width=1)
+
+
+def _draw_crystal_heart(d, cx: int, cy: int, s: float, left_col, right_col, hi_col):
+    # Faceted crystal heart outline + inner crystal facets
+    pts = [
+        (cx, cy - int(36 * s)),
+        (cx - int(22 * s), cy - int(58 * s)),
+        (cx - int(52 * s), cy - int(52 * s)),
+        (cx - int(66 * s), cy - int(22 * s)),
+        (cx - int(56 * s), cy + int(14 * s)),
+        (cx, cy + int(62 * s)),
+        (cx + int(56 * s), cy + int(14 * s)),
+        (cx + int(66 * s), cy - int(22 * s)),
+        (cx + int(52 * s), cy - int(52 * s)),
+        (cx + int(22 * s), cy - int(58 * s)),
+    ]
+    d.polygon(pts, fill=(28, 14, 46, 130))
+    # Left violet facet + Right crimson facet
+    d.polygon([pts[0], pts[1], pts[2], pts[3], pts[4], pts[5]], fill=left_col + (48,), outline=left_col + (220,))
+    d.polygon([pts[0], pts[9], pts[8], pts[7], pts[6], pts[5]], fill=right_col + (48,), outline=right_col + (220,))
+    # Inner crystal facet lines
+    d.line([pts[0], (cx, cy + int(62 * s))], fill=hi_col + (120,), width=1)
+    d.line([pts[2], (cx, cy - int(8 * s)), pts[8]], fill=hi_col + (140,), width=1)
+    d.line([pts[4], (cx, cy + int(22 * s)), pts[6]], fill=hi_col + (110,), width=1)
+    # Satin bow at bottom tip of heart
+    by = cy + int(58 * s)
+    d.polygon([(cx, by), (cx - int(34 * s), by - int(14 * s)), (cx - int(28 * s), by + int(12 * s))], fill=left_col + (235,), outline=hi_col + (210,))
+    d.polygon([(cx, by), (cx + int(34 * s), by - int(14 * s)), (cx + int(28 * s), by + int(12 * s))], fill=right_col + (235,), outline=hi_col + (210,))
+    d.line([(cx - int(6 * s), by + int(4 * s)), (cx - int(42 * s), by + int(24 * s))], fill=left_col + (220,), width=4)
+    d.line([(cx + int(6 * s), by + int(4 * s)), (cx + int(42 * s), by + int(24 * s))], fill=right_col + (220,), width=4)
+    _draw_4pt_gem(d, cx, by, int(8 * s), (190, 60, 185, 255), hi_col + (255,))
+
+
+def _draw_mini_crown_icon(d, cx: int, cy: int, col):
+    pts = [(cx - 7, cy + 4), (cx - 8, cy - 3), (cx - 4, cy), (cx, cy - 5), (cx + 4, cy), (cx + 8, cy - 3), (cx + 7, cy + 4)]
+    d.polygon(pts, fill=col)
+
+
+def _draw_calendar_icon(d, cx: int, cy: int, col):
+    d.rounded_rectangle((cx - 9, cy - 8, cx + 9, cy + 9), radius=2, outline=col, width=2)
+    d.line([(cx - 9, cy - 3), (cx + 9, cy - 3)], fill=col, width=2)
+    d.line([(cx - 4, cy - 10), (cx - 4, cy - 6)], fill=col, width=2)
+    d.line([(cx + 4, cy - 10), (cx + 4, cy - 6)], fill=col, width=2)
+    for dx in (-4, 0, 4):
+        for dy in (1, 5):
+            d.point((cx + dx, cy + dy), fill=col)
+
+
+def _draw_infinity_icon(d, cx: int, cy: int, col):
+    d.ellipse((cx - 12, cy - 5, cx, cy + 6), outline=col, width=2)
+    d.ellipse((cx, cy - 5, cx + 12, cy + 6), outline=col, width=2)
+
+
 def _render_marriage_gif_sync(
     proposer_name: str,
     target_name: str,
@@ -3059,166 +3124,213 @@ def _render_marriage_gif_sync(
     except ImportError:
         return None
 
-    W, H = 800, 440
-    theme = RING_GIF_THEMES.get(ring_key, RING_GIF_THEMES["silver"])
-    # Royal Gothic Purple palette harmonized with ring tier accents
-    purple_deep = (12, 5, 24)
-    purple_mid = (128, 42, 225)
-    purple_glow = (176, 86, 255)
-    silver_col = (195, 190, 225)
-    silver_hi = (242, 236, 255)
-    gold_dark = (145, 92, 22)
-    gold_mid = (238, 178, 65)
-    gold_hi = (255, 242, 185)
-    ring1_dark, ring1_mid, ring1_hi = gold_dark, gold_mid, gold_hi
-    ring2_dark, ring2_mid, ring2_hi = (95, 78, 145), (210, 200, 242), silver_hi
+    W, H = 880, 495
+    # Dual-Tone Royal Gothic Palette: Violet (Left) x Crimson-Rose (Right)
+    v_dark = (36, 12, 74)
+    v_mid = (138, 52, 245)
+    v_hi = (212, 165, 255)
+    c_dark = (74, 10, 36)
+    c_mid = (232, 36, 98)
+    c_hi = (255, 170, 205)
+    silver_col = (210, 202, 232)
+    silver_hi = (250, 245, 255)
 
-    # 1. Deep Obsidian-Violet Gothic Backdrop + Faceted Light Beams
-    bg = Image.new("RGBA", (W, H), purple_deep + (255,))
+    # 1. Deep Dual-Tone Gothic Cathedral Backdrop
+    bg = Image.new("RGBA", (W, H), (8, 4, 16, 255))
     bd = ImageDraw.Draw(bg)
-    for y in range(H):
-        t = y / (H - 1)
-        bd.line([(0, y), (W, y)], fill=(
-            int(10 + 18 * math.sin(t * math.pi)),
-            int(4 + 8 * math.sin(t * math.pi)),
-            int(22 + 34 * math.sin(t * math.pi)),
-            255,
-        ))
+    for x in range(W):
+        tx = x / (W - 1)
+        r_c = int(12 + 16 * tx)
+        g_c = int(5 + 2 * (1 - abs(tx - 0.5) * 2))
+        b_c = int(28 - 10 * tx)
+        bd.line([(x, 0), (x, H)], fill=(r_c, g_c, b_c, 255))
 
-    # Diagonal crystal light shards & gothic arch vignette
-    shard = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shard)
-    sd.polygon([(0, 0), (190, 0), (80, 140), (0, 90)], fill=(120, 40, 210, 42))
-    sd.polygon([(W, 0), (W - 190, 0), (W - 80, 140), (W, 90)], fill=(120, 40, 210, 42))
-    sd.polygon([(0, H), (220, H), (95, H - 150), (0, H - 95)], fill=(135, 50, 235, 50))
-    sd.polygon([(W, H), (W - 220, H), (W - 95, H - 150), (W, H - 95)], fill=(135, 50, 235, 50))
-    bg = Image.alpha_composite(bg, shard)
+    # Cathedral pointed arches silhouette in background
+    arch_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(arch_layer)
+    for ax in (130, 310, 570, 750):
+        acol = v_mid if ax < W // 2 else c_mid
+        ad.arc((ax - 75, 28, ax + 75, 260), start=180, end=360, fill=acol + (42,), width=3)
+        ad.line([(ax - 75, 144), (ax - 75, 390)], fill=acol + (32,), width=3)
+        ad.line([(ax + 75, 144), (ax + 75, 390)], fill=acol + (32,), width=3)
+    bg = Image.alpha_composite(bg, arch_layer)
 
-    # Ambient radial spotlights
+    # Dual radial ambient spotlights (Violet Left, Crimson Right, Blended Center)
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((W // 2 - 210, 35, W // 2 + 210, 320), fill=(135, 45, 240, 88))
-    gd.ellipse((45, 70, 255, 280), fill=(155, 65, 255, 72))
-    gd.ellipse((W - 255, 70, W - 45, 280), fill=(155, 65, 255, 72))
-    gd.ellipse((W // 2 - 260, H - 95, W // 2 + 260, H + 40), fill=(170, 75, 255, 110))
-    glow = glow.filter(ImageFilter.GaussianBlur(38))
+    gd.ellipse((-40, 10, 310, 340), fill=v_mid + (95,))
+    gd.ellipse((W - 310, 10, W + 40, 340), fill=c_mid + (95,))
+    gd.ellipse((W // 2 - 190, 55, W // 2 + 190, 330), fill=(175, 45, 185, 85))
+    gd.ellipse((W // 2 - 310, H - 110, W // 2 + 310, H + 45), fill=(175, 50, 195, 115))
+    glow = glow.filter(ImageFilter.GaussianBlur(42))
     bg = Image.alpha_composite(bg, glow)
 
-    # 2. Ornate Static Layer (Chains, Crystals, Roses, Ribbons, Stage, Crowns, Avatars, Banners)
+    # 2. Static Ornate Frame, Chains, Curtains, Crystals, Roses, Ribbons, Stage, Avatars, Banners
     ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ud = ImageDraw.Draw(ui)
 
-    # Hanging metallic chains (top-left & top-right)
-    for side in (-1, 1):
-        for step in range(7):
-            cx_c = (14 + step * 13) if side == -1 else (W - 14 - step * 13)
-            cy_c = 12 + step * 14
-            ud.ellipse((cx_c - 6, cy_c - 4, cx_c + 6, cy_c + 4), outline=silver_col + (185,), width=2)
+    # Side velvet curtains + hanging metallic chains
+    ud.polygon([(0, 0), (110, 0), (58, 220), (0, 260)], fill=v_dark + (210,), outline=v_mid + (120,))
+    ud.polygon([(W, 0), (W - 110, 0), (W - 58, 220), (W, 260)], fill=c_dark + (210,), outline=c_mid + (120,))
+    for step in range(8):
+        lx, ly = 16 + step * 14, 14 + step * 13
+        ud.ellipse((lx - 6, ly - 4, lx + 6, ly + 4), outline=v_hi + (195,), width=2)
+        rx_c = W - 16 - step * 14
+        ud.ellipse((rx_c - 6, ly - 4, rx_c + 6, ly + 4), outline=c_hi + (195,), width=2)
 
-    # Bottom glowing podium stage
-    ud.ellipse((150, H - 56, W - 150, H + 12), fill=(26, 14, 52, 240), outline=purple_glow + (210,), width=2)
-    ud.ellipse((210, H - 44, W - 210, H + 4), fill=(36, 18, 70, 245), outline=silver_hi + (180,), width=1)
-    ud.line([(160, H - 30), (W - 160, H - 30)], fill=purple_glow + (190,), width=2)
+    # Glowing podium stage at bottom
+    ud.ellipse((140, H - 64, W - 140, H + 18), fill=(22, 10, 42, 240), outline=v_hi + (185,), width=2)
+    ud.ellipse((210, H - 48, W - 210, H + 8), fill=(32, 12, 52, 245), outline=c_hi + (165,), width=1)
+    ud.line([(160, H - 34), (W // 2, H - 34)], fill=v_mid + (215,), width=2)
+    ud.line([(W // 2, H - 34), (W - 160, H - 34)], fill=c_mid + (215,), width=2)
 
-    # Flowing satin ribbons at bottom corners
-    ud.polygon([(0, H - 55), (175, H - 20), (240, H), (0, H)], fill=(72, 24, 128, 215), outline=purple_glow + (160,))
-    ud.polygon([(W, H - 55), (W - 175, H - 20), (W - 240, H), (W, H)], fill=(72, 24, 128, 215), outline=purple_glow + (160,))
-    ud.polygon([(0, 145), (56, 185), (34, 245), (0, 215)], fill=(88, 30, 155, 190))
-    ud.polygon([(W, 145), (W - 56, 185), (W - 34, 245), (W, 215)], fill=(88, 30, 155, 190))
+    # Flowing dual-tone satin ribbons
+    ud.polygon([(0, H - 64), (195, H - 22), (270, H), (0, H)], fill=(86, 26, 155, 220), outline=v_hi + (170,))
+    ud.polygon([(W, H - 64), (W - 195, H - 22), (W - 270, H), (W, H)], fill=(148, 18, 62, 220), outline=c_hi + (170,))
 
-    # Corner amethyst crystal shards
+    # Amethyst (left) & Ruby-Rose (right) crystal shards
     for pts in [
-        [(16, H - 90), (48, H - 155), (70, H - 95), (35, H - 50)],
-        [(52, H - 65), (85, H - 125), (105, H - 70), (70, H - 35)],
-        [(W - 16, H - 90), (W - 48, H - 155), (W - 70, H - 95), (W - 35, H - 50)],
-        [(W - 52, H - 65), (W - 85, H - 125), (W - 105, H - 70), (W - 70, H - 35)],
+        [(14, H - 96), (48, H - 170), (74, H - 102), (34, H - 52)],
+        [(54, H - 68), (88, H - 134), (112, H - 72), (72, H - 36)],
     ]:
-        ud.polygon(pts, fill=(115, 42, 215, 225), outline=silver_hi + (200,))
+        ud.polygon(pts, fill=(130, 48, 240, 225), outline=v_hi + (225,))
+    for pts in [
+        [(W - 14, H - 96), (W - 48, H - 170), (W - 74, H - 102), (W - 34, H - 52)],
+        [(W - 54, H - 68), (W - 88, H - 134), (W - 112, H - 72), (W - 72, H - 36)],
+    ]:
+        ud.polygon(pts, fill=(220, 32, 88, 225), outline=c_hi + (225,))
 
-    # Dark purple gothic roses at bottom corners
-    _draw_dark_rose(ud, 68, H - 62, 1.15, (32, 12, 58), (68, 24, 122), (145, 72, 225))
-    _draw_dark_rose(ud, 126, H - 36, 0.72, (28, 10, 52), (62, 22, 112), (138, 66, 215))
-    _draw_dark_rose(ud, W - 68, H - 62, 1.15, (32, 12, 58), (68, 24, 122), (145, 72, 225))
-    _draw_dark_rose(ud, W - 126, H - 36, 0.72, (28, 10, 52), (62, 22, 112), (138, 66, 215))
+    # Gothic Roses (Purple Left, Crimson Right)
+    _draw_dark_rose(ud, 72, H - 66, 1.25, (34, 12, 64), (78, 26, 145), v_hi)
+    _draw_dark_rose(ud, 136, H - 36, 0.78, (28, 10, 54), (66, 22, 125), v_hi)
+    _draw_dark_rose(ud, W - 72, H - 66, 1.25, (64, 10, 28), (150, 22, 62), c_hi)
+    _draw_dark_rose(ud, W - 136, H - 36, 0.78, (54, 8, 24), (125, 18, 52), c_hi)
 
-    # Top banner: JUST MARRIED • AETHERBOT + Royal Crown
-    _draw_beveled_banner(ud, W // 2, 62, 410, 38, (18, 10, 36, 240), silver_col + (235,), purple_glow + (210,))
-    _draw_gothic_crown(ud, W // 2, 28, 0.92, silver_col, purple_mid, silver_hi)
-    tag = "JUST MARRIED  •  AETHERBOT"
-    tf = _marry_serif_font(15, True)
-    tb = ud.textbbox((0, 0), tag, font=tf)
-    tw_tag = tb[2] - tb[0]
-    ud.text(((W - tw_tag) // 2, 53), tag, font=tf, fill=silver_hi + (255,))
-    _draw_4pt_gem(ud, (W - tw_tag) // 2 - 22, 62, 6, purple_glow + (255,), silver_hi + (255,))
-    _draw_4pt_gem(ud, (W + tw_tag) // 2 + 22, 62, 6, purple_glow + (255,), silver_hi + (255,))
+    # Top Royal Crown + JUST MARRIED + FOREVER TOGETHER
+    _draw_dual_beveled_banner(ud, W // 2, 62, 430, 42, (16, 8, 30, 242), v_hi + (235,), c_hi + (235,))
+    _draw_gothic_crown(ud, W // 2, 26, 0.96, silver_col, (160, 55, 225), silver_hi)
+    jm_txt = "JUST MARRIED"
+    jm_f = _marry_serif_font(22, True)
+    jb = ud.textbbox((0, 0), jm_txt, font=jm_f)
+    jw = jb[2] - jb[0]
+    ud.text(((W - jw) // 2, 49), jm_txt, font=jm_f, fill=silver_hi + (255,))
+    _draw_heart(ud, (W - jw) // 2 - 22, 62, 6, v_hi + (255,))
+    _draw_heart(ud, (W + jw) // 2 + 22, 62, 6, c_hi + (255,))
 
-    # Left & Right Avatars + Ornate Frames + Mini Crowns + Nameplates
-    av_size = 132
-    av1_x, av1_y = 84, 116
-    av2_x, av2_y = W - 84 - av_size, 116
-    av1 = _marry_circle_avatar(av1_bytes, av_size, proposer_name, gold_hi)
-    av2 = _marry_circle_avatar(av2_bytes, av_size, target_name, silver_hi)
+    sub_txt = "FOREVER  TOGETHER"
+    sf = _marry_serif_font(12, True)
+    sb = ud.textbbox((0, 0), sub_txt, font=sf)
+    sw = sb[2] - sb[0]
+    _draw_dual_beveled_banner(ud, W // 2, 88, sw + 70, 20, (14, 7, 26, 230), v_mid + (190,), c_mid + (190,))
+    ud.text(((W - sw) // 2, 82), sub_txt, font=sf, fill=silver_col + (245,))
+
+    # Left & Right Avatars with Ornate Dual-Tone Frames, Crowns, Roses & Nameplates
+    av_size = 136
+    av1_x, av1_y = 84, 126
+    av2_x, av2_y = W - 84 - av_size, 126
+    av1 = _marry_circle_avatar(av1_bytes, av_size, proposer_name, v_hi)
+    av2 = _marry_circle_avatar(av2_bytes, av_size, target_name, c_hi)
     ui.paste(av1, (av1_x, av1_y), av1)
     ui.paste(av2, (av2_x, av2_y), av2)
 
     nf = _marry_serif_font(17, True)
-    for ax, raw_name in [(av1_x, proposer_name), (av2_x, target_name)]:
+    for idx_av, (ax, raw_name, m_col, h_col) in enumerate([
+        (av1_x, proposer_name, v_mid, v_hi),
+        (av2_x, target_name, c_mid, c_hi),
+    ]):
         acx = ax + av_size // 2
         acy = av1_y + av_size // 2
-        # Double metallic circular frame
-        ud.ellipse((ax - 7, av1_y - 7, ax + av_size + 7, av1_y + av_size + 7), outline=silver_col + (240,), width=4)
-        ud.ellipse((ax - 12, av1_y - 12, ax + av_size + 12, av1_y + av_size + 12), outline=purple_glow + (190,), width=2)
-        # Mini crown on top of avatar
-        _draw_gothic_crown(ud, acx, av1_y - 20, 0.65, silver_col, purple_mid, silver_hi)
-        # Cardinal diamond gems
-        _draw_4pt_gem(ud, ax - 10, acy, 7, purple_mid + (255,), silver_hi + (255,))
-        _draw_4pt_gem(ud, ax + av_size + 10, acy, 7, purple_mid + (255,), silver_hi + (255,))
+        ud.ellipse((ax - 7, av1_y - 7, ax + av_size + 7, av1_y + av_size + 7), outline=h_col + (245,), width=4)
+        ud.ellipse((ax - 12, av1_y - 12, ax + av_size + 12, av1_y + av_size + 12), outline=m_col + (210,), width=2)
+        _draw_gothic_crown(ud, acx, av1_y - 20, 0.68, h_col, m_col, silver_hi)
+        _draw_4pt_gem(ud, ax - 10, acy, 7, m_col + (255,), silver_hi + (255,))
+        _draw_4pt_gem(ud, ax + av_size + 10, acy, 7, m_col + (255,), silver_hi + (255,))
 
-        # Beveled nameplate banner under avatar
+        # Accent mini rose on outer bottom edge of avatar
+        rose_x = ax + 10 if idx_av == 0 else ax + av_size - 10
+        _draw_dark_rose(ud, rose_x, av1_y + av_size - 10, 0.56, v_dark if idx_av == 0 else c_dark, m_col, h_col)
+
+        # Beveled nameplate banner
         nm = raw_name[:13]
         nb = ud.textbbox((0, 0), nm, font=nf)
         nw = nb[2] - nb[0]
-        bw = max(nw + 64, 158)
-        _draw_beveled_banner(ud, acx, av1_y + av_size + 26, bw, 34, (16, 10, 34, 240), silver_col + (235,), purple_glow + (200,))
-        ud.text((acx - nw // 2 + 6, av1_y + av_size + 16), nm, font=nf, fill=silver_hi + (255,))
-        _draw_4pt_gem(ud, acx - nw // 2 - 10, av1_y + av_size + 26, 5, purple_glow + (255,), silver_hi + (255,))
+        bw = max(nw + 84, 174)
+        ny = av1_y + av_size + 28
+        _draw_dual_beveled_banner(ud, acx, ny, bw, 34, (14, 8, 28, 242), h_col + (235,), m_col + (235,))
+        ud.text((acx - nw // 2, ny - 10), nm, font=nf, fill=silver_hi + (255,))
+        _draw_4pt_gem(ud, acx - nw // 2 - 16, ny, 5, m_col + (255,), silver_hi + (255,))
+        _draw_mini_crown_icon(ud, acx + nw // 2 + 18, ny, h_col + (245,))
 
-    # Center Crown above wedding rings
-    _draw_gothic_crown(ud, W // 2, 114, 0.85, silver_col, purple_mid, silver_hi)
+    # Center Crystal Heart + Crown above rings
+    _draw_crystal_heart(ud, W // 2, 192, 1.12, v_mid, c_mid, silver_hi)
+    _draw_gothic_crown(ud, W // 2, 118, 0.78, silver_col, (175, 52, 215), silver_hi)
 
-    # Flourish divider + Couple Title ("VodZyn & Laura")
-    div_y = 282
-    ud.line([(W // 2 - 140, div_y), (W // 2 - 18, div_y)], fill=silver_col + (170,), width=1)
-    ud.line([(W // 2 + 18, div_y), (W // 2 + 140, div_y)], fill=silver_col + (170,), width=1)
-    _draw_heart(ud, W // 2, div_y - 1, 6, purple_glow + (255,))
+    # Couple Nameplate ("VodZyn & Laura")
+    c_left = proposer_name[:13]
+    c_right = target_name[:13]
+    cf = _marry_serif_font(27, True)
+    lb = ud.textbbox((0, 0), c_left, font=cf)
+    ab = ud.textbbox((0, 0), " & ", font=cf)
+    rb = ud.textbbox((0, 0), c_right, font=cf)
+    lw, aw, rw = lb[2] - lb[0], ab[2] - ab[0], rb[2] - rb[0]
+    tot_cw = lw + aw + rw
+    _draw_dual_beveled_banner(ud, W // 2, 314, max(tot_cw + 92, 360), 44, (14, 8, 28, 242), v_hi + (235,), c_hi + (235,))
+    cx_start = (W - tot_cw) // 2
+    ud.text((cx_start, 298), c_left, font=cf, fill=silver_hi + (255,))
+    ud.text((cx_start + lw, 298), " & ", font=cf, fill=(248, 115, 195, 255))
+    ud.text((cx_start + lw + aw, 298), c_right, font=cf, fill=silver_hi + (255,))
 
-    couple = f"{proposer_name[:14]}  &  {target_name[:14]}"
-    cf = _marry_serif_font(34, True)
-    cb = ud.textbbox((0, 0), couple, font=cf)
-    # Soft glow behind couple text
-    ud.text(((W - (cb[2] - cb[0])) // 2 + 2, 298), couple, font=cf, fill=(130, 50, 225, 190))
-    ud.text(((W - (cb[2] - cb[0])) // 2, 296), couple, font=cf, fill=(248, 244, 255, 255))
+    # Subtitle "Eternal Love"
+    el_txt = "Eternal Love"
+    ef = _marry_serif_font(13, True)
+    eb = ud.textbbox((0, 0), el_txt, font=ef)
+    ew = eb[2] - eb[0]
+    ud.text(((W - ew) // 2, 344), el_txt, font=ef, fill=silver_col + (240,))
+    _draw_heart(ud, (W - ew) // 2 - 14, 352, 4, v_hi + (245,))
+    _draw_heart(ud, (W + ew) // 2 + 14, 352, 4, c_hi + (245,))
 
-    # Bottom beveled ring tier banner + stage jewel
-    ring_badge = ring_name.upper()
-    rf = _marry_serif_font(15, True)
-    rb = ud.textbbox((0, 0), ring_badge, font=rf)
-    rw = rb[2] - rb[0]
-    _draw_beveled_banner(ud, W // 2, 368, max(rw + 88, 370), 36, (16, 10, 34, 245), silver_col + (240,), purple_glow + (210,))
-    ud.text(((W - rw) // 2, 359), ring_badge, font=rf, fill=silver_hi + (255,))
-    _draw_4pt_gem(ud, (W - rw) // 2 - 22, 368, 6, purple_glow + (255,), silver_hi + (255,))
-    _draw_4pt_gem(ud, (W + rw) // 2 + 22, 368, 6, purple_glow + (255,), silver_hi + (255,))
-    _draw_4pt_gem(ud, W // 2, H - 24, 12, purple_mid + (255,), silver_hi + (255,))
+    # 3-Column Info Bar (Married Since | Together Forever | Ring Tier)
+    info_y = 392
+    _draw_dual_beveled_banner(ud, W // 2, info_y, 560, 44, (14, 8, 28, 242), v_hi + (225,), c_hi + (225,))
+    ud.line([(W // 2 - 96, info_y - 16), (W // 2 - 96, info_y + 16)], fill=silver_col + (110,), width=1)
+    ud.line([(W // 2 + 96, info_y - 16), (W // 2 + 96, info_y + 16)], fill=silver_col + (110,), width=1)
+
+    date_str = now_utc().astimezone(JAKARTA).strftime("%d %b %Y")
+    lbl_f = _marry_serif_font(10, False)
+    val_f = _marry_serif_font(12, True)
+
+    # Col 1: Married Since
+    _draw_calendar_icon(ud, W // 2 - 235, info_y, v_hi + (245,))
+    ud.text((W // 2 - 216, info_y - 14), "Married Since", font=lbl_f, fill=silver_col + (210,))
+    ud.text((W // 2 - 216, info_y + 1), date_str, font=val_f, fill=silver_hi + (255,))
+
+    # Col 2: Together Forever
+    _draw_infinity_icon(ud, W // 2 - 58, info_y, silver_hi + (245,))
+    ud.text((W // 2 - 34, info_y - 14), "Together Forever", font=lbl_f, fill=silver_col + (210,))
+    ud.text((W // 2 - 34, info_y + 1), "Until Eternity", font=val_f, fill=silver_hi + (255,))
+
+    # Col 3: Ring Tier
+    _draw_heart(ud, W // 2 + 126, info_y, 7, c_hi + (250,))
+    ud.text((W // 2 + 144, info_y - 14), "Ring Tier", font=lbl_f, fill=silver_col + (210,))
+    ud.text((W // 2 + 144, info_y + 1), ring_name.replace(" Ring", "")[:19], font=val_f, fill=silver_hi + (255,))
+
+    # Romantic Quote at Bottom
+    qf = _marry_serif_font(12, False)
+    q1 = '"No matter what happens,'
+    q2 = "I'll always be by your side.\""
+    q1b = ud.textbbox((0, 0), q1, font=qf)
+    q2b = ud.textbbox((0, 0), q2, font=qf)
+    ud.text(((W - (q1b[2] - q1b[0])) // 2, 424), q1, font=qf, fill=silver_col + (235,))
+    ud.text(((W - (q2b[2] - q2b[0])) // 2 - 6, 440), q2, font=qf, fill=silver_col + (235,))
+    _draw_heart(ud, (W + (q2b[2] - q2b[0])) // 2 + 6, 447, 4, v_hi + (245,))
+    _draw_4pt_gem(ud, W // 2, H - 22, 11, (190, 55, 225, 255), silver_hi + (255,))
 
     static_img = Image.alpha_composite(bg, ui)
 
-    # 3. Animated Overlay Layer (3D Rings, Tilted Orbital Halo, Hearts, Energy Orbs, Sparkles)
+    # 3. Animated Layer (Dual Orbital Halos, 3D Interlocking Rings, Falling Petals, Sparkles)
     frames = []
     num_frames = 14
-    cx, cy = W // 2, 186
-    beam_y = av1_y + av_size // 2
-    l_start, l_end = av1_x + av_size + 22, cx - 86
-    r_start, r_end = cx + 86, av2_x - 22
+    cx, cy = W // 2, 188
 
     for idx in range(num_frames):
         t = idx / num_frames
@@ -3227,60 +3339,44 @@ def _render_marriage_gif_sync(
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        # Glowing diamond-tipped energy lines connecting avatars to rings
-        ba = int(145 + 100 * pulse)
-        d.line([(l_start, beam_y), (l_end, beam_y)], fill=purple_glow + (ba,), width=2)
-        d.line([(r_start, beam_y), (r_end, beam_y)], fill=purple_glow + (ba,), width=2)
-        orb_l = int(l_start + (l_end - l_start) * t)
-        orb_r = int(r_end - (r_end - r_start) * t)
-        d.ellipse((orb_l - 4, beam_y - 4, orb_l + 4, beam_y + 4), fill=silver_hi + (245,))
-        d.ellipse((orb_r - 4, beam_y - 4, orb_r + 4, beam_y + 4), fill=silver_hi + (245,))
+        # Dual tilted orbital halos (Violet & Crimson)
+        for tilt, hcol, rx, ry in [(-0.34, v_mid, 108, 32), (0.28, c_mid, 102, 28)]:
+            pts_h = []
+            for hi in range(37):
+                ha = (hi / 36) * 2 * math.pi
+                hx, hy = rx * math.cos(ha), ry * math.sin(ha)
+                pts_h.append((cx + int(hx * math.cos(tilt) - hy * math.sin(tilt)), cy + int(hx * math.sin(tilt) + hy * math.cos(tilt))))
+            d.line(pts_h, fill=hcol + (int(155 + 90 * pulse),), width=3)
 
-        # Tilted glowing purple orbital halo behind/around rings
-        halo_pts = []
-        tilt = -0.32
-        rx, ry = 88, 28
-        for hi in range(37):
-            ha = (hi / 36) * 2 * math.pi
-            hx = rx * math.cos(ha)
-            hy = ry * math.sin(ha)
-            px = cx + int(hx * math.cos(tilt) - hy * math.sin(tilt))
-            py = cy + int(hx * math.sin(tilt) + hy * math.cos(tilt))
-            halo_pts.append((px, py))
-        d.line(halo_pts, fill=purple_glow + (int(150 + 90 * pulse),), width=4)
+        # Interlocking 3D rings (Violet-Silver Left & Crimson-Rose Right)
+        _draw_3d_ring(d, cx - 22, cy, 36, 10, (75, 45, 130), (195, 175, 245), silver_hi)
+        _draw_3d_ring(d, cx + 22, cy, 36, 10, (125, 22, 65), (242, 115, 165), c_hi)
 
-        # Interlocking 3D metallic rings (Left Gold, Right Silver-Amethyst)
-        _draw_3d_ring(d, cx - 22, cy, 38, 11, ring1_dark, ring1_mid, ring1_hi)
-        _draw_3d_ring(d, cx + 22, cy, 38, 11, ring2_dark, ring2_mid, ring2_hi)
+        # Orbiting sparkles along both halos
+        for tilt, rx, ry, dir_s, scol in [(-0.34, 108, 32, 1, v_hi), (0.28, 102, 28, -1, c_hi)]:
+            oa = phase * dir_s
+            ohx, ohy = rx * math.cos(oa), ry * math.sin(oa)
+            opx = cx + int(ohx * math.cos(tilt) - ohy * math.sin(tilt))
+            opy = cy + int(ohx * math.sin(tilt) + ohy * math.cos(tilt))
+            d.ellipse((opx - 5, opy - 5, opx + 5, opy + 5), fill=silver_hi + (255,))
 
-        # Orbiting bright sparkle on tilted halo
-        oa = phase
-        ohx, ohy = rx * math.cos(oa), ry * math.sin(oa)
-        opx = cx + int(ohx * math.cos(tilt) - ohy * math.sin(tilt))
-        opy = cy + int(ohx * math.sin(tilt) + ohy * math.cos(tilt))
-        d.ellipse((opx - 5, opy - 5, opx + 5, opy + 5), fill=silver_hi + (255,))
-
-        # Floating purple hearts
-        h1_y = cy - 32 - int(4 * math.sin(phase))
-        h2_y = cy + 28 + int(4 * math.cos(phase))
-        _draw_heart(d, cx - 86, h1_y, 7, purple_glow + (235,))
-        _draw_heart(d, cx + 86, h2_y, 7, purple_glow + (235,))
+        # Falling rose petals (purple left, crimson right)
+        for pi, (px_b, ph, pcol) in enumerate([
+            (180, 0.0, v_mid), (290, 2.1, v_hi), (590, 1.2, c_mid), (710, 3.8, c_hi),
+        ]):
+            prog = (t + ph / (2 * math.pi)) % 1.0
+            px = px_b + int(math.sin(phase + pi) * 14)
+            py = int(30 + prog * (H - 70))
+            d.polygon([(px, py - 5), (px + 5, py), (px + 1, py + 6), (px - 4, py + 2)], fill=pcol + (210,))
 
         # Twinkling 4-point star flares
-        stars = [
-            (110, 62, 0.0, 9),
-            (W - 110, 62, 1.4, 9),
-            (285, 108, 2.5, 7),
-            (W - 285, 108, 3.8, 7),
-            (cx - 64, cy + 44, 0.9, 6),
-            (cx + 64, cy - 42, 4.5, 6),
-        ]
-        for sx, sy, ph, base_sp in stars:
+        for sx, sy, ph, base_sp in [
+            (72, 92, 0.0, 9), (W - 72, 92, 1.5, 9),
+            (290, 140, 2.4, 7), (W - 290, 140, 3.9, 7),
+            (175, 360, 0.8, 7), (W - 175, 360, 4.4, 7),
+        ]:
             sp = max(3, int(base_sp * (0.45 + 0.55 * math.sin(phase * 2 + ph))))
-            d.polygon(
-                [(sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2), (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2)],
-                fill=silver_hi + (245,),
-            )
+            d.polygon([(sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2), (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2)], fill=silver_hi + (245,))
 
         comp = Image.alpha_composite(static_img, layer).convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
         frames.append(comp)
@@ -3289,7 +3385,6 @@ def _render_marriage_gif_sync(
     frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=70, loop=0, optimize=False)
     buf.seek(0)
     return buf
-
 
 async def generate_marriage_gif(
     proposer_name: str,
