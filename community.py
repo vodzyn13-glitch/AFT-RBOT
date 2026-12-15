@@ -26,12 +26,68 @@ async def menu_dashboard(ctx):
         await ctx.send(embed=embed, view=view)
 
 
+class _ProfileBioModal(discord.ui.Modal, title="Edit Bio Profil"):
+    bio_input = discord.ui.TextInput(
+        label="Bio Custom (maks 80 karakter)",
+        placeholder="Contoh: Always active with AETHERBOT",
+        max_length=80,
+        required=False,
+    )
+
+    def __init__(self, current_bio: str = ""):
+        super().__init__()
+        if current_bio:
+            self.bio_input.default = current_bio[:80]
+
+    async def on_submit(self, interaction: discord.Interaction):
+        new_bio = (self.bio_input.value or "").strip()
+        set_user_bio(interaction.user.id, new_bio)
+        msg = (
+            f"✅ Bio profil diperbarui menjadi:\n> \"{new_bio}\""
+            if new_bio else
+            "✅ Bio profil direset ke default."
+        )
+        await interaction.response.send_message(msg, ephemeral=True)
+
+
+class ProfileView(discord.ui.View):
+    def __init__(self, target_id: int):
+        super().__init__(timeout=180)
+        self.target_id = target_id
+
+    @discord.ui.button(label="Edit Bio", style=discord.ButtonStyle.primary, emoji="✏️")
+    async def edit_bio_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.target_id:
+            return await interaction.response.send_message(
+                "Kamu hanya bisa mengedit bio milikmu sendiri! Ketik `!profile` atau `!bio <teks>`.",
+                ephemeral=True,
+            )
+        cur_bio = get_user_bio(interaction.user.id)
+        await interaction.response.send_modal(_ProfileBioModal(cur_bio))
+
+
+@bot.command(name="bio", aliases=["setbio"])
+async def bio_command(ctx, *, teks: str = None):
+    """Atur bio custom untuk ditampilkan di kartu !profile."""
+    if teks is None:
+        cur = get_user_bio(ctx.author.id)
+        if cur:
+            return await ctx.send(f"📝 Bio kamu saat ini: `\"{cur}\"`\nUbah dengan `!bio <teks>` atau reset dengan `!bio reset`.")
+        return await ctx.send("📝 Kamu belum mengatur bio custom. Ketik `!bio <teks>` (maks 80 karakter) untuk mengaturnya!")
+
+    if teks.strip().casefold() in {"reset", "clear", "hapus", "off"}:
+        set_user_bio(ctx.author.id, "")
+        return await ctx.send("✅ Bio profil kamu sudah direset ke default.")
+
+    clean = " ".join(teks.split()).strip()[:80]
+    set_user_bio(ctx.author.id, clean)
+    await ctx.send(f"✅ Bio profil diperbarui! Cek tampilan barunya dengan `!profile`.\n> \"{clean}\"")
+
+
 @bot.command(name="profile")
 async def profile(ctx, member: discord.Member = None):
     if ctx.guild is None:
-        return await ctx.send(
-            "Perintah ini hanya bisa digunakan di server."
-        )
+        return await ctx.send("Perintah ini hanya bisa digunakan di server.")
 
     member = member or ctx.author
     ensure_member(member.id)
@@ -40,10 +96,12 @@ async def profile(ctx, member: discord.Member = None):
 
     title_item = get_active_shop_item(ctx.guild.id, member.id, "profile_title")
     title_line = ""
+    clean_title = ""
     if title_item and title_item["custom_value"]:
         try:
             if datetime.fromisoformat(title_item["expires_at"]) > now_utc():
-                title_line = f"\n🏷️ Title: **{discord.utils.escape_markdown(title_item['custom_value'])}**"
+                clean_title = str(title_item["custom_value"])
+                title_line = f"\n🏷️ Title: **{discord.utils.escape_markdown(clean_title)}**"
         except Exception:
             pass
 
@@ -54,6 +112,7 @@ async def profile(ctx, member: discord.Member = None):
     acc = get_econ_account(member.id)
     total_cash = int(acc.get("wallet", 0)) + int(acc.get("bank", 0))
     fish_lvl = int(fish_row["skill_level"]) if fish_row else 1
+    bio_text = get_user_bio(member.id)
 
     partner_display = ""
     partner_embed_val = "Single"
@@ -67,14 +126,15 @@ async def profile(ctx, member: discord.Member = None):
 
     level_sec = LEVEL_MINUTES * 60
     progress_pct = (total % level_sec) / max(1, level_sec) if total > 0 else 0.0
-    clean_title = title_item["custom_value"] if (title_item and title_item["custom_value"] and title_line) else ""
+    joined_str = member.joined_at.strftime("%d %b %Y") if getattr(member, "joined_at", None) else "-"
+    status_str = str(getattr(member, "status", "online"))
 
     embed = discord.Embed(
         title="✦ ΛΞTHERBØT • MEMBER PROFILE",
         description=f"**{discord.utils.escape_markdown(member.display_name)}**{title_line}\n💍 Status: {partner_embed_val}",
         color=0x0F172A,
     )
-    embed.set_footer(text=f"ΛΞTHERBØT • Level {level} (1 level / {LEVEL_MINUTES} menit)")
+    embed.set_footer(text=f"ΛΞTHERBØT • Level {level} • Gunakan !bio <teks> untuk ubah bio")
 
     card_file = None
     try:
@@ -94,16 +154,23 @@ async def profile(ctx, member: discord.Member = None):
             partner_str=partner_display,
             fish_level=fish_lvl,
             avatar_bytes=av_bytes,
+            server_name=ctx.guild.name,
+            bio_text=bio_text,
+            status_str=status_str,
+            joined_str=joined_str,
         )
         card_file = discord.File(card_buf, filename="profile_card.png")
         embed.set_image(url="attachment://profile_card.png")
     except Exception:
         embed.set_thumbnail(url=member.display_avatar.url)
 
+    view = ProfileView(member.id) if ctx.author.id == member.id else None
+    send_kw = {"embed": embed}
     if card_file is not None:
-        await ctx.send(embed=embed, file=card_file)
-    else:
-        await ctx.send(embed=embed)
+        send_kw["file"] = card_file
+    if view is not None:
+        send_kw["view"] = view
+    await ctx.send(**send_kw)
 
 
 def _resolve_lb_user_name(guild: discord.Guild | None, uid: int) -> str:
