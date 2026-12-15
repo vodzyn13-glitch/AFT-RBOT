@@ -2623,7 +2623,7 @@ def get_user_daily_quests(user_id: int) -> list[dict]:
 MARRIAGE_RINGS = {
     "copper": {
         "name": "Copper Promise Ring",
-        "emoji": "🥉",
+        "emoji": "💍",
         "price": 10000,
         "shape": "○ Warm Copper Band",
         "art": "╭──( ○ )──╮  Cincin Tembaga Klasik Sederhana",
@@ -2742,9 +2742,9 @@ def _get_marriage_ring(user_id: int, db=None) -> dict | None:
 
 
 def get_ring_display_emoji(ring_key: str) -> str:
-    """Ambil emotikon cincin: cincin starter memakai emot biasa, tier atas memakai emot sistem beranimasi."""
+    """Ambil emotikon cincin: cincin termurah ('copper' 10rb) memakai emot 💍 biasa, lainnya emot beranimasi."""
     fallback = MARRIAGE_RINGS.get(ring_key, {}).get("emoji", "💍")
-    if ring_key in {"copper", "silver"}:
+    if ring_key == "copper":
         return fallback
     try:
         from streak_emojis import get_ring_emoji
@@ -4456,4 +4456,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-            ]
+        ]
