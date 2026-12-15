@@ -383,66 +383,6 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_trivia(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "trivia")
 
-    @tree.command(name="battle", description="Bertarung melawan monster di RPG")
-    @app_commands.describe(kesulitan="Tingkat kesulitan monster")
-    @app_commands.choices(kesulitan=[
-        app_commands.Choice(name="Easy", value="easy"),
-        app_commands.Choice(name="Medium", value="medium"),
-        app_commands.Choice(name="Hard", value="hard"),
-        app_commands.Choice(name="Boss", value="boss"),
-    ])
-    async def slash_battle(interaction: discord.Interaction, kesulitan: str = "easy"):
-        await _run_prefix_command(interaction, "battle", kesulitan)
-
-    @tree.command(name="war", description="PvP War RPG melawan member lain")
-    @app_commands.describe(lawan="Lawan PvP", taruhan="Taruhan AETH Cash (0 untuk gratis)")
-    async def slash_war(interaction: discord.Interaction, lawan: discord.Member, taruhan: str = "0"):
-        await _run_prefix_command(interaction, "war", lawan, taruhan)
-
-    rpg_group = app_commands.Group(name="rpg", description="Sistem RPG, Senjata & Armor")
-
-    @rpg_group.command(name="profile", description="Lihat profil, senjata, armor, dan statistik RPG kamu")
-    async def slash_rpg_profile(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "rpg")
-
-    @rpg_group.command(name="shop", description="Buka toko senjata dan armor RPG")
-    async def slash_rpg_shop(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "rpg shop")
-
-    @rpg_group.command(name="buy", description="Beli item RPG dari toko")
-    @app_commands.describe(item_key="Kode senjata/armor RPG")
-    async def slash_rpg_buy(interaction: discord.Interaction, item_key: str):
-        await _run_prefix_command(interaction, "rpg buy", item_key)
-
-    @rpg_group.command(name="equip", description="Pasang senjata atau armor RPG")
-    @app_commands.describe(item_key="Kode senjata/armor RPG")
-    async def slash_rpg_equip(interaction: discord.Interaction, item_key: str):
-        await _run_prefix_command(interaction, "rpg equip", item_key)
-
-    tree.add_command(rpg_group)
-
-    pet_group = app_commands.Group(name="pet", description="Sistem Pet Pendamping RPG")
-
-    @pet_group.command(name="status", description="Lihat daftar dan status pet kamu")
-    async def slash_pet_status(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "pet")
-
-    @pet_group.command(name="buy", description="Adopsi pet baru")
-    @app_commands.describe(pet_key="Kode pet yang ingin dibeli")
-    async def slash_pet_buy(interaction: discord.Interaction, pet_key: str):
-        await _run_prefix_command(interaction, "pet buy", pet_key)
-
-    @pet_group.command(name="equip", description="Pasang pet pendamping aktif")
-    @app_commands.describe(pet_key="Kode pet")
-    async def slash_pet_equip(interaction: discord.Interaction, pet_key: str):
-        await _run_prefix_command(interaction, "pet equip", pet_key)
-
-    @pet_group.command(name="feed", description="Beri makan pet aktif kamu")
-    async def slash_pet_feed(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "pet feed")
-
-    tree.add_command(pet_group)
-
     # =========================================
     # COUPLE & STREAK
     # =========================================
@@ -698,39 +638,6 @@ def setup_slash_commands(bot_instance: commands.Bot):
         await _run_prefix_command(interaction, "econadmin setbalance", member, jumlah)
 
     tree.add_command(econadmin_group)
-
-    shopadmin_group = app_commands.Group(
-        name="shopadmin",
-        description="[Admin] Pengaturan AETH Cash Shop",
-        default_permissions=discord.Permissions(administrator=True),
-    )
-
-    @shopadmin_group.command(name="setprice", description="Ubah harga item shop")
-    async def slash_sa_price(interaction: discord.Interaction, item_key: str, durasi: int, harga: str):
-        await _run_prefix_command(interaction, "shopadmin setprice", item_key, durasi, harga)
-
-    @shopadmin_group.command(name="toggle", description="Aktifkan/nonaktifkan item shop")
-    @app_commands.choices(mode=[app_commands.Choice(name="ON", value="on"), app_commands.Choice(name="OFF", value="off")])
-    async def slash_sa_toggle(interaction: discord.Interaction, item_key: str, mode: str):
-        await _run_prefix_command(interaction, "shopadmin toggle", item_key, mode)
-
-    @shopadmin_group.command(name="resetprices", description="Reset semua harga shop ke default")
-    async def slash_sa_reset(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "shopadmin resetprices")
-
-    @shopadmin_group.command(name="active", description="Lihat item shop aktif milik member")
-    async def slash_sa_active(interaction: discord.Interaction, member: discord.Member | None = None):
-        await _run_prefix_command(interaction, "shopadmin active", member)
-
-    @shopadmin_group.command(name="setvip", description="Atur role VIP untuk item vip_role di shop")
-    async def slash_sa_vip(interaction: discord.Interaction, role: discord.Role):
-        await _run_prefix_command(interaction, "shopadmin setvip", role)
-
-    @shopadmin_group.command(name="revoke", description="Cabut pembelian item shop berdasarkan ID")
-    async def slash_sa_revoke(interaction: discord.Interaction, purchase_id: int):
-        await _run_prefix_command(interaction, "shopadmin revoke", purchase_id)
-
-    tree.add_command(shopadmin_group)
 
     lr_group = app_commands.Group(
         name="levelreward",
