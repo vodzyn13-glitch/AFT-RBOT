@@ -762,7 +762,7 @@ async def on_ready_sync_streak_emojis():
     await sync_streak_application_emojis(bot)
 
 
-@tasks.loop(minutes=15)
+@tasks.loop(minutes=10)
 async def process_stock_market():
     try:
         alerts = update_stock_market_prices(force=False)
