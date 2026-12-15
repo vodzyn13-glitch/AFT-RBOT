@@ -668,6 +668,59 @@ def init_database():
             updated_at TEXT NOT NULL
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS stock_market (
+            symbol TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            sector TEXT NOT NULL,
+            base_price INTEGER NOT NULL,
+            current_price INTEGER NOT NULL,
+            prev_price INTEGER NOT NULL,
+            last_alert_price INTEGER NOT NULL,
+            last_alert_at TEXT,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS stock_portfolios (
+            user_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            shares INTEGER NOT NULL DEFAULT 0,
+            avg_buy_price REAL NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, symbol)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS stock_settings (
+            guild_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS stock_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            price INTEGER NOT NULL,
+            activity_score REAL NOT NULL DEFAULT 0,
+            recorded_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS fish_profiles (
+            user_id TEXT PRIMARY KEY,
+            rod_key TEXT NOT NULL DEFAULT 'basic',
+            skill_level INTEGER NOT NULL DEFAULT 1,
+            xp INTEGER NOT NULL DEFAULT 0,
+            total_caught INTEGER NOT NULL DEFAULT 0,
+            last_fish_at TEXT,
+            updated_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS fish_inventory (
+            user_id TEXT NOT NULL,
+            fish_key TEXT NOT NULL,
+            qty INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, fish_key)
+        )""")
+
         # Server Blacklist table
         db.execute("""CREATE TABLE IF NOT EXISTS blacklisted_servers (
             guild_id TEXT PRIMARY KEY,
@@ -2286,6 +2339,264 @@ class ShopInputModal(discord.ui.Modal):
         await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
 
 
+# =========================================
+# AETH STOCK MARKET & FISHING DATA / HELPERS
+# =========================================
+
+STOCK_DEFS = {
+    "AETH": {
+        "name": "Aether Core Index",
+        "emoji": "💠",
+        "sector": "Aktivitas Ekonomi & Voice",
+        "base_price": 1000,
+    },
+    "VOX": {
+        "name": "Vox Voice Corp",
+        "emoji": "🎙️",
+        "sector": "Traffic Voice Channel",
+        "base_price": 600,
+    },
+    "CHAOS": {
+        "name": "Chaos Gaming Ltd",
+        "emoji": "🎰",
+        "sector": "Volume Mini Games",
+        "base_price": 800,
+    },
+    "LOVE": {
+        "name": "Eternal Ring Co.",
+        "emoji": "💍",
+        "sector": "Couple, Date & Bank",
+        "base_price": 1200,
+    },
+}
+
+STOCK_UPDATE_INTERVAL_MINUTES = 15
+STOCK_ALERT_THRESHOLD_PCT = 10.0
+
+FISH_COOLDOWN_SECONDS = 120  # 2 menit
+
+FISH_RODS = {
+    "basic": {
+        "name": "Basic Rod",
+        "emoji": "🪵",
+        "price": 0,
+        "desc": "Joran pemula. Sering dapat ikan murah/sampah.",
+        "weights": {"trash": 40, "common": 50, "uncommon": 10, "rare": 0, "epic": 0, "mythic": 0},
+    },
+    "carbon": {
+        "name": "Carbon Rod",
+        "emoji": "🎣",
+        "price": 15000,
+        "desc": "Joran ringan. Membuka peluang ikan Rare & Epic.",
+        "weights": {"trash": 20, "common": 45, "uncommon": 25, "rare": 9, "epic": 1, "mythic": 0},
+    },
+    "pro": {
+        "name": "Pro Cyber Rod",
+        "emoji": "⚡",
+        "price": 60000,
+        "desc": "Joran bertenaga tinggi. Bisa menangkap ikan Mythic langka!",
+        "weights": {"trash": 5, "common": 25, "uncommon": 35, "rare": 22, "epic": 10, "mythic": 3},
+    },
+    "mythic": {
+        "name": "Mythic Leviathan Rod",
+        "emoji": "👑",
+        "price": 250000,
+        "desc": "Joran legendaris. Bebas sampah & peluang Mythic maksimal!",
+        "weights": {"trash": 0, "common": 15, "uncommon": 30, "rare": 30, "epic": 17, "mythic": 8},
+    },
+}
+FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic"]
+
+FISH_RARITY_LABELS = {
+    "trash": ("🪨 Sampah", 0x64748B),
+    "common": ("🐟 Common", 0x22C55E),
+    "uncommon": ("💠 Uncommon", 0x3B82F6),
+    "rare": ("🔮 Rare", 0xA855F7),
+    "epic": ("🔥 Epic", 0xF97316),
+    "mythic": ("👑 MYTHIC", 0xFACC15),
+}
+
+FISH_SPECIES = {
+    "old_boot": {"name": "Sepatu Bot Lama", "emoji": "🥾", "rarity": "trash", "price": 120, "xp": 5},
+    "rusty_can": {"name": "Kaleng Karatan", "emoji": "🥫", "rarity": "trash", "price": 150, "xp": 5},
+    "seaweed": {"name": "Rumput Laut Neon", "emoji": "🌿", "rarity": "trash", "price": 200, "xp": 6},
+    "cyber_catfish": {"name": "Lele Siber", "emoji": "🐟", "rarity": "common", "price": 350, "xp": 12},
+    "neon_koi": {"name": "Koi Neon", "emoji": "🐠", "rarity": "common", "price": 500, "xp": 15},
+    "crystal_crab": {"name": "Kepiting Kristal", "emoji": "🦀", "rarity": "common", "price": 700, "xp": 18},
+    "purple_puffer": {"name": "Buntal Ungu", "emoji": "🐡", "rarity": "uncommon", "price": 1200, "xp": 25},
+    "plasma_squid": {"name": "Cumi Plasma", "emoji": "🦑", "rarity": "uncommon", "price": 1800, "xp": 30},
+    "cyber_shark": {"name": "Hiu Siber", "emoji": "🦈", "rarity": "rare", "price": 4500, "xp": 55},
+    "amethyst_octo": {"name": "Gurita Amethyst", "emoji": "🐙", "rarity": "rare", "price": 6500, "xp": 70},
+    "star_whale": {"name": "Paus Bintang", "emoji": "🐋", "rarity": "epic", "price": 15000, "xp": 120},
+    "sea_dragon": {"name": "Naga Laut Mini", "emoji": "🐉", "rarity": "epic", "price": 25000, "xp": 160},
+    "poseidon_crown": {"name": "Mahkota Poseidon", "emoji": "👑", "rarity": "mythic", "price": 75000, "xp": 350},
+    "void_pearl": {"name": "Mutiara Void", "emoji": "💎", "rarity": "mythic", "price": 120000, "xp": 500},
+}
+
+
+def ensure_stock_market_seeded(db=None):
+    now_iso = now_utc().isoformat()
+    def _seed(conn):
+        for sym, meta in STOCK_DEFS.items():
+            bp = int(meta["base_price"])
+            conn.execute(
+                """INSERT OR IGNORE INTO stock_market
+                (symbol, name, sector, base_price, current_price, prev_price, last_alert_price, last_alert_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)""",
+                (sym, meta["name"], meta["sector"], bp, bp, bp, bp, now_iso)
+            )
+    if db is not None:
+        _seed(db)
+    else:
+        with get_db_immediate() as _db:
+            _seed(_db)
+
+
+def update_stock_market_prices(force: bool = False) -> list[dict]:
+    """Hitung harga saham dinamis berdasarkan aktivitas riil server (bukan acak murni) dan kembalikan alert FOMO."""
+    now = now_utc()
+    now_iso = now.isoformat()
+    cutoff_60m = (now - timedelta(minutes=60)).isoformat()
+    alerts = []
+
+    with get_db_immediate() as db:
+        ensure_stock_market_seeded(db)
+        rows = db.execute("SELECT * FROM stock_market").fetchall()
+        if not rows:
+            return []
+
+        if not force:
+            latest_upd = max(datetime.fromisoformat(r["updated_at"]) for r in rows)
+            if (now - latest_upd) < (timedelta(minutes=STOCK_UPDATE_INTERVAL_MINUTES) - timedelta(seconds=30)):
+                return []
+
+        # Hitung metrik aktivitas riil dalam 60 menit terakhir
+        tx_row = db.execute(
+            """SELECT COUNT(*) AS cnt, COALESCE(SUM(ABS(amount)), 0) AS vol
+            FROM economy_transactions WHERE created_at >= ?""",
+            (cutoff_60m,)
+        ).fetchone()
+        tx_cnt = int(tx_row["cnt"] or 0)
+        tx_vol = int(tx_row["vol"] or 0)
+
+        voice_now = int(db.execute("SELECT COUNT(*) FROM active_voice").fetchone()[0] or 0)
+        voice_logs_cnt = int(db.execute(
+            "SELECT COUNT(*) FROM voice_logs WHERE left_at >= ?", (cutoff_60m,)
+        ).fetchone()[0] or 0)
+
+        games_row = db.execute(
+            """SELECT COUNT(*) AS cnt, COALESCE(SUM(ABS(amount)), 0) AS vol
+            FROM economy_transactions
+            WHERE created_at >= ? AND tx_type IN ('game_win', 'game_loss', 'spin')""",
+            (cutoff_60m,)
+        ).fetchone()
+        games_cnt = int(games_row["cnt"] or 0)
+        games_vol = int(games_row["vol"] or 0)
+
+        couple_cnt = int(db.execute(
+            """SELECT COUNT(*) FROM economy_transactions
+            WHERE created_at >= ? AND tx_type IN ('couple_date', 'couple_deposit', 'couple_anniversary', 'ring_purchase', 'ring_upgrade')""",
+            (cutoff_60m,)
+        ).fetchone()[0] or 0)
+        couple_bank_tot = int(db.execute("SELECT COALESCE(SUM(balance), 0) FROM couple_banks").fetchone()[0] or 0)
+
+        # Tekanan beli investor saat ini
+        share_rows = db.execute("SELECT symbol, COALESCE(SUM(shares), 0) AS tot FROM stock_portfolios GROUP BY symbol").fetchall()
+        shares_by_sym = {r["symbol"]: int(r["tot"] or 0) for r in share_rows}
+
+        for r in rows:
+            sym = r["symbol"]
+            base_p = int(r["base_price"])
+            cur_p = int(r["current_price"])
+            held = shares_by_sym.get(sym, 0)
+            demand_boost = min(0.25, held / 250.0)
+
+            if sym == "AETH":
+                score = min(1.5, (tx_cnt / 18.0) * 0.55 + (tx_vol / 80000.0) * 0.45 + (voice_now / 6.0) * 0.35 + demand_boost)
+            elif sym == "VOX":
+                score = min(1.5, (voice_now / 4.0) * 0.70 + (voice_logs_cnt / 8.0) * 0.45 + demand_boost)
+            elif sym == "CHAOS":
+                score = min(1.5, (games_cnt / 12.0) * 0.65 + (games_vol / 50000.0) * 0.50 + demand_boost)
+            else:  # LOVE
+                score = min(1.5, (couple_cnt / 4.0) * 0.60 + (couple_bank_tot / 200000.0) * 0.45 + demand_boost)
+
+            # Target price: sepi (score=0) -> 0.75x base_price; ramai (score=1.5) -> 2.15x base_price
+            target_mult = 0.75 + score * 0.93
+            target_p = int(base_p * target_mult)
+
+            # Pergerakan bertahap 45% menuju target, dibatasi -18% s/d +22% per siklus
+            raw_delta = int((target_p - cur_p) * 0.45)
+            max_up = max(10, int(cur_p * 0.22))
+            max_dn = max(10, int(cur_p * 0.18))
+            delta = max(-max_dn, min(max_up, raw_delta))
+            min_floor = max(100, int(base_p * 0.35))
+            new_p = max(min_floor, cur_p + delta)
+
+            last_alert_p = int(r["last_alert_price"] or cur_p)
+            pct_from_alert = ((new_p - last_alert_p) / max(1, last_alert_p)) * 100.0
+            can_alert = True
+            if r["last_alert_at"]:
+                last_at = datetime.fromisoformat(r["last_alert_at"])
+                if (now - last_at) < timedelta(minutes=90):
+                    can_alert = False
+
+            new_alert_p = last_alert_p
+            new_alert_at = r["last_alert_at"]
+            if can_alert and abs(pct_from_alert) >= STOCK_ALERT_THRESHOLD_PCT:
+                new_alert_p = new_p
+                new_alert_at = now_iso
+                alerts.append({
+                    "symbol": sym,
+                    "name": r["name"],
+                    "sector": r["sector"],
+                    "old_price": last_alert_p,
+                    "new_price": new_p,
+                    "pct": pct_from_alert,
+                    "tx_cnt": tx_cnt,
+                    "voice_now": voice_now,
+                })
+
+            db.execute(
+                """UPDATE stock_market
+                SET prev_price = ?, current_price = ?, last_alert_price = ?, last_alert_at = ?, updated_at = ?
+                WHERE symbol = ?""",
+                (cur_p, new_p, new_alert_p, new_alert_at, now_iso, sym)
+            )
+            db.execute(
+                "INSERT INTO stock_history (symbol, price, activity_score, recorded_at) VALUES (?, ?, ?, ?)",
+                (sym, new_p, round(score, 3), now_iso)
+            )
+    return alerts
+
+
+def get_user_fish_bag_summary(user_id: int, db=None) -> tuple[list[dict], int, int]:
+    uid = str(user_id)
+    def _q(conn):
+        return conn.execute(
+            "SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0",
+            (uid,)
+        ).fetchall()
+    rows = _q(db) if db is not None else None
+    if rows is None:
+        with get_db() as _db:
+            rows = _q(_db)
+    items = []
+    total_qty = 0
+    total_val = 0
+    for r in rows:
+        fk = r["fish_key"]
+        q = int(r["qty"] or 0)
+        sp = FISH_SPECIES.get(fk)
+        if not sp or q <= 0:
+            continue
+        val = q * int(sp["price"])
+        total_qty += q
+        total_val += val
+        items.append({"key": fk, "qty": q, "val": val, **sp})
+    items.sort(key=lambda x: x["price"], reverse=True)
+    return items, total_qty, total_val
+
+
 class _ShopItemSelect(discord.ui.Select):
     def __init__(self):
         options = [
@@ -2317,6 +2628,46 @@ class _ShopDurationSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         self.view.selected_duration = int(self.values[0])
         await interaction.response.defer()
+
+
+class _ShopSellFishButton(discord.ui.Button):
+    def __init__(self, label_text: str = "💰 Jual Ikan ke Shop"):
+        super().__init__(label=label_text[:80], style=discord.ButtonStyle.success, emoji="🎣")
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ShopCatalogView = self.view
+        now_iso = now_utc().isoformat()
+        uid = str(interaction.user.id)
+        gid = str(interaction.guild.id) if interaction.guild else None
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                items, total_qty, total_val = get_user_fish_bag_summary(interaction.user.id, db=db)
+                if total_qty <= 0 or total_val <= 0:
+                    return await interaction.response.send_message(
+                        "🎣 Tas ikan kamu kosong! Ketik `!fish` dulu untuk memancing.",
+                        ephemeral=True
+                    )
+                _ensure_econ_account_tx(db, uid, now_iso)
+                db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
+                db.execute(
+                    "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                    (total_val, now_iso, uid)
+                )
+                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "fish_sell", total_val,
+                    int(acc["wallet"]), int(acc["bank"]),
+                    f"Jual {total_qty} hasil pancing ke Shop",
+                    guild_id=gid, timestamp=now_iso
+                )
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "🎣 HASIL PANCING TERJUAL KE SHOP!",
+                f"**{total_qty} item** hasil tangkapan terjual seharga **+{format_cash(total_val)}**!\n💳 Wallet sekarang: **{format_cash(int(acc['wallet']))}**",
+                color=ECON_COLOR_ACCENT,
+            ),
+            ephemeral=True,
+        )
 
 
 class _ShopBuyButton(discord.ui.Button):
@@ -2391,6 +2742,7 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopDurationSelect())
             self.add_item(_ShopRingSelect())
             self.add_item(_ShopBuyButton())
+            self.add_item(_ShopSellFishButton())
         else:
             self.add_item(_ShopRingSelect())
 
@@ -2452,6 +2804,17 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> di
             inline=False
         )
 
+    _, fish_qty, fish_val = get_user_fish_bag_summary(member.id)
+    fish_line = (
+        f"Kamu punya **{fish_qty} tangkapan** senilai **{format_cash(fish_val)}** — klik **Jual Ikan ke Shop** atau ketik `!shop sell`."
+        if fish_qty > 0 else
+        "Tas ikan kosong. Ketik `!fish` untuk memancing lalu jual hasilnya ke sini (`!shop sell`)."
+    )
+    embed.add_field(
+        name="🎣 Fish Market Counter (Jual Hasil Pancing)",
+        value=fish_line,
+        inline=False
+    )
     embed.add_field(
         name="💍 Katalog Cincin Pernikahan (10.000 – 5.000.000)",
         value="Pilih cincin di dropdown **💍 Pilih cincin...** di bawah atau ketik `!rings`.",
@@ -3726,13 +4089,13 @@ async def generate_marriage_gif(
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
-    ("economy", "💎 Economy & Quest", "Saldo AETH Cash global, quest harian, roda hoki, transfer, dan leaderboard.", [
-        "economy", "balance", "daily", "work", "spin", "quest",
+    ("economy", "💎 Economy, Stock & Quest", "Saldo AETH Cash, saham dinamis AETH, quest harian, roda hoki, transfer, dan leaderboard.", [
+        "economy", "balance", "daily", "work", "spin", "stock", "quest",
         "deposit", "withdraw", "send", "richest",
         "gamestats", "transactions"
     ]),
-    ("games", "🎮 Mini Games", "Mini games seru, trivia & cash drop.", [
-        "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+    ("games", "🎮 Mini Games & Fishing", "Mini games seru, mancing ikan langka, trivia & cash drop.", [
+        "fish", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop", "Toko item eksklusif dan manajemen inventaris.", [
@@ -4500,6 +4863,8 @@ SHORT_COMMAND_ALIASES = {
     "dr": "drop",
     # Couple
     "sp": "spin",
+    "st": "stock",
+    "fs": "fish",
     "rn": "rings",
     "mr": "marry",
     "cp": "couple",
@@ -4599,4 +4964,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-            ]
+        ]
