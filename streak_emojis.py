@@ -192,6 +192,12 @@ def render_ring_emoji_gif(ring_key: str) -> bytes:
     )
     return buf.getvalue()
 
+STOCK_EMOJI_SPECS = {
+    "up": {"emoji_name": "aether_stock_up", "fallback": "📈"},
+    "down": {"emoji_name": "aether_stock_down", "fallback": "📉"},
+    "flat": {"emoji_name": "aether_stock_flat", "fallback": "➖"},
+}
+
 STREAK_EMOJI_CACHE: dict[str, str] = {}
 _SYNC_ATTEMPTED = False
 
@@ -413,7 +419,7 @@ async def _create_app_emoji(bot: commands.Bot, name: str, gif_bytes: bytes) -> t
 async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False) -> dict[str, str]:
     """Sinkronkan 6 emotikon api animasi berwarna ke Discord Application Emoji API."""
     global _SYNC_ATTEMPTED
-    if _SYNC_ATTEMPTED and not force and len(STREAK_EMOJI_CACHE) >= len(FIRE_EMOJI_SPECS) + len(RING_EMOJI_SPECS):
+    if _SYNC_ATTEMPTED and not force and len(STREAK_EMOJI_CACHE) >= len(FIRE_EMOJI_SPECS) + len(RING_EMOJI_SPECS) + len(STOCK_EMOJI_SPECS):
         return STREAK_EMOJI_CACHE
     _SYNC_ATTEMPTED = True
 
@@ -451,7 +457,26 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
         except Exception as err:
             logger.warning("Gagal upload animated ring emoji %s: %s", r_name, err)
 
+    for s_key, s_spec in STOCK_EMOJI_SPECS.items():
+        s_name = s_spec["emoji_name"]
+        if s_name in existing:
+            eid, animated = existing[s_name]
+            STREAK_EMOJI_CACHE[s_name] = f"<{'a' if animated else ''}:{s_name}:{eid}>"
+            continue
+        try:
+            gif_bytes = render_stock_emoji_gif(s_key)
+            eid, animated = await _create_app_emoji(bot, s_name, gif_bytes)
+            STREAK_EMOJI_CACHE[s_name] = f"<{'a' if animated else ''}:{s_name}:{eid}>"
+            logger.info("Uploaded animated stock emoji: %s (id=%s)", s_name, eid)
+        except Exception as err:
+            logger.warning("Gagal upload animated stock emoji %s: %s", s_name, err)
+
     return STREAK_EMOJI_CACHE
+
+
+def get_stock_trend_emoji(direction: str) -> str:
+    spec = STOCK_EMOJI_SPECS.get(direction, STOCK_EMOJI_SPECS["flat"])
+    return STREAK_EMOJI_CACHE.get(spec["emoji_name"], spec["fallback"])
 
 
 def get_streak_emoji(key: str, fallback: str) -> str:
@@ -1772,3 +1797,295 @@ async def build_universal_podium_file(
         your_rank_label,
     )
     return discord.File(buf, filename=filename)
+
+
+# =========================================
+# ANIMATED STOCK EMOJIS & TRADING CHART GIF
+# =========================================
+
+def render_stock_emoji_gif(direction: str = "up", size: int = 64) -> bytes:
+    """Render 64x64 animated GIF emoji for stock up/down/flat."""
+    frames = []
+    for f_idx in range(6):
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        phase = math.sin((f_idx / 6.0) * math.pi * 2)
+
+        if direction == "up":
+            main_c = (34, 211, 102, 255)
+            glow_c = (74, 255, 145, 160)
+            bars = [16, 26, 22, 36]
+            shift = int(-2 * (0.5 + 0.5 * phase))
+            # Glowing bars
+            for i, bh in enumerate(bars):
+                x0 = 8 + i * 12
+                y1 = 54
+                y0 = max(12, y1 - bh + (shift if i == 3 else 0))
+                d.rounded_rectangle((x0, y0, x0 + 8, y1), radius=2, fill=main_c)
+            # Rising arrow
+            ay = 14 + shift
+            d.line([(10, 34), (28, 22), (40, 26), (54, ay)], fill=glow_c, width=5)
+            d.line([(10, 34), (28, 22), (40, 26), (54, ay)], fill=(210, 255, 225, 255), width=3)
+            d.polygon([(56, ay - 2), (46, ay - 1), (53, ay + 8)], fill=(210, 255, 225, 255))
+        elif direction == "down":
+            main_c = (239, 68, 68, 255)
+            glow_c = (255, 110, 110, 160)
+            bars = [38, 28, 32, 16]
+            shift = int(2 * (0.5 + 0.5 * phase))
+            for i, bh in enumerate(bars):
+                x0 = 8 + i * 12
+                y1 = 54
+                y0 = min(46, y1 - bh + (shift if i == 3 else 0))
+                d.rounded_rectangle((x0, y0, x0 + 8, y1), radius=2, fill=main_c)
+            ay = 44 + shift
+            d.line([(10, 16), (26, 28), (38, 24), (54, ay)], fill=glow_c, width=5)
+            d.line([(10, 16), (26, 28), (38, 24), (54, ay)], fill=(255, 215, 215, 255), width=3)
+            d.polygon([(56, ay + 2), (46, ay + 1), (53, ay - 8)], fill=(255, 215, 215, 255))
+        else:
+            main_c = (56, 189, 248, 255)
+            for i in range(4):
+                x0 = 8 + i * 12
+                pulse = int(3 * math.sin((f_idx / 6.0) * math.pi * 2 + i))
+                d.rounded_rectangle((x0, 28 + pulse, x0 + 8, 48), radius=2, fill=main_c)
+            d.line([(8, 22), (56, 22)], fill=(186, 230, 253, 255), width=3)
+
+        frames.append(img.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=160,
+        loop=0,
+        disposal=2,
+        transparency=0,
+    )
+    return buf.getvalue()
+
+
+def _build_candles_from_history(row: dict, hist_rows: list[dict], count: int = 18) -> list[tuple[int, int, int, int, float]]:
+    """Kembalikan list (open, high, low, close, vol_score) sebanyak `count` candle."""
+    cur_p = int(row["current_price"])
+    prev_p = int(row["prev_price"] or cur_p)
+    base_p = int(row["base_price"] or cur_p)
+    sym = str(row["symbol"])
+
+    closes = [int(h["price"]) for h in hist_rows if h.get("price")]
+    scores = [float(h.get("activity_score") or 0.3) for h in hist_rows if h.get("price")]
+
+    if not closes:
+        closes = [prev_p, cur_p]
+        scores = [0.4, 0.5]
+    elif closes[-1] != cur_p:
+        closes.append(cur_p)
+        scores.append(scores[-1] if scores else 0.5)
+
+    # Jika histori masih sedikit (< count + 1), buat backfill deterministik halus dari base_price
+    needed = count + 1
+    if len(closes) < needed:
+        pad_n = needed - len(closes)
+        first_p = closes[0]
+        seed_bias = sum(ord(c) for c in sym)
+        pad_closes = []
+        pad_scores = []
+        for i in range(pad_n):
+            t = i / max(1, pad_n)
+            wave = math.sin((i + seed_bias) * 0.85) * 0.045 + math.cos((i * 1.3) + seed_bias) * 0.025
+            p = int(max(100, (base_p * (1.0 - t) + first_p * t) * (1.0 + wave)))
+            pad_closes.append(p)
+            pad_scores.append(0.35 + 0.25 * abs(math.sin(i + seed_bias)))
+        closes = pad_closes + closes
+        scores = pad_scores + scores
+    else:
+        closes = closes[-needed:]
+        scores = scores[-needed:]
+
+    candles = []
+    for i in range(1, len(closes)):
+        op = closes[i - 1]
+        cl = closes[i]
+        spread = max(8, int(abs(cl - op) * 0.55 + max(op, cl) * 0.015))
+        hi = max(op, cl) + int(spread * (0.45 + 0.35 * ((i * 7) % 3) / 2.0))
+        lo = max(50, min(op, cl) - int(spread * (0.45 + 0.35 * ((i * 5) % 3) / 2.0)))
+        sc = scores[i] if i < len(scores) else 0.4
+        candles.append((op, hi, lo, cl, sc))
+    return candles[-count:]
+
+
+def render_stock_market_gif(
+    market_rows: list[dict],
+    history_by_sym: dict[str, list[dict]],
+    focus_sym: str = "AETH",
+) -> io.BytesIO:
+    """Render TradingView-style animated candlestick + trendline GIF."""
+    W, H = 860, 470
+    bg = (10, 15, 28)
+    card_bg = (17, 25, 44)
+    grid_c = (30, 41, 64)
+    txt_main = (241, 245, 249)
+    txt_dim = (148, 163, 184)
+    bull_c = (34, 197, 94)
+    bear_c = (239, 68, 68)
+    cyan_c = (56, 189, 248)
+    gold_c = (250, 204, 21)
+
+    f_title = _load_pil_font(20, bold=True)
+    f_sym = _load_pil_font(16, bold=True)
+    f_price = _load_pil_font(15, bold=True)
+    f_sm = _load_pil_font(12, bold=False)
+    f_sm_b = _load_pil_font(12, bold=True)
+
+    rows_by_sym = {r["symbol"]: dict(r) for r in market_rows}
+    if focus_sym not in rows_by_sym and market_rows:
+        focus_sym = market_rows[0]["symbol"]
+    focus_row = rows_by_sym[focus_sym]
+
+    candles = _build_candles_from_history(focus_row, history_by_sym.get(focus_sym, []), count=18)
+    all_hi = max(c[1] for c in candles)
+    all_lo = min(c[2] for c in candles)
+    pad_y = max(20, int((all_hi - all_lo) * 0.14))
+    y_max = all_hi + pad_y
+    y_min = max(10, all_lo - pad_y)
+    y_span = max(1, y_max - y_min)
+
+    # Chart box
+    cx0, cy0, cx1, cy1 = 26, 134, 770, 422
+    cw = cx1 - cx0
+    ch = cy1 - cy0
+    vol_h = 46
+    price_h = ch - vol_h - 10
+
+    def _py(val: float) -> int:
+        ratio = (val - y_min) / y_span
+        return int(cy0 + price_h - ratio * price_h)
+
+    # Pre-render static base frame
+    base = Image.new("RGB", (W, H), bg)
+    bd = ImageDraw.Draw(base)
+
+    # Header bar
+    bd.text((26, 16), "AETH STOCK EXCHANGE  •  LIVE CANDLESTICK", font=f_title, fill=txt_main)
+
+    # 4 Ticker Cards
+    ordered_syms = [r["symbol"] for r in market_rows][:4]
+    card_w = 192
+    gap = 12
+    for idx, sym in enumerate(ordered_syms):
+        r = rows_by_sym[sym]
+        cur_p = int(r["current_price"])
+        prev_p = int(r["prev_price"] or cur_p)
+        pct = ((cur_p - prev_p) / max(1, prev_p)) * 100.0
+        is_up = cur_p >= prev_p
+        is_focus = (sym == focus_sym)
+
+        x0 = 26 + idx * (card_w + gap)
+        y0, x1, y1 = 50, x0 + card_w, 118
+        border_c = cyan_c if is_focus else (38, 50, 76)
+        bd.rounded_rectangle((x0, y0, x1, y1), radius=10, fill=card_bg, outline=border_c, width=2 if is_focus else 1)
+
+        badge_c = bull_c if is_up else bear_c
+        sign = "+" if pct > 0 else ""
+        bd.text((x0 + 12, y0 + 8), sym, font=f_sym, fill=cyan_c if is_focus else txt_main)
+        bd.text((x0 + 12, y0 + 29), f"{cur_p:,} AETH".replace(",", "."), font=f_price, fill=txt_main)
+        bd.text((x0 + 12, y0 + 49), f"{'▲' if is_up else '▼'} {sign}{pct:.1f}%", font=f_sm_b, fill=badge_c)
+
+        # Mini sparkline on right side of card
+        mini_c = _build_candles_from_history(r, history_by_sym.get(sym, []), count=8)
+        m_hi = max(c[3] for c in mini_c)
+        m_lo = min(c[3] for c in mini_c)
+        m_sp = max(1, m_hi - m_lo)
+        pts = []
+        for mi, mc in enumerate(mini_c):
+            mx = x1 - 64 + int((mi / max(1, len(mini_c) - 1)) * 52)
+            my = y0 + 44 - int(((mc[3] - m_lo) / m_sp) * 26)
+            pts.append((mx, my))
+        if len(pts) >= 2:
+            bd.line(pts, fill=badge_c, width=2)
+
+    # Chart background & grid
+    bd.rounded_rectangle((cx0, cy0, cx1, cy1), radius=10, fill=(13, 20, 36), outline=(34, 46, 72), width=1)
+    for g in range(5):
+        gy = cy0 + int((g / 4.0) * price_h)
+        bd.line([(cx0 + 6, gy), (cx1 - 6, gy)], fill=grid_c, width=1)
+        g_val = int(y_max - (g / 4.0) * y_span)
+        bd.text((cx1 + 10, gy - 7), f"{g_val:,}".replace(",", "."), font=f_sm, fill=txt_dim)
+
+    # Focus label inside chart
+    bd.text(
+        (cx0 + 14, cy0 + 8),
+        f"{focus_sym} — {focus_row['name']}  ({focus_row['sector']})",
+        font=f_sm_b,
+        fill=txt_dim,
+    )
+
+    # Candlesticks + Volume + Trend Line
+    n = len(candles)
+    step_x = (cw - 36) / max(1, n)
+    bar_w = max(10, int(step_x * 0.52))
+    line_pts = []
+
+    for i, (op, hi, lo, cl, sc) in enumerate(candles):
+        mx = int(cx0 + 22 + i * step_x + step_x * 0.4)
+        c_col = bull_c if cl >= op else bear_c
+
+        # Wick
+        bd.line([(mx, _py(hi)), (mx, _py(lo))], fill=c_col, width=2)
+        # Body (kotak-kotak naik turun)
+        by0 = _py(max(op, cl))
+        by1 = _py(min(op, cl))
+        if by1 - by0 < 4:
+            by1 = by0 + 4
+        bd.rectangle((mx - bar_w // 2, by0, mx + bar_w // 2, by1), fill=c_col)
+
+        # Volume bar at bottom
+        vh = max(4, min(vol_h - 4, int((sc / 1.5) * (vol_h - 6))))
+        vy0 = cy1 - 6 - vh
+        bd.rectangle((mx - bar_w // 2, vy0, mx + bar_w // 2, cy1 - 6), fill=(36, 99, 68) if cl >= op else (110, 40, 48))
+        line_pts.append((mx, _py(cl)))
+
+    # Trend line connecting closes
+    if len(line_pts) >= 2:
+        bd.line(line_pts, fill=gold_c, width=2)
+
+    # Footer
+    bd.text((26, 440), "Update otomatis tiap 15 menit berdasarkan aktivitas server  •  Gunakan tombol ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
+
+    # Build 4 animated frames with pulsing LIVE badge & latest price marker
+    last_x, last_y = line_pts[-1]
+    cur_price_val = int(focus_row["current_price"])
+    frames = []
+    for f_idx in range(4):
+        fr = base.copy()
+        fd = ImageDraw.Draw(fr)
+        pulse_on = (f_idx % 2 == 0)
+
+        # LIVE pill top-right
+        pill_c = (22, 163, 74) if pulse_on else (15, 118, 110)
+        fd.rounded_rectangle((746, 16, 834, 40), radius=12, fill=pill_c)
+        dot_c = (255, 255, 255) if pulse_on else (167, 243, 208)
+        fd.ellipse((756, 24, 764, 32), fill=dot_c)
+        fd.text((770, 21), "LIVE", font=f_sm_b, fill=(255, 255, 255))
+
+        # Dashed/solid current price line & glowing price tag
+        fd.line([(cx0 + 6, last_y), (cx1, last_y)], fill=cyan_c, width=1)
+        fd.rounded_rectangle((cx1 + 4, last_y - 10, W - 8, last_y + 10), radius=4, fill=cyan_c)
+        fd.text((cx1 + 10, last_y - 7), f"{cur_price_val:,}".replace(",", "."), font=f_sm_b, fill=(10, 15, 28))
+
+        r_rad = 6 if pulse_on else 4
+        fd.ellipse((last_x - r_rad, last_y - r_rad, last_x + r_rad, last_y + r_rad), fill=cyan_c, outline=(255, 255, 255), width=2)
+
+        frames.append(fr.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=450,
+        loop=0,
+    )
+    buf.seek(0)
+    return buf
