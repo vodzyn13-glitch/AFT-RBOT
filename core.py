@@ -72,10 +72,61 @@ COUPLE_ANNIV_MILESTONES = [
 # Shop Constants (Configurable defaults)
 SHOP_DURATIONS = (1, 3, 7, 30)
 
-# Kosong sementara — siap diisi item shop server baru
-SHOP_ITEMS = {}
+SHOP_ITEMS = {
+    "voice_booster": {
+        "name": "Voice Cash Booster 2x",
+        "emoji": "⚡",
+        "description": "Pendapatan Voice Reward jadi 2x lipat selama masa aktif.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+        "consumable": False,
+    },
+    "work_booster": {
+        "name": "Work Booster (+50%)",
+        "emoji": "💼",
+        "description": "Pendapatan !work naik +50% selama masa aktif.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+        "consumable": False,
+    },
+    "lucky_charm": {
+        "name": "Lucky Charm (+5% Game)",
+        "emoji": "🍀",
+        "description": "Tambah +5% peluang menang di semua mini games selama aktif.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+        "consumable": False,
+    },
+    "spin_ticket": {
+        "name": "Extra Spin Ticket",
+        "emoji": "🎟️",
+        "description": "Reset cooldown !spin sekarang agar bisa langsung putar Roda Hoki lagi.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+        "consumable": True,
+    },
+    "couple_gift": {
+        "name": "Couple Gift / Bouquet",
+        "emoji": "🌹",
+        "description": "Kirim buket romantis ke pasangan + bonus 2.500 ke Bank Couple.",
+        "input_label": "Ucapan untuk pasangan (opsional, maks 80 karakter)",
+        "input_placeholder": "Contoh: Semangat terus sayang!",
+        "requires_input": True,
+        "consumable": True,
+    },
+}
 
-DEFAULT_SHOP_PRICES = {}
+DEFAULT_SHOP_PRICES = {
+    "voice_booster": {1: 5000, 3: 12500, 7: 25000, 30: 85000},
+    "work_booster": {1: 4000, 3: 10000, 7: 20000, 30: 65000},
+    "lucky_charm": {1: 6000, 3: 15000, 7: 30000, 30: 100000},
+    "spin_ticket": {1: 4000, 3: 4000, 7: 4000, 30: 4000},
+    "couple_gift": {1: 3500, 3: 3500, 7: 3500, 30: 3500},
+}
 
 # Cyber Royal Purple Theme
 ECON_COLOR_PRIMARY = discord.Color.from_rgb(88, 28, 165)
@@ -1927,8 +1978,18 @@ async def execute_shop_purchase(
             elif item_key == "voice_booster":
                 final_custom_value = "2x Voice Reward"
 
+            elif item_key == "work_booster":
+                final_custom_value = "+50% Work Reward"
+
             elif item_key == "lucky_charm":
                 final_custom_value = "+5% Win Rate"
+
+            elif item_key == "spin_ticket":
+                final_custom_value = "Reset Cooldown !spin"
+
+            elif item_key == "couple_gift":
+                note_txt = (final_custom_value or "Buket cinta spesial untukmu!").strip()[:80]
+                final_custom_value = note_txt
 
             elif item_key == "profile_title":
                 title_val = (final_custom_value or (existing["custom_value"] if existing_valid else "")).strip()[:40]
@@ -1986,33 +2047,65 @@ async def execute_shop_purchase(
                     w_after = int(after_acc["wallet"])
                     b_after = int(after_acc["bank"])
 
-                    action_label = "Perpanjang" if existing_valid else "Beli"
-                    _log_econ_tx(
-                        db, uid, "shop_purchase", -price, w_after, b_after,
-                        f"{action_label} {SHOP_ITEMS[item_key]['name']} ({duration_days} hari)",
-                        guild_id=gid, timestamp=now_iso
-                    )
-
-                    if existing_valid:
+                    is_consumable = bool(SHOP_ITEMS[item_key].get("consumable", False))
+                    if item_key == "spin_ticket":
                         db.execute(
-                            """UPDATE shop_purchases
-                            SET custom_value = ?, expires_at = ?, updated_at = ?
-                            WHERE id = ?""",
-                            (final_custom_value, new_expires_iso, now_iso, existing["id"])
+                            "DELETE FROM economy_cooldowns WHERE user_id = ? AND command_name = 'spin'",
+                            (uid,)
+                        )
+                        _log_econ_tx(
+                            db, uid, "shop_purchase", -price, w_after, b_after,
+                            "Beli Extra Spin Ticket (Reset Cooldown !spin)",
+                            guild_id=gid, timestamp=now_iso
+                        )
+                    elif item_key == "couple_gift":
+                        mar = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+                        if not mar:
+                            raise ValueError("Kamu belum menikah. Gunakan !marry @pasangan dulu untuk mengirim Couple Gift.")
+                        pid = mar["partner_id"]
+                        a, b = sorted((int(uid), int(pid)))
+                        pkey = f"{a}:{b}"
+                        db.execute(
+                            """INSERT OR IGNORE INTO couple_banks (pair_key, balance, last_anniv_days, last_date_at, updated_at)
+                            VALUES (?, 0, 0, NULL, ?)""",
+                            (pkey, now_iso)
+                        )
+                        db.execute(
+                            "UPDATE couple_banks SET balance = balance + 2500, updated_at = ? WHERE pair_key = ?",
+                            (now_iso, pkey)
+                        )
+                        _log_econ_tx(
+                            db, uid, "shop_purchase", -price, w_after, b_after,
+                            f"Beli Couple Gift untuk <@{pid}> (+2.500 Bank Couple)",
+                            related_user_id=pid, guild_id=gid, timestamp=now_iso
                         )
                     else:
-                        # Nonaktifkan sisa record lama jika resource sudah hilang manual
-                        db.execute(
-                            """UPDATE shop_purchases SET active = 0, updated_at = ?
-                            WHERE guild_id = ? AND user_id = ? AND item_key = ? AND active = 1""",
-                            (now_iso, gid, uid, item_key)
+                        action_label = "Perpanjang" if existing_valid else "Beli"
+                        _log_econ_tx(
+                            db, uid, "shop_purchase", -price, w_after, b_after,
+                            f"{action_label} {SHOP_ITEMS[item_key]['name']} ({duration_days} hari)",
+                            guild_id=gid, timestamp=now_iso
                         )
-                        db.execute(
-                            """INSERT INTO shop_purchases
-                            (guild_id, user_id, item_key, resource_id, previous_value, custom_value, expires_at, active, created_at, updated_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
-                            (gid, uid, item_key, resource_id, previous_value, final_custom_value, new_expires_iso, now_iso, now_iso)
-                        )
+
+                        if existing_valid:
+                            db.execute(
+                                """UPDATE shop_purchases
+                                SET custom_value = ?, expires_at = ?, updated_at = ?
+                                WHERE id = ?""",
+                                (final_custom_value, new_expires_iso, now_iso, existing["id"])
+                            )
+                        elif not is_consumable:
+                            db.execute(
+                                """UPDATE shop_purchases SET active = 0, updated_at = ?
+                                WHERE guild_id = ? AND user_id = ? AND item_key = ? AND active = 1""",
+                                (now_iso, gid, uid, item_key)
+                            )
+                            db.execute(
+                                """INSERT INTO shop_purchases
+                                (guild_id, user_id, item_key, resource_id, previous_value, custom_value, expires_at, active, created_at, updated_at)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                                (gid, uid, item_key, resource_id, previous_value, final_custom_value, new_expires_iso, now_iso, now_iso)
+                            )
             except Exception as db_err:
                 # Rollback resource Discord yang baru dibuat agar tidak ada item gratis atau saldo hilang
                 if created_resource is not None:
@@ -2088,16 +2181,30 @@ class ShopConfirmView(discord.ui.View):
             await interaction.edit_original_response(embed=embed, view=self)
             return
 
-        status_label = "DIPERPANJANG" if info["extended"] else "BERHASIL DIBELI"
-        embed = make_econ_embed(
-            f"{info['emoji']} {info['item_name'].upper()} • {status_label}",
-            (
+        is_cons = bool(SHOP_ITEMS.get(self.item_key, {}).get("consumable", False))
+        status_label = "BERHASIL DIGUNAKAN" if is_cons else ("DIPERPANJANG" if info["extended"] else "BERHASIL DIBELI")
+        if self.item_key == "spin_ticket":
+            desc_ok = (
+                f"Terima kasih **{discord.utils.escape_markdown(interaction.user.display_name)}**!\n"
+                "🎟️ Cooldown `!spin` sudah direset—ketik `!spin` sekarang untuk memutar Roda Hoki!"
+            )
+        elif self.item_key == "couple_gift":
+            desc_ok = (
+                f"🌹 **{discord.utils.escape_markdown(interaction.user.display_name)}** mengirim Couple Gift!\n"
+                "Bonus **+2.500 AETH** langsung masuk ke **Bank Couple** kalian!"
+            )
+        else:
+            desc_ok = (
                 f"Terima kasih **{discord.utils.escape_markdown(interaction.user.display_name)}**!\n"
                 f"Item aktif hingga **{format_date(info['expires_at'])}**."
-            ),
+            )
+        embed = make_econ_embed(
+            f"{info['emoji']} {info['item_name'].upper()} • {status_label}",
+            desc_ok,
             color=ECON_COLOR_ACCENT
         )
-        embed.add_field(name="⏱️ Durasi", value=f"**+{info['duration_days']} hari**", inline=True)
+        if not is_cons:
+            embed.add_field(name="⏱️ Durasi", value=f"**+{info['duration_days']} hari**", inline=True)
         embed.add_field(name="💸 Total Bayar", value=f"**{format_cash(info['price'])}**", inline=True)
         embed.add_field(name="💳 Wallet Tersisa", value=f"**{format_cash(info['wallet_after'])}**", inline=False)
         if info["custom_value"]:
@@ -2128,14 +2235,15 @@ def build_confirm_embed(guild: discord.Guild, member: discord.Member, item_key: 
     if existing is not None and datetime.fromisoformat(existing["expires_at"]) > now_utc():
         is_extend = True
 
-    mode_text = "Perpanjangan Masa Aktif" if is_extend else "Pembelian Baru"
+    is_cons = bool(item.get("consumable", False))
+    mode_text = "Sekali Pakai (Langsung Aktif)" if is_cons else ("Perpanjangan Masa Aktif" if is_extend else "Pembelian Baru")
     embed = make_econ_embed(
         "🛒 KONFIRMASI PEMBELIAN SHOP",
-        f"Periksa detail pesanan Anda sebelum membayar.",
+        "Periksa detail pesanan Anda sebelum membayar.",
         color=ECON_COLOR_PRIMARY
     )
     embed.add_field(name="📦 Item", value=f"{item['emoji']} **{item['name']}**", inline=True)
-    embed.add_field(name="⏱️ Durasi", value=f"**{duration_days} hari** ({mode_text})", inline=True)
+    embed.add_field(name="⏱️ Tipe", value="**Sekali Pakai**" if is_cons else f"**{duration_days} hari** ({mode_text})", inline=True)
     embed.add_field(name="💰 Harga", value=f"**{format_cash(price)}**", inline=True)
     embed.add_field(name="💳 Wallet Anda", value=f"**{format_cash(acc['wallet'])}**", inline=True)
     if custom_input:
@@ -2146,17 +2254,18 @@ def build_confirm_embed(guild: discord.Guild, member: discord.Member, item_key: 
 class ShopInputModal(discord.ui.Modal):
     def __init__(self, author_id: int, guild_id: int, item_key: str, duration_days: int):
         item = SHOP_ITEMS[item_key]
-        super().__init__(title=f"{item['name']} ({duration_days} Hari)")
+        title_suffix = "Sekali Pakai" if item.get("consumable") else f"{duration_days} Hari"
+        super().__init__(title=f"{item['name']} ({title_suffix})"[:45])
         self.author_id = author_id
         self.guild_id = guild_id
         self.item_key = item_key
         self.duration_days = duration_days
 
         self.value_input = discord.ui.TextInput(
-            label=item["input_label"],
-            placeholder=item["input_placeholder"],
-            required=True,
-            max_length=50,
+            label=item["input_label"][:45],
+            placeholder=item["input_placeholder"][:100],
+            required=(item_key != "couple_gift"),
+            max_length=80 if item_key == "couple_gift" else 50,
         )
         self.add_item(self.value_input)
 
@@ -2280,6 +2389,7 @@ class ShopCatalogView(discord.ui.View):
         if SHOP_ITEMS:
             self.add_item(_ShopItemSelect())
             self.add_item(_ShopDurationSelect())
+            self.add_item(_ShopRingSelect())
             self.add_item(_ShopBuyButton())
         else:
             self.add_item(_ShopRingSelect())
@@ -2328,16 +2438,25 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member) -> di
     for key, meta in SHOP_ITEMS.items():
         enabled = is_shop_item_enabled(guild.id, key)
         status_tag = "" if enabled else " *(Nonaktif)*"
-        prices = [
-            f"`{d}h`: {format_cash(get_shop_price(guild.id, key, d))}"
-            for d in SHOP_DURATIONS
-        ]
+        if meta.get("consumable"):
+            price_txt = f"Harga: **{format_cash(get_shop_price(guild.id, key, 1))}** *(Sekali Pakai)*"
+        else:
+            prices = [
+                f"`{d}h`: {format_cash(get_shop_price(guild.id, key, d))}"
+                for d in SHOP_DURATIONS
+            ]
+            price_txt = " • ".join(prices)
         embed.add_field(
             name=f"{meta['emoji']} {meta['name']}{status_tag} (`{key}`)",
-            value=f"{meta['description']}\n" + " • ".join(prices),
+            value=f"{meta['description']}\n{price_txt}",
             inline=False
         )
 
+    embed.add_field(
+        name="💍 Katalog Cincin Pernikahan (10.000 – 5.000.000)",
+        value="Pilih cincin di dropdown **💍 Pilih cincin...** di bawah atau ketik `!rings`.",
+        inline=False
+    )
     return embed
 
 
@@ -4480,4 +4599,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+            ]
