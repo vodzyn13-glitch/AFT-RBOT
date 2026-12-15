@@ -2707,7 +2707,7 @@ async def spin_command(ctx):
 # AETH STOCK MARKET (DYNAMIC ACTIVITY-BASED)
 # =========================================
 
-def _fetch_stock_market_data(guild: discord.Guild = None):
+def fetch_stock_market_data(guild: discord.Guild = None):
     with get_db() as db:
         ensure_stock_market_seeded(db)
         rows = [dict(r) for r in db.execute("SELECT * FROM stock_market ORDER BY base_price DESC").fetchall()]
@@ -2731,7 +2731,7 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
     from streak_emojis import get_stock_trend_emoji
 
     if rows is None:
-        rows, _, alert_ch_id = _fetch_stock_market_data(guild)
+        rows, _, alert_ch_id = fetch_stock_market_data(guild)
 
     embed = make_econ_embed(
         "📈 AETH STOCK EXCHANGE • LIVE MARKET",
@@ -2786,7 +2786,7 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
 def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AETH"):
     from streak_emojis import render_stock_market_gif
 
-    rows, hist_by_sym, alert_ch_id = _fetch_stock_market_data(guild)
+    rows, hist_by_sym, alert_ch_id = fetch_stock_market_data(guild)
     embed = build_stock_market_embed(guild, focus_sym=focus_sym, rows=rows, alert_ch_id=alert_ch_id)
     gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=focus_sym)
     file = discord.File(gif_buf, filename="stock_market.gif")
@@ -3383,7 +3383,7 @@ async def stock_testalert(ctx):
         return await send_econ_error(ctx, "Channel broadcast tidak ditemukan atau bukan text channel.")
 
     from streak_emojis import get_stock_trend_emoji, render_stock_market_gif
-    rows, hist_by_sym, _ = _fetch_stock_market_data(ctx.guild)
+    rows, hist_by_sym, _ = fetch_stock_market_data(ctx.guild)
     sample = rows[0] if rows else {"symbol": "AETH", "name": "Aether Core Index", "sector": "Aktivitas Ekonomi & Voice", "current_price": 1000, "prev_price": 900}
     sym = sample["symbol"]
     cur_p = int(sample["current_price"])
