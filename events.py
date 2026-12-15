@@ -825,8 +825,8 @@ async def process_stock_market():
                 try:
                     file = discord.File(io.BytesIO(gif_bytes), filename="stock_market.gif")
                     await ch.send(embed=embed, file=file)
-                except Exception:
-                    pass
+                except Exception as send_err:
+                    logger.warning(f"Stock broadcast failed for guild {gid} ch {ch_id}: {send_err}")
     except Exception as exc:
         logger.warning(f"process_stock_market error: {exc}")
 
