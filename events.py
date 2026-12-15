@@ -254,6 +254,8 @@ async def process_voice_rewards():
                 eligible_members[member.id] = guild.id
 
     for user_id, guild_id in eligible_members.items():
+        await asyncio.sleep(0)
+        has_booster_cached = _has_active_perk(guild_id, user_id, "voice_booster")
         async with get_user_lock(user_id):
             uid = str(user_id)
             gid = str(guild_id)
@@ -311,7 +313,7 @@ async def process_voice_rewards():
                 if accumulated >= VOICE_REWARD_INTERVAL_SECONDS:
                     chunks = accumulated // VOICE_REWARD_INTERVAL_SECONDS
                     accumulated = accumulated % VOICE_REWARD_INTERVAL_SECONDS
-                    has_booster = _has_active_perk(int(gid), int(uid), "voice_booster")
+                    has_booster = has_booster_cached
                     mult = 2 if has_booster else 1
                     ring_info = _get_marriage_ring(int(uid), db=db)
                     ring_voice_mult = 1.0 + (ring_info.get("voice_pct", 0) / 100.0 if ring_info else 0.0)
