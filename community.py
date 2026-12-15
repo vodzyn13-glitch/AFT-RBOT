@@ -47,40 +47,63 @@ async def profile(ctx, member: discord.Member = None):
         except Exception:
             pass
 
-    embed = discord.Embed(
-        title="✦ ΛΞTHERBØT PROFILE",
-        description=(
-            f"Member: **{discord.utils.escape_markdown(member.display_name)}**{title_line}"
-        ),
-        color=discord.Color.blurple()
-    )
-
-    embed.set_thumbnail(url=member.display_avatar.url)
     with get_db() as db:
         mar_row = db.execute("SELECT partner_id, married_at, ring_key FROM marriages WHERE user_id = ?", (str(member.id),)).fetchone()
+        fish_row = db.execute("SELECT skill_level FROM fish_profiles WHERE user_id = ?", (str(member.id),)).fetchone()
 
-    embed.add_field(name="🏆 Level", value=f"**{level}**", inline=True)
+    acc = get_econ_account(member.id)
+    total_cash = int(acc.get("wallet", 0)) + int(acc.get("bank", 0))
+    fish_lvl = int(fish_row["skill_level"]) if fish_row else 1
+
+    partner_display = ""
+    partner_embed_val = "Single"
     if mar_row:
+        p_id = int(mar_row["partner_id"])
+        p_member = ctx.guild.get_member(p_id) or bot.get_user(p_id)
+        partner_display = p_member.display_name if p_member else f"User #{p_id}"
         r_key = mar_row["ring_key"] if "ring_key" in mar_row.keys() and mar_row["ring_key"] in MARRIAGE_RINGS else "silver"
         r_obj = MARRIAGE_RINGS[r_key]
-        embed.add_field(
-            name="💍 Pasangan",
-            value=f"<@{mar_row['partner_id']}>\n{get_ring_display_emoji(r_key)} **{r_obj['name']}** (`{r_obj['shape']}`)",
-            inline=True
-        )
-    embed.add_field(
-        name="🎧 Total Voice",
-        value=format_time(total),
-        inline=True
-    )
-    embed.add_field(
-        name="📈 Level System",
-        value=f"1 level / {LEVEL_MINUTES} menit",
-        inline=False
-    )
-    embed.set_footer(text="ΛΞTHERBØT • MEMBER PROFILE")
+        partner_embed_val = f"<@{p_id}> • {get_ring_display_emoji(r_key)} **{r_obj['name']}**"
 
-    await ctx.send(embed=embed)
+    level_sec = LEVEL_MINUTES * 60
+    progress_pct = (total % level_sec) / max(1, level_sec) if total > 0 else 0.0
+    clean_title = title_item["custom_value"] if (title_item and title_item["custom_value"] and title_line) else ""
+
+    embed = discord.Embed(
+        title="✦ ΛΞTHERBØT • MEMBER PROFILE",
+        description=f"**{discord.utils.escape_markdown(member.display_name)}**{title_line}\n💍 Status: {partner_embed_val}",
+        color=0x0F172A,
+    )
+    embed.set_footer(text=f"ΛΞTHERBØT • Level {level} (1 level / {LEVEL_MINUTES} menit)")
+
+    card_file = None
+    try:
+        from streak_emojis import render_profile_card_png
+        av_bytes = None
+        try:
+            av_bytes = await member.display_avatar.replace(size=256).read()
+        except Exception:
+            av_bytes = None
+        card_buf = render_profile_card_png(
+            display_name=member.display_name,
+            level=level,
+            progress_pct=progress_pct,
+            total_voice_str=format_time(total),
+            total_cash_str=format_cash(total_cash),
+            title_str=clean_title,
+            partner_str=partner_display,
+            fish_level=fish_lvl,
+            avatar_bytes=av_bytes,
+        )
+        card_file = discord.File(card_buf, filename="profile_card.png")
+        embed.set_image(url="attachment://profile_card.png")
+    except Exception:
+        embed.set_thumbnail(url=member.display_avatar.url)
+
+    if card_file is not None:
+        await ctx.send(embed=embed, file=card_file)
+    else:
+        await ctx.send(embed=embed)
 
 
 def _resolve_lb_user_name(guild: discord.Guild | None, uid: int) -> str:
