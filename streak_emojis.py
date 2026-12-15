@@ -22,7 +22,7 @@ FIRE_EMOJI_SPECS = {
 }
 
 
-# Tier Emotikon Cincin Beranimasi (cincin starter 'copper' & 'silver' memakai emot biasa)
+# Tier Emotikon Cincin Beranimasi (cincin termurah 'copper' 10rb memakai emot 💍 biasa)
 RING_EMOJI_SPECS = {
     "jade": {
         "emoji_name": "aether_ring_jade",
@@ -41,6 +41,15 @@ RING_EMOJI_SPECS = {
         "gem": (244, 114, 182),
         "core": (255, 240, 248),
         "level": 1,
+    },
+    "silver": {
+        "emoji_name": "aether_ring_silver",
+        "fallback": "💍",
+        "band": (190, 205, 225),
+        "band_hi": (240, 248, 255),
+        "gem": (125, 211, 252),
+        "core": (240, 252, 255),
+        "level": 2,
     },
     "amethyst": {
         "emoji_name": "aether_ring_amethyst",
