@@ -2262,7 +2262,7 @@ class MarryRingPickerView(discord.ui.View):
             f"{get_ring_display_emoji(self.ring_key)} LAMARAN PERNIKAHAN",
             (
                 f"{self.proposer.mention} melamar {self.target.mention}!\n\n"
-                f"**Cincin:** {r_em} **{r['name']}** (**{format_cash(r['price'])}**)\n"
+                f"**Cincin:** {get_ring_display_emoji(self.ring_key)} **{r['name']}** (**{format_cash(r['price'])}**)\n"
                 f"**Bentuk:** `{r['art']}`\n"
                 f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
                 f"{self.target.mention}, apakah kamu menerimanya?"
@@ -2372,7 +2372,7 @@ async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
         f"{r_em} LAMARAN PERNIKAHAN",
         (
             f"{ctx.author.mention} melamar {pasangan.mention}!\n\n"
-            f"**Cincin:** {get_ring_display_emoji(self.ring_key)} **{r['name']}** (**{format_cash(r['price'])}**)\n"
+            f"**Cincin:** {r_em} **{r['name']}** (**{format_cash(r['price'])}**)\n"
             f"**Bentuk:** `{r['art']}`\n"
             f"**Efek Spesial (Berdua):** {_format_ring_effects(r)}\n\n"
             f"{pasangan.mention}, apakah kamu menerimanya?"
