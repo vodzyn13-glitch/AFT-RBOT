@@ -96,6 +96,7 @@ MEMBER_OPEN_COMMANDS = {
     "balance",
     "daily",
     "work",
+    "spin",
     "deposit",
     "withdraw",
     "send",
@@ -116,6 +117,8 @@ MEMBER_OPEN_COMMANDS = {
     "trivia",
     "rings",
     "marry",
+    "couple",
+    "date",
     "upgradering",
     "divorce",
     "afk",
@@ -727,4 +730,4 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-)
+            )
