@@ -2212,7 +2212,7 @@ async def rings_command(ctx):
     await ctx.send(embed=embed, view=view)
 
 
-@bot.command(name="marry", aliases=["couple"])
+@bot.command(name="marry", aliases=["nikah", "lamar"])
 async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
     """Lamar member lain dengan pilihan cincin (10.000 - 5.000.000 AETH Cash)."""
     if ctx.guild is None:
