@@ -130,6 +130,7 @@ MEMBER_OPEN_COMMANDS = {
     "fish",
     "sellfish",
     "trade",
+    "bio",
 }
 
 
