@@ -50,7 +50,7 @@ DAILY_STREAK_MAX_BONUS = 500
 DAILY_COOLDOWN_HOURS = 24
 WORK_MIN_REWARD = 120
 WORK_MAX_REWARD = 300
-WORK_COOLDOWN_MINUTES = 30
+WORK_COOLDOWN_MINUTES = 5
 MIN_BET = 1
 VOICE_REWARD_INTERVAL_SECONDS = 1800  # 30 menit
 VOICE_REWARD_AMOUNT = 100
@@ -4506,4 +4506,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-                         ]
+        ]
