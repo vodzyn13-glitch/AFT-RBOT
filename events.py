@@ -779,7 +779,7 @@ async def process_stock_market():
 
         for uc in get_all_enabled_update_channels():
             gid = str(uc["guild_id"])
-            if gid not in target_channels and uc.get("channel_id"):
+            if gid not in target_channels and uc["channel_id"]:
                 target_channels[gid] = int(uc["channel_id"])
 
         if not target_channels:
