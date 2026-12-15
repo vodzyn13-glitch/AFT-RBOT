@@ -84,7 +84,6 @@ ADMIN_PROTECTED_COMMANDS = {
     "autodetect",
     "welcome",
     "goodbye",
-    "shopadmin",
 }
 
 # Command umum untuk Member (tidak boleh terkunci Dev/Admin)
@@ -119,8 +118,6 @@ MEMBER_OPEN_COMMANDS = {
     "marry",
     "upgradering",
     "divorce",
-    "battle",
-    "war",
     "afk",
     "suggest",
     "poll",
@@ -730,4 +727,4 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-        )
+)
