@@ -133,6 +133,8 @@ ECON_COLOR_PRIMARY = discord.Color.from_rgb(88, 28, 165)
 ECON_COLOR_ACCENT = discord.Color.from_rgb(124, 58, 237)
 ECON_COLOR_DARK = discord.Color.from_rgb(46, 16, 101)
 ECON_COLOR_ERROR = discord.Color.from_rgb(190, 24, 93)
+ECON_COLOR_DANGER = discord.Color.from_rgb(239, 68, 68)
+ECON_COLOR_GOLD = discord.Color.from_rgb(250, 204, 21)
 
 SECURE_RNG = random.SystemRandom()
 
