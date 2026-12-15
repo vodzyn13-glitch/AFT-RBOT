@@ -262,6 +262,10 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_work(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "work")
 
+    @tree.command(name="spin", description="Putar Roda Hoki Harian gratis berhadiah AETH Cash")
+    async def slash_spin(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "spin")
+
     @tree.command(name="quest", description="Lihat dan klaim hadiah misi harian")
     async def slash_quest(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "quest")
@@ -417,6 +421,28 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="divorce", description="Akhiri status pernikahan saat ini")
     async def slash_divorce(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "divorce")
+
+    @tree.command(name="date", description="Kencan bersama pasangan untuk bonus Bank Couple")
+    async def slash_date(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "date")
+
+    couple_group = app_commands.Group(name="couple", description="Status pasangan, Anniversary & Bank Couple")
+
+    @couple_group.command(name="status", description="Lihat status pasangan, anniversary & saldo Bank Couple")
+    async def slash_couple_status(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "couple")
+
+    @couple_group.command(name="deposit", description="Nabung AETH Cash ke Bank Couple")
+    @app_commands.describe(jumlah="Jumlah AETH Cash atau all/half")
+    async def slash_couple_deposit(interaction: discord.Interaction, jumlah: str):
+        await _run_prefix_command(interaction, "couple deposit", jumlah)
+
+    @couple_group.command(name="withdraw", description="Tarik AETH Cash dari Bank Couple")
+    @app_commands.describe(jumlah="Jumlah AETH Cash atau all/half")
+    async def slash_couple_withdraw(interaction: discord.Interaction, jumlah: str):
+        await _run_prefix_command(interaction, "couple withdraw", jumlah)
+
+    tree.add_command(couple_group)
 
     streak_group = app_commands.Group(name="streak", description="Sistem Pair Streak dengan teman atau pasangan")
 
