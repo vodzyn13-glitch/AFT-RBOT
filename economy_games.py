@@ -3065,7 +3065,7 @@ async def stock_channel(ctx, target: str = None):
     """[Admin] Atur channel broadcast FOMO otomatis untuk pergerakan saham >= 10%."""
     if ctx.guild is None:
         return await send_econ_error(ctx, "Pengaturan channel hanya tersedia di server.")
-    if not (ctx.author.guild_permissions.administrator or is_bot_developer(ctx.author.id)):
+    if not (ctx.author.guild_permissions.administrator or ctx.author.id == int(OWNER_USER_ID)):
         return await send_econ_error(ctx, "Hanya Administrator server yang bisa mengatur channel notifikasi saham.")
 
     gid = str(ctx.guild.id)
