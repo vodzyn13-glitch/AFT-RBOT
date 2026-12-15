@@ -2154,7 +2154,7 @@ def _draw_xy_center(draw: ImageDraw.ImageDraw, x_center: int, y_center: int, tex
     draw.text((x, y), text, font=font, fill=fill)
 
 
-def render_profile_card_png(
+def _render_profile_base_image(
     display_name: str,
     level: int,
     progress_pct: float,
@@ -2168,9 +2168,17 @@ def render_profile_card_png(
     bio_text: str = "",
     status_str: str = "online",
     joined_str: str = "-",
-) -> io.BytesIO:
-    """Render kartu profil member berbasis profile_template.png (1280x720) dengan vertical centering presisi."""
+) -> tuple[Image.Image, tuple[int, int, int, int]]:
     import os
+
+    st_low = str(status_str or "online").lower()
+    st_map = {
+        "online": ("ONLINE", (34, 197, 94, 255)),
+        "idle": ("IDLE", (250, 204, 21, 255)),
+        "dnd": ("DND", (239, 68, 68, 255)),
+        "offline": ("OFFLINE", (148, 163, 184, 255)),
+    }
+    st_lbl, st_col = st_map.get(st_low, ("ONLINE", (34, 197, 94, 255)))
 
     tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile_template.png")
     if os.path.exists(tpl_path):
@@ -2186,12 +2194,12 @@ def render_profile_card_png(
         lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=76, start_size=36, min_size=18, bold=True)
         _draw_y_center(d, 232, 492, lvl_txt, f_lvl, (255, 255, 255, 255))
 
-        # 3. Pill bawah kiri (Title / Fish Skill) — diperbesar & tepat di tengah pill (x_center=224, y_center=559)
+        # 3. Pill bawah kiri (Title / Fish Skill) — tepat di tengah pill (x_center=224, y_center=559)
         sub_pill = title_str if title_str else f"Fish Lv.{fish_level}"
         p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=150, start_size=22, min_size=12, bold=True)
         _draw_xy_center(d, 224, 559, p_txt, f_pill, (235, 240, 248, 255))
 
-        # 4. Nama Display — lebih besar & pas di tengah area header (x=405..735, y_center=274)
+        # 4. Nama Display — besar & pas di tengah area header (x=405..735, y_center=274)
         name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=330, start_size=52, min_size=22, bold=True)
         _draw_y_center(d, 405, 274, name_txt, f_name, (255, 255, 255, 255))
 
@@ -2199,52 +2207,39 @@ def render_profile_card_png(
         srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=275, start_size=24, min_size=13, bold=True)
         _draw_y_center(d, 462, 331, srv_txt, f_srv, (226, 232, 240, 255))
 
-        # 6. Bio box (x=414..818, y_center=385) — lebih besar & tepat di tengah kotak
+        # 6. Bio box (x=414..818, y_center=385)
         clean_bio = bio_text.strip() if bio_text and bio_text.strip() else "Always active with AETHERBOT"
         bio_quoted = f'"{clean_bio}"'
         bio_fit, f_bio = _fit_text_in_box(d, bio_quoted, max_w=400, start_size=25, min_size=13, bold=True)
         _draw_y_center(d, 416, 385, bio_fit, f_bio, (241, 245, 249, 255))
 
-        # 7. Box 1: Total AETH Cash (kotak x=390..671, y=436..546)
+        # 7. Box 1: Total AETH Cash
         _draw_y_center(d, 462, 466, "TOTAL AETH CASH:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
         cash_fit, f_cash = _fit_text_in_box(d, total_cash_str, max_w=242, start_size=27, min_size=15, bold=True)
         _draw_y_center(d, 412, 514, cash_fit, f_cash, (74, 222, 128, 255))
 
-        # 8. Box 2: Total Voice Time (kotak x=681..964, y=436..546)
+        # 8. Box 2: Total Voice Time
         _draw_y_center(d, 748, 466, "TOTAL VOICE TIME:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
         voice_fit, f_voice = _fit_text_in_box(d, total_voice_str, max_w=244, start_size=27, min_size=15, bold=True)
         _draw_y_center(d, 704, 514, voice_fit, f_voice, (103, 232, 249, 255))
 
-        # 9. Box 3: Partner Status (kotak x=970..1244, y=436..546)
+        # 9. Box 3: Partner Status
         _draw_y_center(d, 996, 466, "PARTNER STATUS:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
         part_val = partner_str if partner_str else "Single"
         part_fit, f_part = _fit_text_in_box(d, part_val, max_w=230, start_size=28, min_size=15, bold=True)
         _draw_y_center(d, 996, 514, part_fit, f_part, (244, 114, 182, 255))
 
-        # 10. Bottom bar (semua sejajar di y_center=595)
-        st_low = str(status_str or "online").lower()
-        st_map = {
-            "online": ("ONLINE", (34, 197, 94, 255)),
-            "idle": ("IDLE", (250, 204, 21, 255)),
-            "dnd": ("DND", (239, 68, 68, 255)),
-            "offline": ("OFFLINE", (148, 163, 184, 255)),
-        }
-        st_lbl, st_col = st_map.get(st_low, ("ONLINE", (34, 197, 94, 255)))
-        d.ellipse((414, 603 - 10, 434, 603 + 10), fill=st_col)
+        # 10. Status label
         _draw_y_center(d, 444, 603, st_lbl, _load_pil_font(20, bold=True), st_col)
 
         # 11. Tanggal gabung sejajar persis dengan 'Member Sejak' (y_center=604)
         join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=21, min_size=13, bold=True)
         _draw_y_center(d, 726, 604, join_fit, f_join, (248, 250, 252, 255))
 
-        # 12. Bottom-right server pill — besar & tepat di tengah kotak kanan bawah (x_center=1138, y_center=602)
+        # 12. Bottom-right server pill
         bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=190, start_size=21, min_size=11, bold=True)
         _draw_xy_center(d, 1138, 602, bsrv_fit, f_bsrv, (235, 240, 248, 255))
-
-        buf = io.BytesIO()
-        img.convert("RGB").save(buf, format="PNG")
-        buf.seek(0)
-        return buf
+        return img, st_col
 
     # Fallback jika profile_template.png tidak ditemukan
     W, H = 860, 320
@@ -2256,8 +2251,94 @@ def render_profile_card_png(
     d.text((220, 40), (display_name or "Member")[:24], font=_load_pil_font(28, bold=True), fill=(248, 250, 252, 255))
     d.text((220, 82), f'"{bio_text or "AETHERBOT MEMBER"}"'[:45], font=_load_pil_font(15), fill=(56, 189, 248, 255))
     d.text((220, 130), f"Level {level}  •  {total_cash_str}  •  {total_voice_str}", font=_load_pil_font(16, bold=True), fill=(226, 232, 240, 255))
+    return img, st_col
+
+
+def render_profile_card_png(**kwargs) -> io.BytesIO:
+    img, st_col = _render_profile_base_image(**kwargs)
+    d = ImageDraw.Draw(img)
+    if img.size == (1280, 720):
+        d.ellipse((414, 603 - 10, 434, 603 + 10), fill=st_col)
+        d.rounded_rectangle((6, 6, 1274, 714), radius=20, outline=(168, 85, 247, 220), width=4)
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+def render_profile_card_gif(**kwargs) -> io.BytesIO:
+    """Render kartu profil beranimasi (rotating neon avatar ring, pulsing outer border, sparkles & status glow)."""
+    base_rgba, st_col = _render_profile_base_image(**kwargs)
+    # Resize ke 1024x576 agar ukuran GIF ringan & upload Discord super cepat tapi tetap tajam
+    scale = 1024 / 1280.0 if base_rgba.size == (1280, 720) else 1.0
+    if scale != 1.0:
+        base_rgba = base_rgba.resize((1024, 576), Image.Resampling.LANCZOS)
+
+    W, H = base_rgba.size
+    cx = int(round(205 * scale))
+    cy = int(round(322 * scale))
+    r_in = int(round(112 * scale))
+    r_out = int(round(120 * scale))
+    st_x = int(round(424 * scale))
+    st_y = int(round(603 * scale))
+    st_r = int(round(8 * scale))
+
+    sparkles = [
+        (int(365 * scale), int(235 * scale), 0.0),
+        (int(760 * scale), int(250 * scale), 1.3),
+        (int(640 * scale), int(165 * scale), 2.5),
+        (int(345 * scale), int(445 * scale), 3.7),
+        (int(1190 * scale), int(160 * scale), 4.9),
+        (int(860 * scale), int(380 * scale), 0.8),
+    ]
+
+    frames = []
+    n_frames = 8
+    for f_idx in range(n_frames):
+        fr = base_rgba.copy()
+        ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+
+        ang = (f_idx / n_frames) * 360.0
+        pulse = 0.5 + 0.5 * math.sin((f_idx / n_frames) * math.pi * 2)
+
+        # 1. Efek border luar neon berdenyut + sudut glow
+        b_alpha = int(145 + 100 * pulse)
+        od.rounded_rectangle((3, 3, W - 4, H - 4), radius=18, outline=(168, 85, 247, b_alpha), width=5)
+        od.rounded_rectangle((7, 7, W - 8, H - 8), radius=15, outline=(56, 189, 248, int(90 + 110 * (1.0 - pulse))), width=2)
+
+        # 2. Ring neon berputar di sekitar avatar
+        if scale != 1.0:
+            od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang, end=ang + 115, fill=(56, 189, 248, 235), width=4)
+            od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang + 180, end=ang + 295, fill=(244, 114, 182, 235), width=4)
+            od.arc((cx - r_out, cy - r_out, cx + r_out, cy + r_out), start=-ang, end=-ang + 90, fill=(192, 132, 252, 180), width=3)
+
+            # 3. Pulsing status dot glow
+            glow_r = st_r + int(3 + 3 * pulse)
+            od.ellipse((st_x - glow_r, st_y - glow_r, st_x + glow_r, st_y + glow_r), fill=(st_col[0], st_col[1], st_col[2], int(80 + 70 * pulse)))
+            od.ellipse((st_x - st_r, st_y - st_r, st_x + st_r, st_y + st_r), fill=st_col)
+
+        # 4. Sparkle twinkles
+        for sx, sy, ph in sparkles:
+            sp = 0.5 + 0.5 * math.sin((f_idx / n_frames) * math.pi * 2 + ph)
+            sz = int(4 + 5 * sp)
+            sa = int(90 + 165 * sp)
+            od.line([(sx - sz, sy), (sx + sz, sy)], fill=(233, 213, 255, sa), width=2)
+            od.line([(sx, sy - sz), (sx, sy + sz)], fill=(233, 213, 255, sa), width=2)
+            od.ellipse((sx - 2, sy - 2, sx + 2, sy + 2), fill=(255, 255, 255, sa))
+
+        composed = Image.alpha_composite(fr, ov).convert("RGB")
+        frames.append(composed.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=120,
+        loop=0,
+    )
     buf.seek(0)
     return buf
 
