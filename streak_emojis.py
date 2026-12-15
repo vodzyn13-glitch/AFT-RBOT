@@ -2140,15 +2140,17 @@ def _fit_text_in_box(draw: ImageDraw.ImageDraw, text: str, max_w: int, start_siz
 
 
 def _draw_y_center(draw: ImageDraw.ImageDraw, x: int, y_center: int, text: str, font, fill):
-    bb = draw.textbbox((0, 0), text, font=font)
+    # Pakai referensi tinggi huruf kapital 'H' agar simbol unicode (seperti ⚜) tidak menggeser posisi vertikal
+    bb = draw.textbbox((0, 0), "H", font=font)
     y = y_center - (bb[1] + bb[3]) // 2
     draw.text((x, y), text, font=font, fill=fill)
 
 
 def _draw_xy_center(draw: ImageDraw.ImageDraw, x_center: int, y_center: int, text: str, font, fill):
-    bb = draw.textbbox((0, 0), text, font=font)
-    x = x_center - (bb[0] + bb[2]) // 2
-    y = y_center - (bb[1] + bb[3]) // 2
+    bb_x = draw.textbbox((0, 0), text, font=font)
+    bb_y = draw.textbbox((0, 0), "H", font=font)
+    x = x_center - (bb_x[0] + bb_x[2]) // 2
+    y = y_center - (bb_y[1] + bb_y[3]) // 2
     draw.text((x, y), text, font=font, fill=fill)
 
 
@@ -2189,13 +2191,13 @@ def render_profile_card_png(
         p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=150, start_size=22, min_size=12, bold=True)
         _draw_xy_center(d, 224, 559, p_txt, f_pill, (235, 240, 248, 255))
 
-        # 4. Nama Display (x=405..735, y_center=268) — lebih besar & proporsional
-        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=330, start_size=44, min_size=22, bold=True)
-        _draw_y_center(d, 405, 268, name_txt, f_name, (255, 255, 255, 255))
+        # 4. Nama Display — lebih besar & pas di tengah area header (x=405..735, y_center=274)
+        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=330, start_size=52, min_size=22, bold=True)
+        _draw_y_center(d, 405, 274, name_txt, f_name, (255, 255, 255, 255))
 
-        # 5. Nama Server tepat sejajar ikon Discord (x=462..735, y_center=324)
-        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=275, start_size=22, min_size=13, bold=True)
-        _draw_y_center(d, 462, 324, srv_txt, f_srv, (218, 224, 236, 255))
+        # 5. Nama Server tepat sejajar tengah ikon Discord (y_center=331)
+        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=275, start_size=24, min_size=13, bold=True)
+        _draw_y_center(d, 462, 331, srv_txt, f_srv, (226, 232, 240, 255))
 
         # 6. Bio box (x=414..818, y_center=385) — lebih besar & tepat di tengah kotak
         clean_bio = bio_text.strip() if bio_text and bio_text.strip() else "Always active with AETHERBOT"
@@ -2228,16 +2230,16 @@ def render_profile_card_png(
             "offline": ("OFFLINE", (148, 163, 184, 255)),
         }
         st_lbl, st_col = st_map.get(st_low, ("ONLINE", (34, 197, 94, 255)))
-        d.ellipse((414, 595 - 10, 434, 595 + 10), fill=st_col)
-        _draw_y_center(d, 444, 595, st_lbl, _load_pil_font(19, bold=True), st_col)
+        d.ellipse((414, 603 - 10, 434, 603 + 10), fill=st_col)
+        _draw_y_center(d, 444, 603, st_lbl, _load_pil_font(20, bold=True), st_col)
 
-        # 11. Tanggal gabung tepat di tengah bar bawah (y_center=596)
-        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=19, min_size=13, bold=True)
-        _draw_y_center(d, 728, 596, join_fit, f_join, (248, 250, 252, 255))
+        # 11. Tanggal gabung sejajar persis dengan 'Member Sejak' (y_center=604)
+        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=21, min_size=13, bold=True)
+        _draw_y_center(d, 726, 604, join_fit, f_join, (248, 250, 252, 255))
 
-        # 12. Bottom-right server pill (sejajar mahkota di y_center=595)
-        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=185, start_size=18, min_size=11, bold=True)
-        _draw_y_center(d, 1046, 595, bsrv_fit, f_bsrv, (235, 240, 248, 255))
+        # 12. Bottom-right server pill — besar & tepat di tengah kotak kanan bawah (x_center=1138, y_center=602)
+        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=190, start_size=21, min_size=11, bold=True)
+        _draw_xy_center(d, 1138, 602, bsrv_fit, f_bsrv, (235, 240, 248, 255))
 
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG")
