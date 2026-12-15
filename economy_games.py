@@ -2737,9 +2737,9 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
         "📈 AETH STOCK EXCHANGE • LIVE MARKET",
         (
             f"Grafik aktif: **`{focus_sym}`** (klik tombol ticker di bawah untuk ganti grafik candlestick).\n"
-            "Harga bergerak otomatis tiap **15 menit** dari **aktivitas riil server** "
+            "Harga bergerak otomatis tiap **10 menit** (Volatility + Trend + **aktivitas riil server**). "
             "(transaksi, user voice, mini games, couple) + permintaan investor.\n"
-            "Beli/jual: `!stock buy <KODE> <jumlah>` • `!stock sell <KODE> <jumlah|all>`"
+            "Beli/jual: `!trade buy <KODE> <jumlah>` • `!trade sell <KODE> <jumlah|all>` (atau `!stock buy/sell`)"
         ),
         color=ECON_COLOR_PRIMARY,
     )
@@ -2762,11 +2762,13 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
             t_emo = get_stock_trend_emoji("flat")
             trend = f"{t_emo} **0.0%** (Stabil)"
         marker = " 🔹" if sym == focus_sym else ""
+        tb = float(r.get("trend_bias") or 0.0)
+        regime_str = "🐂 Bullish" if tb > 0.005 else ("🐻 Bearish" if tb < -0.005 else "⚖️ Sideways")
         embed.add_field(
             name=f"{emoji} {sym}{marker} — {r['name']}",
             value=(
                 f"💰 Harga: **{format_cash(cur_p)}** / lembar\n"
-                f"📊 Tren: {trend}\n"
+                f"📊 Tren: {trend} • `{regime_str}`\n"
                 f"🏭 Sektor: *{r['sector']}*"
             ),
             inline=True,
@@ -3345,6 +3347,30 @@ class FishView(discord.ui.View):
     @discord.ui.button(label="Jual ke Shop", style=discord.ButtonStyle.success, emoji="🛍️")
     async def sell_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await _handle_sell_fish_to_shop(interaction, ephemeral=True)
+
+
+@bot.group(name="trade", invoke_without_command=True)
+async def trade_group(ctx):
+    """Buka bursa saham untuk eksekusi jual/beli (!trade buy/sell)."""
+    await stock_group(ctx)
+
+
+@trade_group.command(name="buy", aliases=["beli"])
+async def trade_buy(ctx, symbol: str = None, amount: int = None):
+    """Beli saham: !trade buy <SYMBOL> <amount>"""
+    await stock_buy(ctx, symbol, amount)
+
+
+@trade_group.command(name="sell", aliases=["jual"])
+async def trade_sell(ctx, symbol: str = None, amount: str = None):
+    """Jual saham & hitung profit/loss: !trade sell <SYMBOL> <amount|all>"""
+    await stock_sell(ctx, symbol, amount)
+
+
+@trade_group.command(name="portfolio", aliases=["porto", "pf", "portofolio"])
+async def trade_portfolio(ctx, member: discord.Member = None):
+    """Lihat portofolio saham & unrealized P/L."""
+    await stock_portfolio(ctx, member)
 
 
 @bot.group(name="fish", aliases=["mancing", "fishing"], invoke_without_command=True)
