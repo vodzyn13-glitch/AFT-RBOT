@@ -2180,14 +2180,14 @@ def render_profile_card_png(
         av = _make_circular_avatar(avatar_bytes, av_size)
         img.paste(av, (205 - av_size // 2, 322 - av_size // 2), av)
 
-        # 2. Level number sejajar vertikal tepat dengan kata 'LEVEL' (y_center=487)
-        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=72, start_size=33, min_size=18, bold=True)
-        _draw_y_center(d, 232, 487, lvl_txt, f_lvl, (255, 255, 255, 255))
+        # 2. Level number tepat di tengah kotak LEVEL (y_center=492)
+        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=76, start_size=36, min_size=18, bold=True)
+        _draw_y_center(d, 232, 492, lvl_txt, f_lvl, (255, 255, 255, 255))
 
-        # 3. Pill bawah kiri (Title / Fish Skill) — tepat di tengah pill (x_center=224, y_center=550)
+        # 3. Pill bawah kiri (Title / Fish Skill) — diperbesar & tepat di tengah pill (x_center=224, y_center=559)
         sub_pill = title_str if title_str else f"Fish Lv.{fish_level}"
-        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=146, start_size=18, min_size=12, bold=True)
-        _draw_xy_center(d, 224, 550, p_txt, f_pill, (235, 240, 248, 255))
+        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=150, start_size=22, min_size=12, bold=True)
+        _draw_xy_center(d, 224, 559, p_txt, f_pill, (235, 240, 248, 255))
 
         # 4. Nama Display (x=405..735, y_center=268) — lebih besar & proporsional
         name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=330, start_size=44, min_size=22, bold=True)
@@ -2231,9 +2231,9 @@ def render_profile_card_png(
         d.ellipse((414, 595 - 10, 434, 595 + 10), fill=st_col)
         _draw_y_center(d, 444, 595, st_lbl, _load_pil_font(19, bold=True), st_col)
 
-        # 11. Tanggal gabung tepat sejajar 'Member Sejak' (y_center=595)
+        # 11. Tanggal gabung tepat di tengah bar bawah (y_center=596)
         join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=19, min_size=13, bold=True)
-        _draw_y_center(d, 728, 595, join_fit, f_join, (248, 250, 252, 255))
+        _draw_y_center(d, 728, 596, join_fit, f_join, (248, 250, 252, 255))
 
         # 12. Bottom-right server pill (sejajar mahkota di y_center=595)
         bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=185, start_size=18, min_size=11, bold=True)
