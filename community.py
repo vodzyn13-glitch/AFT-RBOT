@@ -58,7 +58,6 @@ async def profile(ctx, member: discord.Member = None):
     embed.set_thumbnail(url=member.display_avatar.url)
     with get_db() as db:
         mar_row = db.execute("SELECT partner_id, married_at, ring_key FROM marriages WHERE user_id = ?", (str(member.id),)).fetchone()
-        rpg_row = db.execute("SELECT rpg_level, equipped_weapon, equipped_pet FROM rpg_profiles WHERE user_id = ?", (str(member.id),)).fetchone()
 
     embed.add_field(name="🏆 Level", value=f"**{level}**", inline=True)
     if mar_row:
@@ -69,10 +68,6 @@ async def profile(ctx, member: discord.Member = None):
             value=f"<@{mar_row['partner_id']}>\n{get_ring_display_emoji(r_key)} **{r_obj['name']}** (`{r_obj['shape']}`)",
             inline=True
         )
-    if rpg_row:
-        from economy_games import RPG_PETS
-        pet_txt = RPG_PETS[rpg_row["equipped_pet"]]["name"] if rpg_row["equipped_pet"] in RPG_PETS else "-"
-        embed.add_field(name="⚔️ RPG", value=f"Lv.{rpg_row['rpg_level']} • {pet_txt}", inline=True)
     embed.add_field(
         name="🎧 Total Voice",
         value=format_time(total),
@@ -151,49 +146,6 @@ def _build_leaderboard_embed(
         )
         embed.add_field(name=f"◈ Total Kekayaanmu ({scope_tag})", value=f"**{format_cash(author_total)}**{rank_txt}", inline=False)
         embed.set_footer(text=f"ΛΞTHERBØT • {scope_tag} CASH LEADERBOARD")
-        return embed
-
-    if tab == "rpg":
-        with get_db() as db:
-            rows = db.execute(
-                """SELECT user_id, rpg_level, xp, wins, monsters_slain
-                FROM rpg_profiles
-                ORDER BY rpg_level DESC, xp DESC, monsters_slain DESC"""
-            ).fetchall()
-
-        ranking = []
-        for row in rows:
-            uid = int(row["user_id"])
-            if is_server and guild.get_member(uid) is None:
-                continue
-            ranking.append((uid, int(row["rpg_level"]), int(row["monsters_slain"]), int(row["wins"])))
-
-        author_rank = next((idx for idx, item in enumerate(ranking, start=1) if item[0] == author.id), None)
-        top_rows = ranking[:10]
-
-        if not top_rows:
-            return make_econ_embed(
-                f"⚔️ LEADERBOARD {scope_icon} {scope_tag} • RPG POWER",
-                f"Belum ada data petualang RPG di mode **{scope_tag}**.",
-                ECON_COLOR_ACCENT,
-            )
-
-        lines = []
-        for idx, (uid, lvl, slain, wins) in enumerate(top_rows, start=1):
-            name = _resolve_lb_user_name(guild, uid)
-            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
-            lines.append(
-                f"{rank_icon} **{name}** — **Lv.{lvl}**\n"
-                f"　└ Monster: **{slain}** • Menang: **{wins}**"
-            )
-        embed = make_econ_embed(
-            f"⚔️ LEADERBOARD {scope_icon} {scope_tag} • TOP 10 RPG",
-            "\n\n".join(lines),
-            ECON_COLOR_ACCENT,
-        )
-        if author_rank:
-            embed.add_field(name=f"◈ Peringkatmu ({scope_tag})", value=f"Rank **#{author_rank}**", inline=False)
-        embed.set_footer(text=f"ΛΞTHERBØT • {scope_tag} RPG LEADERBOARD")
         return embed
 
     if tab == "couple":
@@ -347,33 +299,6 @@ async def _build_leaderboard_payload(
                 "color": (55, 210, 140),
             })
 
-    elif tab == "rpg":
-        title = "Top RPG"
-        accent = (245, 95, 75)
-        highest_label = "TOP LEVEL"
-        with get_db() as db:
-            rows = db.execute(
-                "SELECT user_id, rpg_level, xp, wins, monsters_slain FROM rpg_profiles ORDER BY rpg_level DESC, xp DESC, monsters_slain DESC"
-            ).fetchall()
-        ranking = []
-        for row in rows:
-            uid = int(row["user_id"])
-            if is_server and guild.get_member(uid) is None:
-                continue
-            ranking.append((uid, int(row["rpg_level"]), int(row["monsters_slain"]), int(row["wins"])))
-        rk = next((i for i, x in enumerate(ranking, 1) if x[0] == author.id), None)
-        your_rank_text = f"#{rk}" if rk else "—"
-        if ranking:
-            highest_text = f"Lv.{ranking[0][1]}"
-        for uid, lvl, slain, wins in ranking[:10]:
-            items.append({
-                "uid": uid,
-                "label": _resolve_lb_user_name(guild, uid),
-                "val_text": f"Lv.{lvl}",
-                "meta": f"{slain} MONSTER • {wins} WIN",
-                "color": (245, 95, 75),
-            })
-
     elif tab == "couple":
         title = "Top Couple"
         accent = (245, 85, 165)
@@ -515,7 +440,6 @@ class LeaderboardView(discord.ui.View):
         tabs = [
             ("voice", "Voice", "🎙️"),
             ("cash", "AETH Cash", "💎"),
-            ("rpg", "RPG", "⚔️"),
             ("couple", "Couple", "💑"),
         ]
         for key, label, emoji in tabs:
@@ -528,7 +452,7 @@ class LeaderboardView(discord.ui.View):
 
 @bot.command(name="leaderboard", aliases=["lb", "top"])
 async def leaderboard(ctx):
-    """Tampilkan leaderboard interaktif Server & Global (Voice, AETH Cash, RPG, Couple) dengan Podium 3D."""
+    """Tampilkan leaderboard interaktif Server & Global (Voice, AETH Cash, Couple) dengan Podium 3D."""
     default_scope = "server" if ctx.guild is not None else "global"
     embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "voice", default_scope)
     view = LeaderboardView(ctx.guild, "voice", default_scope)
