@@ -2469,10 +2469,10 @@ async def couple_deposit(ctx, jumlah: str):
             acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
             wallet = int(acc["wallet"])
             try:
-                amount = parse_transfer_amount(jumlah, wallet)
+                amount = parse_amount(jumlah, wallet)
             except ValueError as err:
                 return await send_econ_error(ctx, str(err))
-            if wallet < amount:
+            if amount <= 0 or wallet < amount:
                 return await send_econ_error(ctx, f"Saldo Wallet tidak cukup (Wallet: {format_cash(wallet)}).")
 
             pkey = _couple_pair_key(uid, pid)
@@ -2515,10 +2515,10 @@ async def couple_withdraw(ctx, jumlah: str):
             cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
             cbal = int(cb["balance"])
             try:
-                amount = parse_transfer_amount(jumlah, cbal)
+                amount = parse_amount(jumlah, cbal)
             except ValueError as err:
                 return await send_econ_error(ctx, str(err))
-            if cbal < amount:
+            if amount <= 0 or cbal < amount:
                 return await send_econ_error(ctx, f"Saldo Bank Couple tidak cukup (Saldo: {format_cash(cbal)}).")
 
             _ensure_econ_account_tx(db, uid, now_iso)
