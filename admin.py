@@ -1,5 +1,4 @@
 from core import *
-from economy_games import shopadmin, shopadmin_setprice, shopadmin_toggle, shopadmin_resetprices, shopadmin_active, shopadmin_revoke
 
 # =========================================
 # ADMIN ECONOMY COMMANDS
@@ -955,32 +954,6 @@ async def developer_command_error(ctx, error):
         await ctx.send(
             "Terjadi kesalahan saat menjalankan perintah developer."
         )
-
-
-@shopadmin.error
-@shopadmin_setprice.error
-@shopadmin_toggle.error
-@shopadmin_resetprices.error
-@shopadmin_active.error
-@shopadmin_revoke.error
-async def shopadmin_error(ctx, error):
-    if isinstance(error, commands.CheckFailure):
-        return await send_econ_error(
-            ctx,
-            "🔒 Hanya Administrator server atau Owner bot yang dapat mengelola Shop."
-        )
-    if isinstance(error, commands.MissingRequiredArgument):
-        return await send_econ_error(
-            ctx,
-            "Format perintah belum lengkap. Ketik `!shopadmin` untuk panduan."
-        )
-    if isinstance(error, commands.BadArgument):
-        return await send_econ_error(
-            ctx,
-            "Format input tidak valid. Periksa item key, durasi, atau angka."
-        )
-    logger.exception("ShopAdmin command error: %s", error)
-    await send_econ_error(ctx, "Terjadi kesalahan saat menjalankan perintah Shop Admin.")
 
 
 @updatechannel.error
@@ -2086,11 +2059,6 @@ def _execute_leaderboard_reset(category: str) -> str:
             db.execute("DELETE FROM economy_voice_rewards")
             db.execute("DELETE FROM economy_game_stats")
             return "Seluruh data **AETH Cash & Ekonomi** telah direset."
-        if category == "rpg":
-            db.execute("DELETE FROM rpg_profiles")
-            db.execute("DELETE FROM rpg_inventory")
-            db.execute("DELETE FROM rpg_pets")
-            return "Seluruh data **RPG & Pet** telah direset."
         if category == "couple":
             db.execute("DELETE FROM marriages")
             return "Seluruh data **Couple / Pernikahan** telah direset."
@@ -2103,11 +2071,8 @@ def _execute_leaderboard_reset(category: str) -> str:
             db.execute("DELETE FROM economy_cooldowns")
             db.execute("DELETE FROM economy_voice_rewards")
             db.execute("DELETE FROM economy_game_stats")
-            db.execute("DELETE FROM rpg_profiles")
-            db.execute("DELETE FROM rpg_inventory")
-            db.execute("DELETE FROM rpg_pets")
             db.execute("DELETE FROM marriages")
-            return "Seluruh data **SEMUA LEADERBOARD** (Voice, AETH Cash, RPG, Couple) telah direset bersih."
+            return "Seluruh data **SEMUA LEADERBOARD** (Voice, AETH Cash, Couple) telah direset bersih."
     return "Kategori tidak dikenal."
 
 
@@ -2170,7 +2135,6 @@ class ResetLeaderboardMenuView(discord.ui.View):
         super().__init__(timeout=120)
         self.add_item(ResetLeaderboardMenuButton(author_id, "voice", "Voice & Level", "🎙️", discord.ButtonStyle.secondary, row=0))
         self.add_item(ResetLeaderboardMenuButton(author_id, "cash", "AETH Cash", "💎", discord.ButtonStyle.secondary, row=0))
-        self.add_item(ResetLeaderboardMenuButton(author_id, "rpg", "RPG & Pet", "⚔️", discord.ButtonStyle.secondary, row=0))
         self.add_item(ResetLeaderboardMenuButton(author_id, "couple", "Couple", "💑", discord.ButtonStyle.secondary, row=0))
         self.add_item(ResetLeaderboardMenuButton(author_id, "all", "Reset Semua Leaderboard", "🔥", discord.ButtonStyle.danger, row=1))
 
@@ -2178,7 +2142,7 @@ class ResetLeaderboardMenuView(discord.ui.View):
 @bot.command(name="resetleaderboard", aliases=["resetlb", "clearlb"], hidden=True)
 @is_developer()
 async def reset_leaderboard_command(ctx):
-    """[Developer] Reset data leaderboard (Voice, AETH Cash, RPG, Couple, atau Semua)."""
+    """[Developer] Reset data leaderboard (Voice, AETH Cash, Couple, atau Semua)."""
     embed = make_econ_embed(
         "🔐 DEVELOPER • RESET LEADERBOARD",
         (
