@@ -232,7 +232,17 @@ async def work(ctx):
             base_work = SECURE_RNG.randint(WORK_MIN_REWARD, WORK_MAX_REWARD)
             ring_info = _get_marriage_ring(ctx.author.id, db=db)
             ring_work_bonus = int(base_work * (ring_info.get("daily_work_pct", 0) / 100.0)) if ring_info else 0
-            reward = base_work + ring_work_bonus
+            work_boost_row = None
+            if ctx.guild is not None:
+                work_boost_row = db.execute(
+                    """SELECT expires_at FROM shop_purchases
+                    WHERE guild_id = ? AND user_id = ? AND item_key = 'work_booster' AND active = 1
+                    ORDER BY expires_at DESC LIMIT 1""",
+                    (str(ctx.guild.id), uid)
+                ).fetchone()
+            has_work_booster = bool(work_boost_row and datetime.fromisoformat(work_boost_row["expires_at"]) > now)
+            work_booster_bonus = int(base_work * 0.5) if has_work_booster else 0
+            reward = base_work + ring_work_bonus + work_booster_bonus
             next_available = (now + timedelta(minutes=WORK_COOLDOWN_MINUTES)).isoformat()
 
             db.execute(
@@ -268,7 +278,9 @@ async def work(ctx):
         color=ECON_COLOR_ACCENT
     )
     if ring_work_bonus > 0 and ring_info:
-        embed.add_field(name=f"{ring_info['emoji']} Efek Cincin (+{ring_info['daily_work_pct']}%)", value=f"+{format_cash(ring_work_bonus)}", inline=True)
+        embed.add_field(name=f"{get_ring_display_emoji(ring_info['key'])} Efek Cincin (+{ring_info['daily_work_pct']}%)", value=f"+{format_cash(ring_work_bonus)}", inline=True)
+    if work_booster_bonus > 0:
+        embed.add_field(name="💼 Work Booster (+50%)", value=f"+{format_cash(work_booster_bonus)}", inline=True)
     embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=True)
     embed.add_field(name="⏱️ Cooldown", value=f"{WORK_COOLDOWN_MINUTES} menit", inline=True)
     await ctx.send(embed=embed)
@@ -619,7 +631,7 @@ async def buy_command(ctx, item_key: str = None, durasi: int = None, *, nilai_ku
         view = ShopCatalogView(ctx.author.id, ctx.guild.id)
         return await ctx.send(embed=embed, view=view)
 
-    if item_key is None or durasi is None:
+    if item_key is None:
         embed = build_shop_catalog_embed(ctx.guild, ctx.author)
         view = ShopCatalogView(ctx.author.id, ctx.guild.id)
         return await ctx.send(embed=embed, view=view)
@@ -629,7 +641,13 @@ async def buy_command(ctx, item_key: str = None, durasi: int = None, *, nilai_ku
         valid_keys = ", ".join(f"`{k}`" for k in SHOP_ITEMS)
         return await send_econ_error(ctx, f"Item tidak ditemukan. Gunakan salah satu: {valid_keys}.")
 
-    if durasi not in SHOP_DURATIONS:
+    if SHOP_ITEMS[key].get("consumable"):
+        durasi = 1
+    elif durasi is None:
+        embed = build_shop_catalog_embed(ctx.guild, ctx.author)
+        view = ShopCatalogView(ctx.author.id, ctx.guild.id)
+        return await ctx.send(embed=embed, view=view)
+    elif durasi not in SHOP_DURATIONS:
         return await send_econ_error(ctx, "Durasi tidak valid. Pilih `1`, `3`, `7`, atau `30` hari.")
 
     if not is_shop_item_enabled(ctx.guild.id, key):
