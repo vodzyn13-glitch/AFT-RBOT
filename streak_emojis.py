@@ -2012,10 +2012,10 @@ def render_stock_market_gif(
         g_val = int(y_max - (g / 4.0) * y_span)
         bd.text((cx1 + 10, gy - 7), f"{g_val:,}".replace(",", "."), font=f_sm, fill=txt_dim)
 
-    # Focus label inside chart
+    # Focus label + High/Low/MA5 inside chart
     bd.text(
         (cx0 + 14, cy0 + 8),
-        f"{focus_sym} — {focus_row['name']}  ({focus_row['sector']})",
+        f"{focus_sym} — {focus_row['name']}  •  H: {all_hi:,}  L: {all_lo:,}  •  MA5".replace(",", "."),
         font=f_sm_b,
         fill=txt_dim,
     )
@@ -2045,12 +2045,27 @@ def render_stock_market_gif(
         bd.rectangle((mx - bar_w // 2, vy0, mx + bar_w // 2, cy1 - 6), fill=(36, 99, 68) if cl >= op else (110, 40, 48))
         line_pts.append((mx, _py(cl)))
 
+    # MA5 Moving Average line
+    ma_pts = []
+    closes_only = [c[3] for c in candles]
+    for i in range(len(closes_only)):
+        win = closes_only[max(0, i - 4):i + 1]
+        ma_val = sum(win) / len(win)
+        ma_pts.append((line_pts[i][0], _py(ma_val)))
+    if len(ma_pts) >= 2:
+        bd.line(ma_pts, fill=(168, 85, 247), width=2)
+
     # Trend line connecting closes
     if len(line_pts) >= 2:
         bd.line(line_pts, fill=gold_c, width=2)
 
+    # X-axis time labels
+    time_labels = [(cx0 + 20, "-3h"), (cx0 + cw // 3, "-2h"), (cx0 + (cw * 2) // 3, "-1h"), (cx1 - 32, "Now")]
+    for tx, tlbl in time_labels:
+        bd.text((tx, cy1 + 4), tlbl, font=f_sm, fill=txt_dim)
+
     # Footer
-    bd.text((26, 440), "Update otomatis tiap 15 menit berdasarkan aktivitas server  •  Gunakan tombol ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
+    bd.text((26, 444), "Update otomatis tiap 10 menit (Volatility + Trend + Aktivitas Server)  •  Klik ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
 
     # Build 4 animated frames with pulsing LIVE badge & latest price marker
     last_x, last_y = line_pts[-1]
@@ -2087,5 +2102,149 @@ def render_stock_market_gif(
         duration=450,
         loop=0,
     )
+    buf.seek(0)
+    return buf
+
+
+def _make_circular_avatar(avatar_bytes: bytes | None, size: int) -> Image.Image:
+    if avatar_bytes:
+        try:
+            av = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+        except Exception:
+            av = Image.new("RGBA", (size, size), (30, 41, 59, 255))
+    else:
+        av = Image.new("RGBA", (size, size), (30, 41, 59, 255))
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(av, (0, 0), mask)
+    return out
+
+
+def render_profile_card_png(
+    display_name: str,
+    level: int,
+    progress_pct: float,
+    total_voice_str: str,
+    total_cash_str: str,
+    title_str: str = "",
+    partner_str: str = "",
+    fish_level: int = 1,
+    avatar_bytes: bytes | None = None,
+) -> io.BytesIO:
+    """Render kartu profil member modern 860x320 PNG."""
+    W, H = 860, 320
+    img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
+    d = ImageDraw.Draw(img)
+
+    # Subtle cyber gradient & glow accents
+    for y in range(H):
+        r = int(10 + (y / H) * 10)
+        g = int(15 + (y / H) * 12)
+        b = int(28 + (y / H) * 24)
+        d.line([(0, y), (W, y)], fill=(r, g, b, 255))
+
+    d.rounded_rectangle((16, 16, W - 16, H - 16), radius=18, fill=(17, 24, 42, 245), outline=(56, 189, 248, 130), width=2)
+    d.rounded_rectangle((32, 32, 232, 288), radius=14, fill=(13, 20, 36, 255), outline=(38, 52, 82, 255), width=1)
+
+    # Avatar + glow ring
+    av_size = 132
+    ax, ay = 66, 54
+    d.ellipse((ax - 5, ay - 5, ax + av_size + 5, ay + av_size + 5), outline=(124, 58, 237, 255), width=4)
+    av = _make_circular_avatar(avatar_bytes, av_size)
+    img.paste(av, (ax, ay), av)
+
+    f_xl = _load_pil_font(28, bold=True)
+    f_lg = _load_pil_font(18, bold=True)
+    f_md = _load_pil_font(15, bold=True)
+    f_sm = _load_pil_font(13, bold=False)
+
+    # Level pill below avatar
+    d.rounded_rectangle((62, 206, 202, 242), radius=18, fill=(88, 28, 165, 255), outline=(167, 139, 250, 255), width=2)
+    lvl_txt = f"LEVEL {level}"
+    bbox = d.textbbox((0, 0), lvl_txt, font=f_lg)
+    tw = bbox[2] - bbox[0]
+    d.text((132 - tw // 2, 213), lvl_txt, font=f_lg, fill=(255, 255, 255, 255))
+
+    d.text((66, 254), f"Fish Skill Lv.{fish_level}", font=f_sm, fill=(148, 163, 184, 255))
+
+    # Right panel header
+    name_clean = (display_name or "Member")[:24]
+    d.text((260, 38), name_clean, font=f_xl, fill=(248, 250, 252, 255))
+    sub_line = title_str if title_str else "AETHERBOT MEMBER"
+    d.text((260, 74), sub_line[:48], font=f_sm, fill=(56, 189, 248, 255))
+
+    # XP / Level progress bar
+    bx0, by0, bx1, by1 = 260, 108, 822, 128
+    d.rounded_rectangle((bx0, by0, bx1, by1), radius=10, fill=(30, 41, 59, 255))
+    pct_clamped = max(0.04, min(1.0, float(progress_pct)))
+    fill_w = int((bx1 - bx0) * pct_clamped)
+    d.rounded_rectangle((bx0, by0, bx0 + fill_w, by1), radius=10, fill=(56, 189, 248, 255))
+    d.text((260, 134), f"Progress Level Berikutnya: {int(progress_pct * 100)}%", font=f_sm, fill=(148, 163, 184, 255))
+
+    # 3 Stat boxes
+    stats = [
+        ("TOTAL AETH CASH", total_cash_str, (34, 197, 94, 255)),
+        ("TOTAL VOICE TIME", total_voice_str, (56, 189, 248, 255)),
+        ("PARTNER / STATUS", partner_str if partner_str else "Single", (244, 114, 182, 255)),
+    ]
+    sw = 176
+    sgap = 15
+    for i, (lbl, val, col) in enumerate(stats):
+        sx0 = 260 + i * (sw + sgap)
+        sy0, sx1, sy1 = 172, sx0 + sw, 272
+        d.rounded_rectangle((sx0, sy0, sx1, sy1), radius=12, fill=(13, 20, 36, 255), outline=(38, 52, 82, 255), width=1)
+        d.text((sx0 + 14, sy0 + 14), lbl, font=f_sm, fill=(148, 163, 184, 255))
+        d.text((sx0 + 14, sy0 + 46), str(val)[:18], font=f_md, fill=col)
+
+    d.text((260, 282), "ΛΞTHERBØT  •  PROFILE CARD", font=f_sm, fill=(100, 116, 139, 255))
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+def render_fish_catch_card_png(
+    angler_name: str,
+    fish_name: str,
+    rarity: str,
+    sell_price_str: str,
+    rod_name: str,
+    skill_level: int,
+    avatar_bytes: bytes | None = None,
+) -> io.BytesIO:
+    """Render kartu tangkapan langka (Rare / Epic / Mythic) 760x240 PNG."""
+    W, H = 760, 240
+    palette = {
+        "rare": ((168, 85, 247, 255), "RARE CATCH"),
+        "epic": ((249, 115, 22, 255), "EPIC CATCH"),
+        "mythic": ((250, 204, 21, 255), "MYTHIC CATCH"),
+    }
+    accent, tag = palette.get(rarity, ((56, 189, 248, 255), "SPECIAL CATCH"))
+
+    img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((14, 14, W - 14, H - 14), radius=16, fill=(17, 24, 42, 255), outline=accent, width=3)
+
+    av_size = 104
+    d.ellipse((38, 54, 38 + av_size + 8, 54 + av_size + 8), outline=accent, width=3)
+    av = _make_circular_avatar(avatar_bytes, av_size)
+    img.paste(av, (42, 58), av)
+
+    f_xl = _load_pil_font(28, bold=True)
+    f_md = _load_pil_font(16, bold=True)
+    f_sm = _load_pil_font(13, bold=False)
+
+    d.rounded_rectangle((176, 34, 330, 62), radius=12, fill=accent)
+    d.text((190, 41), tag, font=f_sm, fill=(10, 15, 28, 255))
+
+    d.text((176, 76), fish_name[:28], font=f_xl, fill=(248, 250, 252, 255))
+    d.text((176, 118), f"Nilai Jual Shop: {sell_price_str}", font=f_md, fill=(34, 197, 94, 255))
+    d.text((176, 152), f"Pemancing: {angler_name[:22]}  •  Joran: {rod_name}  •  Skill Lv.{skill_level}", font=f_sm, fill=(148, 163, 184, 255))
+    d.text((176, 184), "Jual hasil tangkapan khusus ke Shop (!shop sell)", font=f_sm, fill=(100, 116, 139, 255))
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
     return buf
