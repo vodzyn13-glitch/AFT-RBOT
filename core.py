@@ -3920,6 +3920,13 @@ class AetherBot(commands.Bot):
         logger.info("Ticket Dynamic Items: REGISTERED")
         register_hidden_short_aliases(self)
         logger.info("Hidden Short Aliases: REGISTERED")
+        try:
+            from slash_commands import setup_slash_commands
+            setup_slash_commands(self)
+            synced = await self.tree.sync()
+            logger.info("Slash Commands Synced: %d", len(synced))
+        except Exception:
+            logger.exception("Slash Commands: FAILED TO SYNC")
 
 
 bot = AetherBot(
