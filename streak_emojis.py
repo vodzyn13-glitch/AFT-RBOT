@@ -2139,6 +2139,19 @@ def _fit_text_in_box(draw: ImageDraw.ImageDraw, text: str, max_w: int, start_siz
     return txt, font
 
 
+def _draw_y_center(draw: ImageDraw.ImageDraw, x: int, y_center: int, text: str, font, fill):
+    bb = draw.textbbox((0, 0), text, font=font)
+    y = y_center - (bb[1] + bb[3]) // 2
+    draw.text((x, y), text, font=font, fill=fill)
+
+
+def _draw_xy_center(draw: ImageDraw.ImageDraw, x_center: int, y_center: int, text: str, font, fill):
+    bb = draw.textbbox((0, 0), text, font=font)
+    x = x_center - (bb[0] + bb[2]) // 2
+    y = y_center - (bb[1] + bb[3]) // 2
+    draw.text((x, y), text, font=font, fill=fill)
+
+
 def render_profile_card_png(
     display_name: str,
     level: int,
@@ -2154,7 +2167,7 @@ def render_profile_card_png(
     status_str: str = "online",
     joined_str: str = "-",
 ) -> io.BytesIO:
-    """Render kartu profil member berbasis profile_template.png (1280x720) dengan auto-fit anti overflow."""
+    """Render kartu profil member berbasis profile_template.png (1280x720) dengan vertical centering presisi."""
     import os
 
     tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile_template.png")
@@ -2162,52 +2175,51 @@ def render_profile_card_png(
         img = Image.open(tpl_path).convert("RGBA").resize((1280, 720), Image.Resampling.LANCZOS)
         d = ImageDraw.Draw(img)
 
-        # 1. Avatar bulat di frame kiri (center ~ 205, 322, diameter 216)
+        # 1. Avatar bulat di frame kiri (center 205, 322, diameter 216)
         av_size = 216
         av = _make_circular_avatar(avatar_bytes, av_size)
         img.paste(av, (205 - av_size // 2, 322 - av_size // 2), av)
 
-        # 2. Level number di sebelah tulisan 'LEVEL' (kotak kiri tengah y~485)
-        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=72, start_size=34, min_size=18, bold=True)
-        d.text((232, 468), lvl_txt, font=f_lvl, fill=(255, 255, 255, 255))
+        # 2. Level number sejajar vertikal tepat dengan kata 'LEVEL' (y_center=487)
+        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=72, start_size=33, min_size=18, bold=True)
+        _draw_y_center(d, 232, 487, lvl_txt, f_lvl, (255, 255, 255, 255))
 
-        # 3. Pill bawah kiri (Title / Fish Skill) x=120..295, y=542
+        # 3. Pill bawah kiri (Title / Fish Skill) — tepat di tengah pill (x_center=224, y_center=550)
         sub_pill = title_str if title_str else f"Fish Lv.{fish_level}"
-        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=146, start_size=17, min_size=11, bold=True)
-        pb = d.textbbox((0, 0), p_txt, font=f_pill)
-        d.text((228 - (pb[2] - pb[0]) // 2, 541), p_txt, font=f_pill, fill=(226, 232, 240, 255))
+        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=146, start_size=18, min_size=12, bold=True)
+        _draw_xy_center(d, 224, 550, p_txt, f_pill, (235, 240, 248, 255))
 
-        # 4. Nama Display (x=405..735, y=248)
-        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=325, start_size=38, min_size=20, bold=True)
-        d.text((405, 248), name_txt, font=f_name, fill=(255, 255, 255, 255))
+        # 4. Nama Display (x=405..735, y_center=268) — lebih besar & proporsional
+        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=330, start_size=44, min_size=22, bold=True)
+        _draw_y_center(d, 405, 268, name_txt, f_name, (255, 255, 255, 255))
 
-        # 5. Nama Server di samping ikon Discord (x=462..735, y=306)
-        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=270, start_size=20, min_size=12, bold=True)
-        d.text((462, 306), srv_txt, font=f_srv, fill=(203, 213, 225, 255))
+        # 5. Nama Server tepat sejajar ikon Discord (x=462..735, y_center=324)
+        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=275, start_size=22, min_size=13, bold=True)
+        _draw_y_center(d, 462, 324, srv_txt, f_srv, (218, 224, 236, 255))
 
-        # 6. Bio box (x=414..814, y=374)
+        # 6. Bio box (x=414..818, y_center=385) — lebih besar & tepat di tengah kotak
         clean_bio = bio_text.strip() if bio_text and bio_text.strip() else "Always active with AETHERBOT"
         bio_quoted = f'"{clean_bio}"'
-        bio_fit, f_bio = _fit_text_in_box(d, bio_quoted, max_w=390, start_size=19, min_size=12, bold=False)
-        d.text((418, 376), bio_fit, font=f_bio, fill=(241, 245, 249, 255))
+        bio_fit, f_bio = _fit_text_in_box(d, bio_quoted, max_w=400, start_size=25, min_size=13, bold=True)
+        _draw_y_center(d, 416, 385, bio_fit, f_bio, (241, 245, 249, 255))
 
-        # 7. Box 1: Total AETH Cash (x=390..671)
-        d.text((462, 452), "TOTAL AETH CASH:", font=_load_pil_font(14, bold=True), fill=(203, 213, 225, 255))
-        cash_fit, f_cash = _fit_text_in_box(d, total_cash_str, max_w=238, start_size=24, min_size=14, bold=True)
-        d.text((414, 496), cash_fit, font=f_cash, fill=(74, 222, 128, 255))
+        # 7. Box 1: Total AETH Cash (kotak x=390..671, y=436..546)
+        _draw_y_center(d, 462, 466, "TOTAL AETH CASH:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
+        cash_fit, f_cash = _fit_text_in_box(d, total_cash_str, max_w=242, start_size=27, min_size=15, bold=True)
+        _draw_y_center(d, 412, 514, cash_fit, f_cash, (74, 222, 128, 255))
 
-        # 8. Box 2: Total Voice Time (x=681..964)
-        d.text((748, 452), "TOTAL VOICE TIME:", font=_load_pil_font(14, bold=True), fill=(203, 213, 225, 255))
-        voice_fit, f_voice = _fit_text_in_box(d, total_voice_str, max_w=240, start_size=24, min_size=14, bold=True)
-        d.text((706, 496), voice_fit, font=f_voice, fill=(103, 232, 249, 255))
+        # 8. Box 2: Total Voice Time (kotak x=681..964, y=436..546)
+        _draw_y_center(d, 748, 466, "TOTAL VOICE TIME:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
+        voice_fit, f_voice = _fit_text_in_box(d, total_voice_str, max_w=244, start_size=27, min_size=15, bold=True)
+        _draw_y_center(d, 704, 514, voice_fit, f_voice, (103, 232, 249, 255))
 
-        # 9. Box 3: Partner Status (x=970..1244)
-        d.text((996, 452), "PARTNER STATUS:", font=_load_pil_font(14, bold=True), fill=(203, 213, 225, 255))
+        # 9. Box 3: Partner Status (kotak x=970..1244, y=436..546)
+        _draw_y_center(d, 996, 466, "PARTNER STATUS:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
         part_val = partner_str if partner_str else "Single"
-        part_fit, f_part = _fit_text_in_box(d, part_val, max_w=230, start_size=24, min_size=14, bold=True)
-        d.text((996, 496), part_fit, font=f_part, fill=(244, 114, 182, 255))
+        part_fit, f_part = _fit_text_in_box(d, part_val, max_w=230, start_size=28, min_size=15, bold=True)
+        _draw_y_center(d, 996, 514, part_fit, f_part, (244, 114, 182, 255))
 
-        # 10. Bottom bar: Status dot + text (x=414..520, y=582)
+        # 10. Bottom bar (semua sejajar di y_center=595)
         st_low = str(status_str or "online").lower()
         st_map = {
             "online": ("ONLINE", (34, 197, 94, 255)),
@@ -2216,16 +2228,16 @@ def render_profile_card_png(
             "offline": ("OFFLINE", (148, 163, 184, 255)),
         }
         st_lbl, st_col = st_map.get(st_low, ("ONLINE", (34, 197, 94, 255)))
-        d.ellipse((414, 581, 434, 601), fill=st_col)
-        d.text((444, 581), st_lbl, font=_load_pil_font(17, bold=True), fill=st_col)
+        d.ellipse((414, 595 - 10, 434, 595 + 10), fill=st_col)
+        _draw_y_center(d, 444, 595, st_lbl, _load_pil_font(19, bold=True), st_col)
 
-        # 11. Bottom bar: Join date after 'Member Sejak' (x=722..940, y=582)
-        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=17, min_size=12, bold=True)
-        d.text((726, 584), join_fit, font=f_join, fill=(241, 245, 249, 255))
+        # 11. Tanggal gabung tepat sejajar 'Member Sejak' (y_center=595)
+        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=19, min_size=13, bold=True)
+        _draw_y_center(d, 728, 595, join_fit, f_join, (248, 250, 252, 255))
 
-        # 12. Bottom-right server pill (x=1046..1234, y=581)
-        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=180, start_size=16, min_size=11, bold=True)
-        d.text((1048, 582), bsrv_fit, font=f_bsrv, fill=(226, 232, 240, 255))
+        # 12. Bottom-right server pill (sejajar mahkota di y_center=595)
+        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=185, start_size=18, min_size=11, bold=True)
+        _draw_y_center(d, 1046, 595, bsrv_fit, f_bsrv, (235, 240, 248, 255))
 
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG")
