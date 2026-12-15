@@ -138,13 +138,13 @@ async def profile(ctx, member: discord.Member = None):
 
     card_file = None
     try:
-        from streak_emojis import render_profile_card_png
+        from streak_emojis import render_profile_card_gif
         av_bytes = None
         try:
             av_bytes = await member.display_avatar.replace(size=256).read()
         except Exception:
             av_bytes = None
-        card_buf = render_profile_card_png(
+        card_buf = await asyncio.to_thread(render_profile_card_gif,
             display_name=member.display_name,
             level=level,
             progress_pct=progress_pct,
@@ -159,8 +159,8 @@ async def profile(ctx, member: discord.Member = None):
             status_str=status_str,
             joined_str=joined_str,
         )
-        card_file = discord.File(card_buf, filename="profile_card.png")
-        embed.set_image(url="attachment://profile_card.png")
+        card_file = discord.File(card_buf, filename="profile_card.gif")
+        embed.set_image(url="attachment://profile_card.gif")
     except Exception:
         embed.set_thumbnail(url=member.display_avatar.url)
 
