@@ -906,6 +906,37 @@ def setup_slash_commands(bot_instance: commands.Bot):
 
     tree.add_command(stock_group)
 
+    trade_group = app_commands.Group(name="trade", description="Eksekusi jual/beli saham & cek portofolio")
+
+    @trade_group.command(name="buy", description="Beli lembar saham")
+    @app_commands.describe(symbol="Kode saham", amount="Jumlah lembar saham")
+    @app_commands.choices(symbol=[
+        app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
+        app_commands.Choice(name="VOX — Vox Voice Corp", value="VOX"),
+        app_commands.Choice(name="CHAOS — Chaos Gaming Ltd", value="CHAOS"),
+        app_commands.Choice(name="LOVE — Eternal Ring Co.", value="LOVE"),
+    ])
+    async def slash_trade_buy(interaction: discord.Interaction, symbol: str, amount: int):
+        await _run_prefix_command(interaction, "trade buy", symbol, amount)
+
+    @trade_group.command(name="sell", description="Jual lembar saham & hitung profit/loss")
+    @app_commands.describe(symbol="Kode saham", amount="Jumlah lembar atau 'all'")
+    @app_commands.choices(symbol=[
+        app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
+        app_commands.Choice(name="VOX — Vox Voice Corp", value="VOX"),
+        app_commands.Choice(name="CHAOS — Chaos Gaming Ltd", value="CHAOS"),
+        app_commands.Choice(name="LOVE — Eternal Ring Co.", value="LOVE"),
+    ])
+    async def slash_trade_sell(interaction: discord.Interaction, symbol: str, amount: str):
+        await _run_prefix_command(interaction, "trade sell", symbol, amount)
+
+    @trade_group.command(name="portfolio", description="Lihat portofolio saham & profit/loss")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_trade_portfolio(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "trade portfolio", member)
+
+    tree.add_command(trade_group)
+
     fish_group = app_commands.Group(name="fish", description="Memancing ikan dengan sistem Skill, Tiering Rod & Rarity")
 
     @fish_group.command(name="cast", description="Lempar kail untuk memancing ikan")
