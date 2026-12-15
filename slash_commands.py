@@ -7,6 +7,10 @@ from discord.ext import commands
 from core import (
     bot,
     OWNER_USER_ID,
+    HELP_SLIDE_CATEGORIES,
+    build_help_category_embed,
+    HelpCategoryView,
+    get_banner_gif_file,
     is_maintenance_mode,
     make_maintenance_embed,
     is_server_blacklisted,
@@ -81,7 +85,13 @@ class _SlashContext:
             await self.interaction.response.send_message(content=content, **kwargs)
             msg = await self.interaction.original_response()
         else:
-            msg = await self.interaction.followup.send(content=content, wait=True, **kwargs)
+            try:
+                msg = await self.interaction.followup.send(content=content, wait=True, **kwargs)
+            except discord.HTTPException:
+                if self.channel is not None:
+                    msg = await self.channel.send(content=content, **kwargs)
+                else:
+                    raise
 
         if delete_after and msg is not None:
             async def _auto_del():
@@ -172,10 +182,42 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="help", description="Buka menu bantuan interaktif ΛΞTHERBØT")
     @app_commands.describe(command="Nama command spesifik yang ingin dilihat (opsional)")
     async def slash_help(interaction: discord.Interaction, command: str | None = None):
+        if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
+        if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
+            info = get_server_blacklist_info(interaction.guild_id)
+            return await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+
+        await interaction.response.defer()
+        ctx = _SlashContext(bot_instance, interaction, "help", bot_instance.get_command("help"))
+
         if command:
-            await _run_prefix_command(interaction, "help", command)
+            target = bot_instance.get_command(command.strip().lstrip("!/"))
+            if target is None or target.hidden:
+                return await ctx.send(f"❌ Command `{command}` tidak ditemukan.")
+            embed = discord.Embed(
+                title=f"✦ COMMAND • !{target.qualified_name}",
+                description=target.help or target.short_doc or "Tidak ada deskripsi.",
+                color=discord.Color.from_rgb(125, 70, 210),
+            )
+            if target.aliases:
+                embed.add_field(
+                    name="Alias",
+                    value=", ".join(f"`!{a}`" for a in target.aliases),
+                    inline=False,
+                )
+            embed.set_footer(text="ΛΞTHERBØT • COMMAND HELP")
+            return await ctx.send(embed=embed)
+
+        first_cat = HELP_SLIDE_CATEGORIES[0][0]
+        embed = build_help_category_embed(bot_instance, first_cat, page=0)
+        banner = get_banner_gif_file()
+        view = HelpCategoryView(bot_instance, ctx, first_cat, page=0)
+        if banner:
+            embed.set_image(url="attachment://aetherbot_banner.gif")
+            await ctx.send(embed=embed, view=view, file=banner)
         else:
-            await _run_prefix_command(interaction, "help")
+            await ctx.send(embed=embed, view=view)
 
     @tree.command(name="menu", description="Buka dashboard interaktif ΛΞTHERBØT dengan tombol cepat")
     async def slash_menu(interaction: discord.Interaction):
