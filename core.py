@@ -44,17 +44,17 @@ JAKARTA = ZoneInfo("Asia/Jakarta")
 # Economy Constants
 CURRENCY_NAME = "AETH Cash"
 CURRENCY_SYMBOL = "AETH"
-DAILY_BASE_REWARD = 500
-DAILY_STREAK_BONUS = 50
-DAILY_STREAK_MAX_BONUS = 500
+DAILY_BASE_REWARD = 2500
+DAILY_STREAK_BONUS = 250
+DAILY_STREAK_MAX_BONUS = 2500
 DAILY_COOLDOWN_HOURS = 24
-WORK_MIN_REWARD = 120
-WORK_MAX_REWARD = 300
+WORK_MIN_REWARD = 500
+WORK_MAX_REWARD = 1250
 WORK_COOLDOWN_MINUTES = 5
 MIN_BET = 1
 VOICE_REWARD_INTERVAL_SECONDS = 1800  # 30 menit
-VOICE_REWARD_AMOUNT = 100
-VOICE_DAILY_CAP = 1500
+VOICE_REWARD_AMOUNT = 400
+VOICE_DAILY_CAP = 6000
 
 # Shop Constants (Configurable defaults)
 SHOP_DURATIONS = (1, 3, 7, 30)
@@ -2531,19 +2531,19 @@ DAILY_QUEST_DEFS = {
         "title": "Klaim Bonus Harian",
         "desc": "Gunakan command `!daily` hari ini.",
         "target": 1,
-        "reward": 150,
+        "reward": 750,
     },
     "play_games": {
         "title": "Pemain Aktif",
         "desc": "Mainkan Mini Games atau `!duel` sebanyak 3 kali.",
         "target": 3,
-        "reward": 300,
+        "reward": 1500,
     },
     "voice_active": {
         "title": "Aktif di Voice",
         "desc": "Dapatkan Voice Reward (30 menit voice aktif) hari ini.",
         "target": 1,
-        "reward": 250,
+        "reward": 1250,
     },
 }
 
@@ -2551,7 +2551,7 @@ DAILY_QUEST_DEFS = {
 def calculate_level_up_cash(level: int) -> int:
     if level <= 1:
         return 0
-    return min(200 + level * 50, 5000)
+    return min(1000 + level * 300, 25000)
 
 
 def _ensure_daily_quests_tx(db, user_id: str, quest_date: str, ts: str):
