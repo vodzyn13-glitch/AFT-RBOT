@@ -2707,22 +2707,39 @@ async def spin_command(ctx):
 # AETH STOCK MARKET (DYNAMIC ACTIVITY-BASED)
 # =========================================
 
-def build_stock_market_embed(guild: discord.Guild = None) -> discord.Embed:
+def _fetch_stock_market_data(guild: discord.Guild = None):
     with get_db() as db:
         ensure_stock_market_seeded(db)
-        rows = db.execute("SELECT * FROM stock_market ORDER BY base_price DESC").fetchall()
+        rows = [dict(r) for r in db.execute("SELECT * FROM stock_market ORDER BY base_price DESC").fetchall()]
+        hist_by_sym = {}
+        for r in rows:
+            sym = r["symbol"]
+            hrows = db.execute(
+                "SELECT price, activity_score, recorded_at FROM stock_history WHERE symbol = ? ORDER BY id DESC LIMIT 20",
+                (sym,)
+            ).fetchall()
+            hist_by_sym[sym] = [dict(h) for h in reversed(hrows)]
         alert_ch_id = None
         if guild is not None:
             srow = db.execute("SELECT channel_id FROM stock_settings WHERE guild_id = ?", (str(guild.id),)).fetchone()
             if srow:
                 alert_ch_id = srow["channel_id"]
+    return rows, hist_by_sym, alert_ch_id
+
+
+def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH", rows: list[dict] = None, alert_ch_id: str = None) -> discord.Embed:
+    from streak_emojis import get_stock_trend_emoji
+
+    if rows is None:
+        rows, _, alert_ch_id = _fetch_stock_market_data(guild)
 
     embed = make_econ_embed(
-        "📈 AETH STOCK MARKET • BURSA DINAMIS",
+        "📈 AETH STOCK EXCHANGE • LIVE MARKET",
         (
-            "Harga saham bergerak otomatis setiap **15 menit** berdasarkan **aktivitas riil server** "
-            "(volume transaksi, user voice aktif, mini games, & aktivitas couple) + permintaan investor.\n"
-            "Gunakan `!stock buy <kode> <jumlah>` atau `!stock sell <kode> <jumlah|all>`."
+            f"Grafik aktif: **`{focus_sym}`** (klik tombol ticker di bawah untuk ganti grafik candlestick).\n"
+            "Harga bergerak otomatis tiap **15 menit** dari **aktivitas riil server** "
+            "(transaksi, user voice, mini games, couple) + permintaan investor.\n"
+            "Beli/jual: `!stock buy <KODE> <jumlah>` • `!stock sell <KODE> <jumlah|all>`"
         ),
         color=ECON_COLOR_PRIMARY,
     )
@@ -2736,13 +2753,17 @@ def build_stock_market_embed(guild: discord.Guild = None) -> discord.Embed:
         diff = cur_p - prev_p
         pct = (diff / max(1, prev_p)) * 100.0
         if diff > 0:
-            trend = f"📈 **+{pct:.1f}%** (+{format_cash(diff)})"
+            t_emo = get_stock_trend_emoji("up")
+            trend = f"{t_emo} **+{pct:.1f}%** (+{format_cash(diff)})"
         elif diff < 0:
-            trend = f"📉 **{pct:.1f}%** ({format_cash(diff)})"
+            t_emo = get_stock_trend_emoji("down")
+            trend = f"{t_emo} **{pct:.1f}%** ({format_cash(diff)})"
         else:
-            trend = "➖ **0.0%** (Stabil)"
+            t_emo = get_stock_trend_emoji("flat")
+            trend = f"{t_emo} **0.0%** (Stabil)"
+        marker = " 🔹" if sym == focus_sym else ""
         embed.add_field(
-            name=f"{emoji} {sym} — {r['name']}",
+            name=f"{emoji} {sym}{marker} — {r['name']}",
             value=(
                 f"💰 Harga: **{format_cash(cur_p)}** / lembar\n"
                 f"📊 Tren: {trend}\n"
@@ -2755,11 +2776,24 @@ def build_stock_market_embed(guild: discord.Guild = None) -> discord.Embed:
         notif_str = f"<#{alert_ch_id}>" if alert_ch_id else "Belum diset (`!stock channel #channel`)"
         embed.add_field(name="🔔 Broadcast FOMO Otomatis", value=notif_str, inline=False)
 
-    embed.set_footer(text="ΛΞTHERBØT • Stock Market • Alert otomatis saat gerak >= 10%")
+    embed.set_image(url="attachment://stock_market.gif")
+    embed.set_footer(text="ΛΞTHERBØT • Stock Exchange • Candlestick & Trendline Live")
     return embed
 
 
+def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AETH"):
+    from streak_emojis import render_stock_market_gif
+
+    rows, hist_by_sym, alert_ch_id = _fetch_stock_market_data(guild)
+    embed = build_stock_market_embed(guild, focus_sym=focus_sym, rows=rows, alert_ch_id=alert_ch_id)
+    gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=focus_sym)
+    file = discord.File(gif_buf, filename="stock_market.gif")
+    return embed, file
+
+
 def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
+    from streak_emojis import get_stock_trend_emoji
+
     uid = str(user.id)
     with get_db() as db:
         ensure_stock_market_seeded(db)
@@ -2795,8 +2829,9 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
         total_val += val
         total_cost += cost
         sign = "+" if pnl >= 0 else ""
+        t_emo = get_stock_trend_emoji("up" if pnl >= 0 else "down")
         lines.append(
-            f"{emoji} **{sym}** — `{shares}` lembar\n"
+            f"{emoji} **{sym}** — `{shares}` lembar {t_emo}\n"
             f"   Avg Beli: `{format_cash(int(round(avg_p)))}` • Kini: `{format_cash(cur_p)}` • "
             f"Nilai: **{format_cash(val)}** (`{sign}{pnl_pct:.1f}%`)"
         )
@@ -2814,16 +2849,44 @@ def _build_portfolio_embed(user: discord.abc.User) -> discord.Embed:
     return embed
 
 
+class _StockTickerButton(discord.ui.Button):
+    def __init__(self, sym: str, emoji: str, active: bool):
+        super().__init__(
+            label=sym,
+            emoji=emoji,
+            style=discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary,
+            row=0,
+        )
+        self.sym = sym
+
+    async def callback(self, interaction: discord.Interaction):
+        view: StockMarketView = self.view
+        view.focus_sym = self.sym
+        view._sync_ticker_styles()
+        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.sym)
+        await interaction.response.edit_message(embed=embed, attachments=[file], view=view)
+
+
 class StockMarketView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, focus_sym: str = "AETH"):
         super().__init__(timeout=180)
+        self.focus_sym = focus_sym
+        self._ticker_buttons: list[_StockTickerButton] = []
+        for sym, meta in STOCK_DEFS.items():
+            btn = _StockTickerButton(sym, meta.get("emoji", "📊"), active=(sym == focus_sym))
+            self._ticker_buttons.append(btn)
+            self.add_item(btn)
 
-    @discord.ui.button(label="Refresh Harga", style=discord.ButtonStyle.primary, emoji="🔄")
+    def _sync_ticker_styles(self):
+        for btn in self._ticker_buttons:
+            btn.style = discord.ButtonStyle.primary if btn.sym == self.focus_sym else discord.ButtonStyle.secondary
+
+    @discord.ui.button(label="Refresh Harga", style=discord.ButtonStyle.success, emoji="🔄", row=1)
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        embed = build_stock_market_embed(interaction.guild)
-        await interaction.response.edit_message(embed=embed, view=self)
+        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.focus_sym)
+        await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
 
-    @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼")
+    @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼", row=1)
     async def portfolio_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         embed = _build_portfolio_embed(interaction.user)
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -2832,8 +2895,8 @@ class StockMarketView(discord.ui.View):
 @bot.group(name="stock", aliases=["saham", "stocks"], invoke_without_command=True)
 async def stock_group(ctx):
     """Lihat bursa saham dinamis AETH Stock Market."""
-    embed = build_stock_market_embed(ctx.guild)
-    await ctx.send(embed=embed, view=StockMarketView())
+    embed, file = build_stock_market_payload(ctx.guild, focus_sym="AETH")
+    await ctx.send(embed=embed, file=file, view=StockMarketView(focus_sym="AETH"))
 
 
 @stock_group.command(name="buy", aliases=["beli"])
