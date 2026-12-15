@@ -3349,6 +3349,62 @@ class FishView(discord.ui.View):
         await _handle_sell_fish_to_shop(interaction, ephemeral=True)
 
 
+@stock_group.command(name="testalert", aliases=["testnotif", "test"])
+async def stock_testalert(ctx):
+    """[Admin/Dev] Kirim tes broadcast FOMO saham ke channel yang sudah diset."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Perintah ini hanya tersedia di server.")
+    if not (ctx.author.guild_permissions.administrator or ctx.author.id == int(OWNER_USER_ID)):
+        return await send_econ_error(ctx, "Hanya Administrator server atau Developer yang bisa mengetes broadcast saham.")
+
+    gid = str(ctx.guild.id)
+    with get_db() as db:
+        srow = db.execute("SELECT channel_id FROM stock_settings WHERE guild_id = ?", (gid,)).fetchone()
+    ch_id = int(srow["channel_id"]) if srow else None
+    if ch_id is None:
+        uc = get_update_channel_setting(ctx.guild.id)
+        if uc and uc.get("enabled") and uc.get("channel_id"):
+            ch_id = int(uc["channel_id"])
+
+    if not ch_id:
+        return await send_econ_error(ctx, "Channel broadcast belum diset. Jalankan `!stock channel #channel` dulu.")
+
+    ch = ctx.guild.get_channel(ch_id)
+    if ch is None or not isinstance(ch, discord.TextChannel):
+        return await send_econ_error(ctx, "Channel broadcast tidak ditemukan atau bukan text channel.")
+
+    from streak_emojis import get_stock_trend_emoji, render_stock_market_gif
+    rows, hist_by_sym, _ = _fetch_stock_market_data(ctx.guild)
+    sample = rows[0] if rows else {"symbol": "AETH", "name": "Aether Core Index", "sector": "Aktivitas Ekonomi & Voice", "current_price": 1000, "prev_price": 900}
+    sym = sample["symbol"]
+    cur_p = int(sample["current_price"])
+    prev_p = int(sample["prev_price"] or cur_p)
+    pct = ((cur_p - prev_p) / max(1, prev_p)) * 100.0
+    if abs(pct) < 0.1:
+        pct = 8.5
+        prev_p = max(100, int(cur_p / 1.085))
+    is_up = pct >= 0
+    t_emo = get_stock_trend_emoji("up" if is_up else "down")
+    emoji = STOCK_DEFS.get(sym, {}).get("emoji", "📊")
+    headline = f"{t_emo} [TEST] SAHAM {sym} {'MELONJAK' if is_up else 'TURUN'} {pct:+.1f}%!"
+    desc = (
+        f"{emoji} **{sample['name']}** (`{sym}`) bergerak **{pct:+.1f}%**!\n\n"
+        f"💵 Harga Sebelumnya: `{format_cash(prev_p)}`\n"
+        f"💰 Harga Sekarang: **{format_cash(cur_p)}** / lembar\n"
+        f"🏭 Sektor Pemicu: *{sample['sector']}*\n\n"
+        f"⚡ Cek grafik candlestick di `!stock` atau beli/jual via `!trade buy {sym} <jumlah>`!"
+    )
+    embed = make_econ_embed(headline, desc, color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER)
+    embed.set_image(url="attachment://stock_market.gif")
+    gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=sym)
+    try:
+        await ch.send(embed=embed, file=discord.File(gif_buf, filename="stock_market.gif"))
+    except Exception as err:
+        return await send_econ_error(ctx, f"Gagal mengirim ke {ch.mention}: `{err}`\nPastikan bot punya izin Send Messages, Embed Links, dan Attach Files.")
+
+    await ctx.send(embed=make_econ_embed("✅ TES BROADCAST TERKIRIM", f"Tes notifikasi FOMO berhasil dikirim ke {ch.mention}!", color=ECON_COLOR_ACCENT))
+
+
 @bot.group(name="trade", invoke_without_command=True)
 async def trade_group(ctx):
     """Buka bursa saham untuk eksekusi jual/beli (!trade buy/sell)."""
