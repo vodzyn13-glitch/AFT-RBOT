@@ -2384,7 +2384,7 @@ STOCK_DEFS = {
 }
 
 STOCK_UPDATE_INTERVAL_MINUTES = 10
-STOCK_ALERT_THRESHOLD_PCT = 10.0
+STOCK_ALERT_THRESHOLD_PCT = 6.0
 
 FISH_COOLDOWN_SECONDS = 10   # 10 detik
 
@@ -2575,7 +2575,7 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
             can_alert = True
             if r["last_alert_at"]:
                 last_at = datetime.fromisoformat(r["last_alert_at"])
-                if (now - last_at) < timedelta(minutes=90):
+                if (now - last_at) < timedelta(minutes=45):
                     can_alert = False
 
             new_alert_p = last_alert_p
