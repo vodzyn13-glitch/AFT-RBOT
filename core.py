@@ -911,6 +911,11 @@ def init_database():
             user_id TEXT PRIMARY KEY,
             wins INTEGER NOT NULL DEFAULT 0
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS user_atm_themes (
+            user_id TEXT PRIMARY KEY,
+            theme_key TEXT NOT NULL DEFAULT 'obsidian',
+            updated_at TEXT NOT NULL
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -6907,84 +6912,219 @@ async def check_and_log_suspicious_tx(
 
 
 # =========================================
-# PIL MUSEUM SHOWCASE CARD GENERATOR
+# PIL MUSEUM SHOWCASE CARD GENERATOR (3D)
 # =========================================
 
-def _draw_3d_creature_icon(img, cx: int, cy: int, size: int, emoji: str, rcol: tuple[int, int, int]):
-    """Render ikon makhluk/ikan bergaya 3D (gradient, bayangan, highlight specular) sesuai emoji."""
+def _draw_3d_creature_icon(
+    img,
+    cx: int,
+    cy: int,
+    size: int,
+    emoji: str,
+    rcol: tuple[int, int, int],
+    name: str = "",
+    rarity: str = "common",
+):
+    """Render ikon makhluk/ikan 3D yang disesuaikan dengan nama spesies & hewannya."""
     from PIL import Image, ImageDraw
+    import math
+
     s = int(size)
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
 
-    # Soft 3D pedestal shadow & ambient glow
-    d.ellipse([cx - s // 2 - 4, cy + s // 3, cx + s // 2 + 4, cy + s // 2 + 6], fill=(0, 0, 0, 120))
-    d.ellipse([cx - s // 2 - 6, cy - s // 2 - 6, cx + s // 2 + 6, cy + s // 2 + 6], fill=(*rcol, 32))
-
+    nm = (name or "").lower()
     em = (emoji or "🐟").strip()
     r, g, b = rcol
-    hi = (min(255, r + 95), min(255, g + 95), min(255, b + 95), 255)
-    dark = (max(10, r // 2), max(10, g // 2), max(10, b // 2), 255)
-    body_col = (min(255, r + 20), min(255, g + 20), min(255, b + 20), 255)
 
-    if em in {"🐳", "🐋", "🦈", "🐬"}:
-        # 3D Whale / Shark / Dolphin silhouette
-        bw, bh = int(s * 0.78), int(s * 0.44)
-        d.polygon([(cx + bw // 3, cy), (cx + bw // 2 + 8, cy - 10), (cx + bw // 2 + 8, cy + 10)], fill=dark)
-        d.ellipse([cx - bw // 2, cy - bh // 2, cx + bw // 2 - 6, cy + bh // 2], fill=body_col, outline=hi, width=2)
-        d.ellipse([cx - bw // 2 + 6, cy - bh // 2 + 4, cx + 6, cy - 1], fill=hi)  # 3D specular sheen
-        if em == "🦈":
-            d.polygon([(cx - 4, cy - bh // 2 + 2), (cx + 8, cy - bh // 2 - 11), (cx + 12, cy - bh // 2 + 4)], fill=dark)
-        elif em in {"🐳", "🐋"}:
-            d.arc([cx - 6, cy - bh // 2 - 14, cx + 8, cy - bh // 2 + 2], 180, 360, fill=(186, 230, 253, 220), width=2)
-        d.ellipse([cx - bw // 2 + 9, cy - 4, cx - bw // 2 + 14, cy + 1], fill=(15, 23, 42, 255))
-    elif em in {"🐉", "🐲", "🐍"}:
-        # 3D Dragon / Sea Serpent S-curve with glowing crest
-        pts = [(cx - 18, cy + 10), (cx - 6, cy - 10), (cx + 8, cy + 8), (cx + 20, cy - 8)]
-        d.line(pts, fill=dark, width=12, joint="curve")
-        d.line(pts, fill=body_col, width=8, joint="curve")
-        d.ellipse([cx - 24, cy + 2, cx - 10, cy + 16], fill=hi, outline=dark, width=2)
-        d.polygon([(cx - 22, cy + 2), (cx - 26, cy - 8), (cx - 16, cy + 2)], fill=(250, 204, 21, 255))
-        d.ellipse([cx - 20, cy + 6, cx - 16, cy + 10], fill=(220, 38, 38, 255))
-    elif em in {"🐙", "🦑"}:
-        # 3D Octopus / Squid dome + tentacles
-        for dx in (-12, -4, 4, 12):
-            d.line([(cx + dx // 2, cy + 4), (cx + dx, cy + 18)], fill=dark, width=5)
-            d.line([(cx + dx // 2, cy + 4), (cx + dx, cy + 16)], fill=body_col, width=3)
-        d.ellipse([cx - 14, cy - 16, cx + 14, cy + 10], fill=body_col, outline=hi, width=2)
+    if "koi" in nm and "abadi" not in nm and "phoenix" not in nm:
+        r, g, b = (249, 115, 22)
+    elif "emas" in nm or "mahkota" in nm:
+        r, g, b = (250, 204, 21)
+    elif "zamrud" in nm or "emerald" in nm:
+        r, g, b = (16, 185, 129)
+    elif "amethyst" in nm or "ungu" in nm or "void" in nm:
+        r, g, b = (168, 85, 247)
+    elif "biru" in nm or "es" in nm or "narwhal" in nm:
+        r, g, b = (56, 189, 248)
+    elif "magma" in nm or "lava" in nm or "crimson" in nm or "phoenix" in nm:
+        r, g, b = (249, 115, 22)
+
+    hi = (min(255, r + 95), min(255, g + 95), min(255, b + 95), 255)
+    dark = (max(12, int(r * 0.42)), max(12, int(g * 0.42)), max(12, int(b * 0.42)), 255)
+    body = (min(255, r + 18), min(255, g + 18), min(255, b + 18), 255)
+
+    d.ellipse([cx - s // 2 - 6, cy + s // 3 + 2, cx + s // 2 + 6, cy + s // 2 + 10], fill=(0, 0, 0, 145))
+    aura_alpha = 72 if rarity == "legendary" else (55 if rarity == "mythic" else 30)
+    d.ellipse([cx - s // 2 - 12, cy - s // 2 - 12, cx + s // 2 + 12, cy + s // 2 + 12], fill=(r, g, b, aura_alpha))
+    if rarity in ("legendary", "mythic"):
+        d.ellipse([cx - s // 2 - 16, cy - s // 2 - 16, cx + s // 2 + 16, cy + s // 2 + 16], outline=(253, 224, 71, 140), width=2)
+
+    if "sepatu" in nm or em == "🥾":
+        d.polygon([(cx - 18, cy + 12), (cx + 20, cy + 12), (cx + 20, cy + 3), (cx + 5, cy + 1), (cx + 2, cy - 16), (cx - 14, cy - 16)], fill=body, outline=hi)
+        d.rectangle([cx - 18, cy + 10, cx + 20, cy + 16], fill=dark)
+        d.ellipse([cx - 10, cy - 12, cx - 2, cy + 4], fill=hi)
+    elif "kaleng" in nm or em == "🥫":
+        d.rectangle([cx - 12, cy - 14, cx + 12, cy + 14], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 12, cy - 18, cx + 12, cy - 10], fill=hi, outline=dark, width=1)
+        d.ellipse([cx - 12, cy + 10, cx + 12, cy + 18], fill=dark)
+        d.rectangle([cx - 7, cy - 10, cx - 2, cy + 10], fill=hi)
+    elif "rumput" in nm or em == "🌿":
+        for ox, h in [(-10, 22), (0, 28), (10, 20)]:
+            pts = [(cx + ox, cy + 16), (cx + ox - 5, cy + 4), (cx + ox + 4, cy - 6), (cx + ox - 2, cy + 16 - h)]
+            d.line(pts, fill=body, width=6, joint="curve")
+            d.line(pts, fill=hi, width=2, joint="curve")
+
+    elif "kerang" in nm or em == "🦪":
+        d.pieslice([cx - 20, cy - 6, cx + 20, cy + 20], 0, 180, fill=dark, outline=hi, width=2)
+        d.pieslice([cx - 20, cy - 22, cx + 20, cy + 8], 180, 360, fill=body, outline=hi, width=2)
+        d.ellipse([cx - 7, cy - 6, cx + 7, cy + 8], fill=(248, 250, 252, 255), outline=(186, 230, 253, 255), width=2)
+        d.ellipse([cx - 4, cy - 4, cx, cy], fill=(255, 255, 255, 255))
+    elif "mahkota" in nm or em == "👑":
+        d.polygon(
+            [(cx - 20, cy + 14), (cx - 22, cy - 10), (cx - 9, cy + 2), (cx, cy - 18), (cx + 9, cy + 2), (cx + 22, cy - 10), (cx + 20, cy + 14)],
+            fill=(250, 204, 21, 255), outline=(254, 249, 195, 255),
+        )
+        d.rectangle([cx - 20, cy + 10, cx + 20, cy + 16], fill=(180, 83, 9, 255))
+        d.ellipse([cx - 4, cy + 1, cx + 4, cy + 9], fill=(244, 63, 94, 255))
+        d.ellipse([cx - 14, cy + 3, cx - 9, cy + 8], fill=(56, 189, 248, 255))
+        d.ellipse([cx + 9, cy + 3, cx + 14, cy + 8], fill=(56, 189, 248, 255))
+    elif "mutiara" in nm or em == "💎":
+        d.ellipse([cx - 22, cy - 6, cx + 22, cy + 8], outline=(216, 180, 254, 190), width=2)
+        d.ellipse([cx - 14, cy - 14, cx + 14, cy + 14], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 9, cy - 10, cx + 1, cy], fill=hi)
+
+    elif "udang" in nm or em == "🦐":
+        pts = [(cx - 16, cy + 10), (cx - 12, cy - 8), (cx + 4, cy - 12), (cx + 16, cy - 2), (cx + 14, cy + 10)]
+        d.line(pts, fill=dark, width=11, joint="curve")
+        d.line(pts, fill=body, width=7, joint="curve")
+        d.line([(cx - 14, cy - 8), (cx - 24, cy - 18)], fill=hi, width=2)
+        d.ellipse([cx - 14, cy - 9, cx - 10, cy - 5], fill=(15, 23, 42, 255))
+    elif "lobster" in nm or em == "🦞":
+        d.ellipse([cx - 10, cy - 14, cx + 10, cy + 16], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 6, cy - 10, cx + 3, cy + 2], fill=hi)
+        d.polygon([(cx - 8, cy + 14), (cx + 8, cy + 14), (cx + 14, cy + 22), (cx - 14, cy + 22)], fill=dark)
+        d.ellipse([cx - 22, cy - 22, cx - 10, cy - 8], fill=body, outline=hi, width=2)
+        d.ellipse([cx + 10, cy - 22, cx + 22, cy - 8], fill=body, outline=hi, width=2)
+    elif "kepiting" in nm or em == "🦀":
+        for lx in (-18, -12, 12, 18):
+            d.line([(cx + lx // 2, cy + 4), (cx + lx, cy + 14)], fill=dark, width=3)
+        d.ellipse([cx - 16, cy - 10, cx + 16, cy + 12], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 9, cy - 6, cx + 5, cy + 1], fill=hi)
+        d.ellipse([cx - 23, cy - 18, cx - 11, cy - 6], fill=body, outline=hi, width=2)
+        d.ellipse([cx + 11, cy - 18, cx + 23, cy - 6], fill=body, outline=hi, width=2)
+
+    elif "hiu" in nm or "megalodon" in nm or em == "🦈":
+        if "gerhana" in nm:
+            d.ellipse([cx - 26, cy - 22, cx + 26, cy + 22], outline=(244, 63, 94, 210), width=3)
+        d.polygon([(cx + 12, cy), (cx + 26, cy - 13), (cx + 21, cy), (cx + 26, cy + 13)], fill=dark)
+        d.polygon([(cx - 6, cy - 9), (cx + 5, cy - 24), (cx + 10, cy - 8)], fill=dark, outline=hi)
+        d.ellipse([cx - 24, cy - 11, cx + 16, cy + 11], fill=body, outline=hi, width=2)
+        d.pieslice([cx - 22, cy - 2, cx + 12, cy + 11], 0, 180, fill=(226, 232, 240, 220))
+        d.ellipse([cx - 15, cy - 5, cx - 10, cy], fill=(15, 23, 42, 255))
+    elif "narwhal" in nm or em == "🦄":
+        d.polygon([(cx - 18, cy - 2), (cx - 34, cy - 10), (cx - 16, cy + 3)], fill=(186, 230, 253, 255), outline=hi)
+        d.polygon([(cx + 12, cy), (cx + 24, cy - 10), (cx + 24, cy + 10)], fill=dark)
+        d.ellipse([cx - 18, cy - 11, cx + 15, cy + 11], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 10, cy - 7, cx + 4, cy - 1], fill=hi)
+    elif "paus" in nm or em in ("🐳", "🐋"):
+        if "dewa" in nm:
+            d.ellipse([cx - 18, cy - 24, cx + 18, cy - 16], outline=(250, 204, 21, 240), width=2)
+        d.polygon([(cx + 14, cy + 2), (cx + 26, cy - 9), (cx + 26, cy + 11)], fill=dark)
+        d.ellipse([cx - 24, cy - 13, cx + 18, cy + 14], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 16, cy - 9, cx + 6, cy - 1], fill=hi)
+        d.arc([cx - 6, cy - 23, cx + 6, cy - 10], 180, 360, fill=(186, 230, 253, 220), width=2)
+        d.ellipse([cx - 15, cy - 3, cx - 10, cy + 2], fill=(15, 23, 42, 255))
+    elif "lumba" in nm or em == "🐬":
+        d.polygon([(cx - 4, cy - 9), (cx + 4, cy - 21), (cx + 8, cy - 8)], fill=dark)
+        d.polygon([(cx + 14, cy + 2), (cx + 25, cy - 8), (cx + 25, cy + 10)], fill=dark)
+        d.ellipse([cx - 22, cy - 10, cx + 17, cy + 10], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 14, cy - 7, cx + 5, cy - 1], fill=hi)
+        d.ellipse([cx - 14, cy - 3, cx - 10, cy + 1], fill=(15, 23, 42, 255))
+
+    elif "penyu" in nm or em == "🐢":
+        d.ellipse([cx - 20, cy - 14, cx - 8, cy - 4], fill=(52, 211, 153, 255))
+        d.ellipse([cx + 8, cy - 14, cx + 20, cy - 4], fill=(52, 211, 153, 255))
+        d.ellipse([cx - 16, cy - 12, cx + 16, cy + 14], fill=dark, outline=hi, width=2)
+        d.ellipse([cx - 11, cy - 8, cx + 11, cy + 9], fill=body)
+        d.ellipse([cx - 6, cy - 5, cx + 3, cy + 1], fill=hi)
+        d.ellipse([cx - 5, cy - 20, cx + 5, cy - 10], fill=(110, 231, 183, 255))
+    elif "pari" in nm:
+        d.polygon([(cx, cy - 16), (cx + 22, cy), (cx, cy + 14), (cx - 22, cy)], fill=body, outline=hi)
+        d.polygon([(cx, cy - 12), (cx + 10, cy), (cx, cy + 8), (cx - 10, cy)], fill=hi)
+        d.line([(cx, cy + 13), (cx + 4, cy + 24)], fill=dark, width=3)
+    elif "buntal" in nm or em == "🐡":
+        for ang in range(0, 360, 36):
+            rad = math.radians(ang)
+            d.line([(cx + int(13 * math.cos(rad)), cy + int(13 * math.sin(rad))), (cx + int(20 * math.cos(rad)), cy + int(20 * math.sin(rad)))], fill=hi, width=2)
+        d.ellipse([cx - 15, cy - 15, cx + 15, cy + 15], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 9, cy - 10, cx + 3, cy - 1], fill=hi)
+        d.ellipse([cx - 8, cy - 4, cx - 4, cy], fill=(15, 23, 42, 255))
+    elif "kuda laut" in nm or em == "🐴":
+        pts = [(cx - 4, cy - 16), (cx + 6, cy - 8), (cx + 4, cy + 6), (cx - 6, cy + 16), (cx + 2, cy + 18)]
+        d.line(pts, fill=dark, width=10, joint="curve")
+        d.line(pts, fill=body, width=6, joint="curve")
+        d.line([(cx - 6, cy - 14), (cx - 16, cy - 12)], fill=hi, width=4)
+        d.ellipse([cx - 6, cy - 17, cx - 2, cy - 13], fill=(15, 23, 42, 255))
+    elif "belut" in nm or em == "⚡":
+        pts = [(cx - 20, cy + 6), (cx - 8, cy - 10), (cx + 6, cy + 8), (cx + 20, cy - 8)]
+        d.line(pts, fill=dark, width=10, joint="curve")
+        d.line(pts, fill=body, width=6, joint="curve")
+        d.line([(cx - 6, cy - 18), (cx, cy - 11), (cx - 4, cy - 11), (cx + 2, cy - 4)], fill=(253, 224, 71, 255), width=2)
+
+    elif "gurita" in nm or "kraken" in nm or em == "🐙":
+        for dx in (-15, -7, 0, 7, 15):
+            d.line([(cx + dx // 2, cy + 3), (cx + dx, cy + 18)], fill=dark, width=5)
+            d.line([(cx + dx // 2, cy + 3), (cx + dx, cy + 16)], fill=body, width=3)
+        d.ellipse([cx - 15, cy - 16, cx + 15, cy + 10], fill=body, outline=hi, width=2)
         d.ellipse([cx - 9, cy - 12, cx + 3, cy - 3], fill=hi)
         d.ellipse([cx - 7, cy - 2, cx - 3, cy + 2], fill=(15, 23, 42, 255))
         d.ellipse([cx + 3, cy - 2, cx + 7, cy + 2], fill=(15, 23, 42, 255))
-    elif em in {"🦀", "🦞"}:
-        # 3D Crab / Lobster shell + claws
-        d.ellipse([cx - 15, cy - 10, cx + 15, cy + 12], fill=body_col, outline=hi, width=2)
-        d.ellipse([cx - 9, cy - 7, cx + 5, cy], fill=hi)
-        d.ellipse([cx - 22, cy - 16, cx - 10, cy - 4], fill=dark, outline=hi, width=1)
-        d.ellipse([cx + 10, cy - 16, cx + 22, cy - 4], fill=dark, outline=hi, width=1)
-    elif em == "🐢":
-        # 3D Turtle shell
-        d.ellipse([cx - 16, cy - 12, cx + 16, cy + 12], fill=dark, outline=hi, width=2)
-        d.ellipse([cx - 11, cy - 8, cx + 11, cy + 8], fill=body_col)
-        d.ellipse([cx - 6, cy - 5, cx + 3, cy + 1], fill=hi)
-        d.ellipse([cx + 13, cy - 5, cx + 22, cy + 4], fill=(134, 239, 172, 255))
-    elif em in {"👑", "💎", "✨", "🏮"}:
-        # 3D Crown / Gem / Relic
-        if em == "👑":
-            d.polygon([(cx - 16, cy + 12), (cx - 18, cy - 10), (cx - 7, cy + 1), (cx, cy - 15), (cx + 7, cy + 1), (cx + 18, cy - 10), (cx + 16, cy + 12)], fill=(250, 204, 21, 255), outline=(254, 240, 138, 255))
-            d.ellipse([cx - 3, cy + 2, cx + 3, cy + 8], fill=(244, 63, 94, 255))
-        else:
-            d.polygon([(cx, cy - 18), (cx + 16, cy - 2), (cx, cy + 18), (cx - 16, cy - 2)], fill=body_col, outline=hi)
-            d.polygon([(cx, cy - 18), (cx + 8, cy - 2), (cx, cy + 4), (cx - 8, cy - 2)], fill=hi)
-    elif em in {"🦅", "🔥"}:
-        # 3D Phoenix / Flame Crest
-        d.polygon([(cx, cy - 18), (cx + 18, cy - 2), (cx + 6, cy + 4), (cx, cy + 18), (cx - 6, cy + 4), (cx - 18, cy - 2)], fill=body_col, outline=hi)
-        d.polygon([(cx, cy - 12), (cx + 8, cy - 1), (cx, cy + 9), (cx - 8, cy - 1)], fill=(253, 224, 71, 230))
+    elif "cumi" in nm or em == "🦑":
+        for dx in (-8, -2, 4, 10):
+            d.line([(cx + dx // 2, cy + 6), (cx + dx, cy + 20)], fill=dark, width=4)
+        d.polygon([(cx, cy - 20), (cx + 14, cy + 4), (cx - 14, cy + 4)], fill=body, outline=hi)
+        d.ellipse([cx - 5, cy - 10, cx + 2, cy], fill=hi)
+    elif "angler" in nm or em == "🏮":
+        d.polygon([(cx + 10, cy), (cx + 22, cy - 10), (cx + 22, cy + 10)], fill=dark)
+        d.ellipse([cx - 16, cy - 13, cx + 14, cy + 13], fill=body, outline=hi, width=2)
+        d.arc([cx - 24, cy - 24, cx - 4, cy - 4], 180, 360, fill=hi, width=2)
+        d.ellipse([cx - 26, cy - 14, cx - 18, cy - 6], fill=(253, 224, 71, 255))
+
+    elif "naga" in nm or "hydra" in nm or "ular" in nm or "leviathan" in nm or em in ("🐉", "🐲", "🐍", "🌊"):
+        if "chronos" in nm:
+            d.ellipse([cx - 25, cy - 22, cx + 25, cy + 22], outline=(250, 204, 21, 185), width=2)
+        pts = [(cx - 18, cy + 12), (cx - 6, cy - 10), (cx + 8, cy + 10), (cx + 20, cy - 10)]
+        d.line(pts, fill=dark, width=13, joint="curve")
+        d.line(pts, fill=body, width=8, joint="curve")
+        d.ellipse([cx - 24, cy + 2, cx - 9, cy + 16], fill=hi, outline=dark, width=2)
+        d.polygon([(cx - 22, cy + 2), (cx - 27, cy - 9), (cx - 15, cy + 2)], fill=(250, 204, 21, 255))
+        if "hydra" in nm:
+            d.ellipse([cx - 12, cy - 18, cx, cy - 6], fill=body, outline=hi, width=2)
+            d.ellipse([cx + 12, cy - 18, cx + 24, cy - 6], fill=body, outline=hi, width=2)
+        d.ellipse([cx - 19, cy + 6, cx - 15, cy + 10], fill=(220, 38, 38, 255))
+    elif "phoenix" in nm or em == "🦅":
+        d.polygon([(cx, cy - 20), (cx + 24, cy - 4), (cx + 9, cy + 5), (cx, cy + 20), (cx - 9, cy + 5), (cx - 24, cy - 4)], fill=body, outline=hi)
+        d.polygon([(cx, cy - 12), (cx + 10, cy - 2), (cx, cy + 11), (cx - 10, cy - 2)], fill=(253, 224, 71, 240))
+        d.ellipse([cx - 4, cy - 5, cx + 4, cy + 3], fill=(255, 255, 255, 255))
+
     else:
-        # 3D Tropical / Koi / Puffer Fish
-        d.polygon([(cx + 10, cy), (cx + 22, cy - 11), (cx + 22, cy + 11)], fill=dark)
-        d.ellipse([cx - 18, cy - 13, cx + 14, cy + 13], fill=body_col, outline=hi, width=2)
-        d.ellipse([cx - 12, cy - 9, cx + 4, cy - 1], fill=hi)
-        d.ellipse([cx - 11, cy - 3, cx - 7, cy + 1], fill=(15, 23, 42, 255))
+        d.polygon([(cx + 11, cy), (cx + 24, cy - 13), (cx + 24, cy + 13)], fill=dark, outline=hi)
+        d.ellipse([cx - 20, cy - 13, cx + 15, cy + 13], fill=body, outline=hi, width=2)
+        if "koi" in nm:
+            d.ellipse([cx - 10, cy - 9, cx + 3, cy + 2], fill=(255, 255, 255, 235))
+            d.ellipse([cx - 3, cy - 7, cx + 8, cy + 4], fill=(239, 68, 68, 210))
+        else:
+            d.ellipse([cx - 12, cy - 9, cx + 4, cy - 1], fill=hi)
+        if "lele" in nm:
+            d.line([(cx - 19, cy + 2), (cx - 27, cy + 8)], fill=hi, width=2)
+            d.line([(cx - 19, cy - 1), (cx - 27, cy - 6)], fill=hi, width=2)
+        d.ellipse([cx - 13, cy - 4, cx - 8, cy + 1], fill=(15, 23, 42, 255))
+
+    if rarity == "legendary":
+        for sx, sy in [(cx - 22, cy - 18), (cx + 22, cy - 16), (cx - 20, cy + 16), (cx + 21, cy + 17)]:
+            d.line([(sx - 4, sy), (sx + 4, sy)], fill=(254, 249, 195, 255), width=2)
+            d.line([(sx, sy - 4), (sx, sy + 4)], fill=(254, 249, 195, 255), width=2)
 
     img.alpha_composite(overlay)
 
@@ -7069,15 +7209,154 @@ def generate_museum_card_png(
             c_idx = idx % cols
             x0 = start_x + c_idx * (cw + gap_x)
             y0 = start_y + r_idx * (ch + gap_y)
-            rcol = rarity_colors.get(it.get("rarity", "common"), (56, 189, 248))
-            draw.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(18, 25, 46, 235), outline=(*rcol, 220), width=2)
-            draw.rounded_rectangle([x0 + 12, y0 + 12, x0 + 116, y0 + 34], radius=8, fill=(*rcol, 55))
-            draw.text((x0 + 18, y0 + 15), it.get("rarity", "common").upper(), font=f_card_s, fill=(*rcol, 255))
+            rar = it.get("rarity", "common")
+            rcol = rarity_colors.get(rar, (56, 189, 248))
+
+            glass_ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glass_ov)
+            if rar == "legendary":
+                gd.rounded_rectangle([x0 - 4, y0 - 4, x0 + cw + 4, y0 + ch + 4], radius=20, outline=(250, 204, 21, 120), width=4)
+                gd.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(32, 14, 34, 235), outline=(244, 63, 94, 255), width=3)
+                gd.rounded_rectangle([x0 + 4, y0 + 4, x0 + cw - 4, y0 + ch - 4], radius=13, outline=(253, 224, 71, 180), width=1)
+                gd.polygon([(x0 + 18, y0 + 4), (x0 + 68, y0 + 4), (x0 + 28, y0 + ch - 4), (x0 + 4, y0 + ch - 4)], fill=(255, 255, 255, 22))
+                for bx, by, dx, dy in [(x0, y0, 14, 14), (x0 + cw, y0, -14, 14), (x0, y0 + ch, 14, -14), (x0 + cw, y0 + ch, -14, -14)]:
+                    gd.line([(bx, by + dy), (bx, by), (bx + dx, by)], fill=(253, 224, 71, 255), width=3)
+            elif rar == "mythic":
+                gd.rounded_rectangle([x0 - 2, y0 - 2, x0 + cw + 2, y0 + ch + 2], radius=18, outline=(250, 204, 21, 90), width=3)
+                gd.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(28, 24, 18, 235), outline=(250, 204, 21, 245), width=3)
+                gd.rounded_rectangle([x0 + 4, y0 + 4, x0 + cw - 4, y0 + ch - 4], radius=13, outline=(254, 240, 138, 120), width=1)
+                gd.polygon([(x0 + 22, y0 + 4), (x0 + 58, y0 + 4), (x0 + 22, y0 + ch - 4), (x0 + 4, y0 + ch - 4)], fill=(254, 240, 138, 18))
+            elif rar == "epic":
+                gd.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(28, 20, 28, 235), outline=(*rcol, 240), width=3)
+                gd.rounded_rectangle([x0 + 4, y0 + 4, x0 + cw - 4, y0 + ch - 4], radius=12, outline=(253, 186, 116, 100), width=1)
+            elif rar == "rare":
+                gd.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(22, 18, 42, 235), outline=(*rcol, 230), width=2)
+                gd.polygon([(x0 + 14, y0 + 4), (x0 + 44, y0 + 4), (x0 + 18, y0 + ch - 4), (x0 + 4, y0 + ch - 4)], fill=(216, 180, 254, 14))
+            elif rar in ("uncommon", "common"):
+                gd.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(16, 25, 44, 235), outline=(*rcol, 210), width=2)
+                gd.line([(x0 + 14, y0 + 4), (x0 + 38, y0 + 4)], fill=(255, 255, 255, 70), width=2)
+            else:
+                gd.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(18, 22, 32, 235), outline=(100, 116, 139, 150), width=2)
+
+            img.alpha_composite(glass_ov)
+
+            draw.rounded_rectangle([x0 + 12, y0 + 12, x0 + 116, y0 + 34], radius=8, fill=(*rcol, 60))
+            draw.text((x0 + 18, y0 + 15), rar.upper(), font=f_card_s, fill=(*rcol, 255))
             draw.text((x0 + cw - 48, y0 + 15), f"x{it.get('qty', 1)}", font=f_card_t, fill=(226, 232, 240, 255))
             fname = "".join(ch for ch in it.get("name", "Ikan") if ord(ch) < 0x10000)[:18]
             draw.text((x0 + 14, y0 + 52), fname, font=f_card_t, fill=(248, 250, 252, 255))
             draw.text((x0 + 14, y0 + 82), f"{format_cash(int(it.get('price', 0)))}", font=f_card_s, fill=(250, 204, 21, 255))
-            _draw_3d_creature_icon(img, x0 + cw - 46, y0 + 88, 52, it.get("emoji", "🐟"), rcol)
+            _draw_3d_creature_icon(
+                img, x0 + cw - 46, y0 + 88, 54,
+                it.get("emoji", "🐟"), rcol,
+                name=it.get("name", ""), rarity=rar,
+            )
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+# =========================================
+# PIL ATM BANK CARD GENERATOR (!balance)
+# =========================================
+
+ATM_CARD_THEMES = {
+    "obsidian": {"name": "Obsidian Cyber", "c1": (10, 15, 32), "c2": (24, 38, 72), "accent": (56, 189, 248), "text": (248, 250, 252)},
+    "gold": {"name": "Imperial Gold", "c1": (18, 16, 14), "c2": (48, 38, 18), "accent": (250, 204, 21), "text": (254, 249, 195)},
+    "aurora": {"name": "Aurora Prism", "c1": (10, 30, 36), "c2": (36, 20, 68), "accent": (52, 211, 153), "text": (240, 253, 250)},
+    "crimson": {"name": "Crimson Syndicate", "c1": (24, 10, 18), "c2": (64, 16, 32), "accent": (244, 63, 94), "text": (255, 241, 242)},
+    "abyss": {"name": "Abyssal Ocean", "c1": (6, 20, 40), "c2": (12, 58, 92), "accent": (34, 211, 238), "text": (236, 254, 255)},
+    "galaxy": {"name": "Cosmic Nebula", "c1": (18, 10, 42), "c2": (58, 22, 92), "accent": (192, 132, 252), "text": (250, 245, 255)},
+}
+
+
+def generate_balance_card_png(
+    display_name: str,
+    user_id: int | str,
+    wallet: int,
+    bank: int,
+    total: int,
+    voice_earned: int,
+    voice_cap: int,
+    theme_key: str = "obsidian",
+) -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+
+    th = ATM_CARD_THEMES.get(theme_key, ATM_CARD_THEMES["obsidian"])
+    c1, c2, acc, txt = th["c1"], th["c2"], th["accent"], th["text"]
+
+    W, H = 860, 460
+    img = Image.new("RGBA", (W, H), (8, 12, 24, 255))
+    draw = ImageDraw.Draw(img)
+
+    for y in range(H):
+        t = y / H
+        r = int(c1[0] + (c2[0] - c1[0]) * t)
+        g = int(c1[1] + (c2[1] - c1[1]) * t)
+        b = int(c1[2] + (c2[2] - c1[2]) * t)
+        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.ellipse([W - 340, -140, W + 120, 320], fill=(*acc, 36))
+    od.ellipse([-120, H - 240, 260, H + 120], fill=(*acc, 24))
+    for gx in range(40, W, 60):
+        od.line([(gx, 0), (gx - 90, H)], fill=(*acc, 16), width=2)
+    img.alpha_composite(ov)
+
+    draw.rounded_rectangle([14, 14, W - 14, H - 14], radius=28, outline=(*acc, 210), width=3)
+    draw.rounded_rectangle([22, 22, W - 22, H - 22], radius=22, outline=(255, 255, 255, 35), width=1)
+
+    f_brand = _pil_font(22, bold=True)
+    f_sub = _pil_font(14, bold=False)
+    f_num = _pil_font(22, bold=True)
+    f_big = _pil_font(28, bold=True)
+    f_lbl = _pil_font(15, bold=False)
+
+    draw.text((46, 40), "AETH BANK // PLATINUM QUANTUM CARD", font=f_brand, fill=(*txt, 255))
+    tier = "SOVEREIGN" if total >= 5_000_000 else ("DIAMOND" if total >= 1_000_000 else ("GOLD" if total >= 250_000 else "STANDARD"))
+    draw.rounded_rectangle([W - 185, 36, W - 44, 72], radius=12, fill=(*acc, 55), outline=(*acc, 220), width=2)
+    draw.text((W - 166, 45), f"TIER: {tier}", font=f_sub, fill=(*txt, 255))
+
+    cx0, cy0 = 48, 96
+    draw.rounded_rectangle([cx0, cy0, cx0 + 72, cy0 + 52], radius=10, fill=(234, 179, 8, 255), outline=(254, 240, 138, 255), width=2)
+    draw.line([(cx0 + 24, cy0), (cx0 + 24, cy0 + 52)], fill=(161, 98, 7, 255), width=2)
+    draw.line([(cx0 + 48, cy0), (cx0 + 48, cy0 + 52)], fill=(161, 98, 7, 255), width=2)
+    draw.line([(cx0, cy0 + 26), (cx0 + 72, cy0 + 26)], fill=(161, 98, 7, 255), width=2)
+    for r_arc in (12, 22, 32):
+        draw.arc([cx0 + 82, cy0 + 26 - r_arc // 2, cx0 + 82 + r_arc, cy0 + 26 + r_arc // 2], 300, 60, fill=(*acc, 220), width=2)
+
+    uid_str = str(user_id).zfill(8)
+    card_no = f"4829   ••••   ••••   {uid_str[-4:]}"
+    draw.text((178, 108), card_no, font=f_num, fill=(*txt, 235))
+
+    boxes = [
+        ("WALLET", format_cash(wallet), 46, 180, 240),
+        ("BANK VAULT", format_cash(bank), 306, 180, 240),
+        ("TOTAL WEALTH", format_cash(total), 566, 180, 248),
+    ]
+    for lbl, val, bx, by, bw in boxes:
+        draw.rounded_rectangle([bx, by, bx + bw, by + 98], radius=16, fill=(10, 14, 26, 195), outline=(*acc, 145), width=2)
+        draw.text((bx + 16, by + 16), lbl, font=f_sub, fill=(*acc, 255))
+        draw.text((bx + 16, by + 46), val, font=f_num, fill=(*txt, 255))
+
+    draw.text((46, 304), f"VOICE REWARD HARI INI: {format_cash(voice_earned)} / {format_cash(voice_cap)}", font=f_lbl, fill=(*txt, 220))
+    bar_x0, bar_y0, bar_x1, bar_y1 = 46, 332, W - 46, 352
+    draw.rounded_rectangle([bar_x0, bar_y0, bar_x1, bar_y1], radius=10, fill=(10, 14, 26, 210), outline=(*acc, 120), width=1)
+    pct = max(0.0, min(1.0, voice_earned / max(1, voice_cap)))
+    fill_w = int((bar_x1 - bar_x0) * pct)
+    if fill_w > 12:
+        draw.rounded_rectangle([bar_x0 + 2, bar_y0 + 2, bar_x0 + fill_w - 2, bar_y1 - 2], radius=8, fill=(*acc, 235))
+
+    clean_name = "".join(ch for ch in (display_name or "MEMBER") if ord(ch) < 0x10000)[:24].upper()
+    draw.text((46, 384), "CARDHOLDER", font=f_sub, fill=(*acc, 220))
+    draw.text((46, 404), clean_name, font=f_big, fill=(*txt, 255))
+    draw.text((W - 230, 406), f"THEME: {th['name'].upper()}", font=f_sub, fill=(*txt, 175))
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -7265,4 +7544,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-                ]
+        ]
