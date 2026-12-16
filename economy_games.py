@@ -3498,9 +3498,12 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             bait_rem = fbuffs["bait_uses"]
             xp_mult = 2 if fbuffs["xp_boost_active"] else 1
 
-            # Cek peluang zonk & ikan lepas
+            # Cek peluang zonk & ikan lepas (joran harga jutaan jauh lebih stabil)
+            rod_miss_reduce_map = {"celestial": 0.04, "quantum": 0.06, "sovereign": 0.08}
+            rod_esc_mult_map = {"celestial": 0.60, "quantum": 0.45, "sovereign": 0.30}
             bait_miss_reduce = 0.06 if used_bait == "bait_neon" else (0.10 if used_bait == "bait_mythic" else 0.0)
-            miss_chance = max(0.10, 0.22 - min(0.06, (skill_level - 1) * 0.005) - bait_miss_reduce)
+            rod_miss_reduce = rod_miss_reduce_map.get(rod_key, 0.0)
+            miss_chance = max(0.04, 0.22 - min(0.06, (skill_level - 1) * 0.005) - bait_miss_reduce - rod_miss_reduce)
             zonk_reason = None
             catch = None
             if SECURE_RNG.random() < miss_chance:
@@ -3509,7 +3512,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
                 esc_map = {"rare": 0.10, "epic": 0.18, "mythic": 0.25, "legendary": 0.30}
                 if catch["rarity"] in esc_map:
-                    esc_chance = esc_map[catch["rarity"]] * (0.5 if used_bait else 1.0)
+                    esc_chance = esc_map[catch["rarity"]] * rod_esc_mult_map.get(rod_key, 1.0) * (0.5 if used_bait else 1.0)
                     if SECURE_RNG.random() < esc_chance:
                         zonk_reason = f"**{catch['name']}** ({FISH_RARITY_LABELS[catch['rarity']][0]}) sempat menyambar, tapi senar tertarik dan ikan berhasil lepas!"
                         catch = None
