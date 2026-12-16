@@ -3238,15 +3238,33 @@ async def stock_channel(ctx, target: str = None):
 # =========================================
 
 def _get_or_create_fish_profile(db, uid: str, now_iso: str) -> dict:
+    today_jkt = now_utc().astimezone(JAKARTA).date().isoformat()
     row = db.execute("SELECT * FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
     if row is None:
+        max_dur = int(FISH_RODS["basic"]["max_durability"])
         db.execute(
-            """INSERT INTO fish_profiles (user_id, rod_key, skill_level, xp, total_caught, last_fish_at, updated_at)
-            VALUES (?, 'basic', 1, 0, 0, NULL, ?)""",
-            (uid, now_iso)
+            """INSERT INTO fish_profiles (user_id, rod_key, skill_level, xp, total_caught, last_fish_at, durability, daily_casts, daily_date, updated_at)
+            VALUES (?, 'basic', 1, 0, 0, NULL, ?, 0, ?, ?)""",
+            (uid, max_dur, today_jkt, now_iso)
         )
         row = db.execute("SELECT * FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
-    return dict(row)
+    prof = dict(row)
+    rk = prof["rod_key"] if prof.get("rod_key") in FISH_RODS else "basic"
+    max_dur = int(FISH_RODS[rk]["max_durability"])
+    changed = False
+    if prof.get("durability") is None:
+        prof["durability"] = max_dur
+        changed = True
+    if prof.get("daily_date") != today_jkt:
+        prof["daily_casts"] = 0
+        prof["daily_date"] = today_jkt
+        changed = True
+    if changed:
+        db.execute(
+            "UPDATE fish_profiles SET durability = ?, daily_casts = ?, daily_date = ?, updated_at = ? WHERE user_id = ?",
+            (int(prof["durability"]), int(prof["daily_casts"]), prof["daily_date"], now_iso, uid)
+        )
+    return prof
 
 
 def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> dict:
@@ -3266,14 +3284,16 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
     if bait_key == "bait_neon":
         if weights.get("trash", 0) > 0:
             weights["trash"] = max(1, int(weights["trash"] * 0.25))
-        weights["uncommon"] = int(weights.get("uncommon", 0) * 1.35) + 4
-        weights["rare"] = int(weights.get("rare", 0) * 1.35) + 2
+        weights["uncommon"] = int(weights.get("uncommon", 0) * 1.40) + 4
+        weights["rare"] = int(weights.get("rare", 0) * 1.40) + 3
+        if weights.get("mythic", 0) > 0:
+            weights["mythic"] = int(weights["mythic"] * 1.15) + 1
     elif bait_key == "bait_mythic":
         if weights.get("trash", 0) > 0:
             weights["trash"] = 1
-        weights["rare"] = int(weights.get("rare", 0) * 1.60) + 5
-        weights["epic"] = int(weights.get("epic", 0) * 2.00) + 4
-        weights["mythic"] = int(weights.get("mythic", 0) * 2.40) + 3
+        weights["rare"] = int(weights.get("rare", 0) * 1.50) + 5
+        weights["epic"] = int(weights.get("epic", 0) * 1.85) + 4
+        weights["mythic"] = int(weights.get("mythic", 0) * 2.75) + 4
 
     tiers = [k for k, w in weights.items() if w > 0]
     tier_weights = [weights[k] for k in tiers]
@@ -3303,8 +3323,14 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
                 return await send_econ_error(target_ctx_or_interaction, msg)
 
             fbuffs = get_user_fish_buffs(user.id, db=db)
-            bonus_val = int(round(base_val * 0.15)) if fbuffs["sell_bonus_active"] else 0
-            total_val = base_val + bonus_val
+            if fbuffs["sell_bonus_active"]:
+                tax_val = 0
+                bonus_val = int(round(base_val * 0.15))
+                total_val = base_val + bonus_val
+            else:
+                tax_val = int(round(base_val * FISH_SELL_TAX_RATE))
+                bonus_val = 0
+                total_val = max(1, base_val - tax_val)
 
             _ensure_econ_account_tx(db, uid, now_iso)
             db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
@@ -3330,7 +3356,8 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
         (
             f"**{user.display_name}** menjual **{total_qty} item** hasil pancing ke **AETH Cash Shop**!\n\n"
             f"📦 Ringkasan: {top_preview}\n"
-            f"💰 Total Pendapatan: **+{format_cash(total_val)}**{' *(Bonus Lisensi +15%: +' + format_cash(bonus_val) + ')*' if bonus_val > 0 else ''}"
+            f"💰 Total Pendapatan: **+{format_cash(total_val)}**"
+            + (f" *(Bebas Pajak + Bonus Lisensi +15%: +{format_cash(bonus_val)})*" if bonus_val > 0 else (f" *(Pajak Pasar -10%: -{format_cash(tax_val)})*" if tax_val > 0 else ""))
         ),
         color=ECON_COLOR_ACCENT,
     )
@@ -3380,8 +3407,12 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
         ),
         color=ECON_COLOR_PRIMARY,
     )
-    embed.add_field(name="📦 Total Item", value=f"**{total_qty} ekor/item**", inline=True)
+    max_dur = int(rod["max_durability"])
+    cur_dur = int(prof.get("durability") if prof.get("durability") is not None else max_dur)
+    d_casts = int(prof.get("daily_casts") or 0)
+    embed.add_field(name="📦 Kapasitas Tas", value=f"**{total_qty}/{FISH_BAG_CAPACITY} item**", inline=True)
     embed.add_field(name="🛍️ Nilai Jual Shop", value=f"**{format_cash(total_val)}**", inline=True)
+    embed.add_field(name="🔧 Durability & Kuota", value=f"Joran: **{cur_dur}/{max_dur}** • Harian: **{d_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
     return embed
 
 
@@ -3395,11 +3426,17 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     async with get_user_lock(user.id):
         with get_db_immediate() as db:
             prof = _get_or_create_fish_profile(db, uid, now_iso)
+            rod_key = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+            rod = FISH_RODS[rod_key]
+            max_dur = int(rod["max_durability"])
+            durability = int(prof.get("durability") if prof.get("durability") is not None else max_dur)
+            daily_casts = int(prof.get("daily_casts") or 0)
+
             if prof["last_fish_at"]:
                 last_at = datetime.fromisoformat(prof["last_fish_at"])
                 elapsed = (now - last_at).total_seconds()
                 if elapsed < FISH_COOLDOWN_SECONDS:
-                    rem = int(FISH_COOLDOWN_SECONDS - elapsed)
+                    rem = max(1, int(FISH_COOLDOWN_SECONDS - elapsed))
                     cd_embed = make_econ_embed(
                         "⏳ COOLDOWN MEMANCING",
                         f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
@@ -3409,7 +3446,44 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                         return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
                     return await target_ctx_or_interaction.send(embed=cd_embed)
 
-            rod_key = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+            if daily_casts >= FISH_DAILY_CAST_LIMIT:
+                limit_embed = make_econ_embed(
+                    "⚡ KUOTA MANCING HARIAN HABIS",
+                    f"Kamu sudah memancing **{daily_casts}/{FISH_DAILY_CAST_LIMIT}x** hari ini.\nKuota akan direset otomatis pukul **00:00 WIB**.",
+                    color=ECON_COLOR_ERROR,
+                )
+                if is_inter:
+                    return await target_ctx_or_interaction.response.send_message(embed=limit_embed, ephemeral=True)
+                return await target_ctx_or_interaction.send(embed=limit_embed)
+
+            _, cur_bag_qty, cur_bag_val = get_user_fish_bag_summary(user.id, db=db)
+            if cur_bag_qty >= FISH_BAG_CAPACITY:
+                full_embed = make_econ_embed(
+                    "🎒 TAS IKAN PENUH!",
+                    f"Tas ikan kamu sudah penuh (**{cur_bag_qty}/{FISH_BAG_CAPACITY} item** senilai **{format_cash(cur_bag_val)}**).\nJual dulu hasil pancingan ke Shop sebelum lanjut memancing!",
+                    color=ECON_COLOR_ERROR,
+                )
+                full_view = FishView(user.id)
+                if is_inter:
+                    return await target_ctx_or_interaction.response.send_message(embed=full_embed, view=full_view, ephemeral=True)
+                return await target_ctx_or_interaction.send(embed=full_embed, view=full_view)
+
+            if durability <= 0:
+                rep_cost = int(rod["repair_cost"])
+                brk_embed = make_econ_embed(
+                    "🔧 JORAN RUSAK (DURABILITY 0)!",
+                    (
+                        f"**{rod['name']}** milikmu sudah aus (`0/{max_dur}`)!\n"
+                        f"Perbaiki dulu lewat tombol **Repair Joran** di bawah atau ketik `!fish repair`.\n"
+                        f"💸 Biaya Repair: **{format_cash(rep_cost)}**"
+                    ),
+                    color=ECON_COLOR_ERROR,
+                )
+                brk_view = FishView(user.id)
+                if is_inter:
+                    return await target_ctx_or_interaction.response.send_message(embed=brk_embed, view=brk_view, ephemeral=True)
+                return await target_ctx_or_interaction.send(embed=brk_embed, view=brk_view)
+
             skill_level = int(prof["skill_level"])
             xp = int(prof["xp"])
             total_caught = int(prof["total_caught"])
@@ -3419,45 +3493,100 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             bait_rem = fbuffs["bait_uses"]
             xp_mult = 2 if fbuffs["xp_boost_active"] else 1
 
-            catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
-            gained_xp = int(catch["xp"]) * xp_mult
-            xp += gained_xp
+            # Cek peluang zonk & ikan lepas
+            bait_miss_reduce = 0.06 if used_bait == "bait_neon" else (0.10 if used_bait == "bait_mythic" else 0.0)
+            miss_chance = max(0.10, 0.22 - min(0.06, (skill_level - 1) * 0.005) - bait_miss_reduce)
+            zonk_reason = None
+            catch = None
+            if SECURE_RNG.random() < miss_chance:
+                zonk_reason = "Kail ditarik arus kencang, tapi tidak ada ikan yang menyambar!"
+            else:
+                catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
+                esc_map = {"rare": 0.10, "epic": 0.18, "mythic": 0.25}
+                if catch["rarity"] in esc_map:
+                    esc_chance = esc_map[catch["rarity"]] * (0.5 if used_bait else 1.0)
+                    if SECURE_RNG.random() < esc_chance:
+                        zonk_reason = f"**{catch['name']}** ({FISH_RARITY_LABELS[catch['rarity']][0]}) sempat menyambar, tapi senar tertarik dan ikan berhasil lepas!"
+                        catch = None
+
+            durability = max(0, durability - 1)
+            daily_casts += 1
+
             if used_bait:
                 bait_rem = max(0, bait_rem - 1)
                 if bait_rem == 0:
                     db.execute("UPDATE fish_shop_buffs SET bait_key = NULL, bait_uses = 0, updated_at = ? WHERE user_id = ?", (now_iso, uid))
                 else:
                     db.execute("UPDATE fish_shop_buffs SET bait_uses = ?, updated_at = ? WHERE user_id = ?", (bait_rem, now_iso, uid))
-            total_caught += 1
-            leveled_up = False
-            while xp >= skill_level * 100:
-                xp -= skill_level * 100
-                skill_level += 1
-                leveled_up = True
 
-            db.execute(
-                """UPDATE fish_profiles
-                SET skill_level = ?, xp = ?, total_caught = ?, last_fish_at = ?, updated_at = ?
-                WHERE user_id = ?""",
-                (skill_level, xp, total_caught, now_iso, now_iso, uid)
-            )
-            db.execute(
-                """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
-                VALUES (?, ?, 1, ?)
-                ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
-                (uid, catch["key"], now_iso)
-            )
-            increment_weekly_contract(user.id, "fish_catches", 1, db=db)
-            _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
+            if zonk_reason is not None:
+                gained_xp = 3 * xp_mult
+                xp += gained_xp
+                leveled_up = False
+                while xp >= skill_level * 100:
+                    xp -= skill_level * 100
+                    skill_level += 1
+                    leveled_up = True
+                db.execute(
+                    """UPDATE fish_profiles
+                    SET skill_level = ?, xp = ?, durability = ?, daily_casts = ?, last_fish_at = ?, updated_at = ?
+                    WHERE user_id = ?""",
+                    (skill_level, xp, durability, daily_casts, now_iso, now_iso, uid)
+                )
+                bag_qty, bag_val = cur_bag_qty, cur_bag_val
+            else:
+                gained_xp = int(catch["xp"]) * xp_mult
+                xp += gained_xp
+                total_caught += 1
+                leveled_up = False
+                while xp >= skill_level * 100:
+                    xp -= skill_level * 100
+                    skill_level += 1
+                    leveled_up = True
+
+                db.execute(
+                    """UPDATE fish_profiles
+                    SET skill_level = ?, xp = ?, total_caught = ?, durability = ?, daily_casts = ?, last_fish_at = ?, updated_at = ?
+                    WHERE user_id = ?""",
+                    (skill_level, xp, total_caught, durability, daily_casts, now_iso, now_iso, uid)
+                )
+                db.execute(
+                    """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                    VALUES (?, ?, 1, ?)
+                    ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                    (uid, catch["key"], now_iso)
+                )
+                increment_weekly_contract(user.id, "fish_catches", 1, db=db)
+                _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
 
     from streak_emojis import get_fish_rod_emoji, get_fish_species_emoji
-    rod = FISH_RODS[rod_key]
     rod_emo = get_fish_rod_emoji(rod_key, rod["emoji"])
-    catch_emo = get_fish_species_emoji(catch["key"], catch["rarity"], catch["emoji"])
-    rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
     xp_needed = skill_level * 100
     bait_note = f"\n🪱 Umpan aktif: **{FISH_SHOP_ITEMS[used_bait]['name']}** (sisa `{bait_rem}x`)" if used_bait else ""
-    lvl_note = bait_note + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
+    dur_warn = "\n⚠️ **Joran hampir/sudah rusak!** Ketik `!fish repair` atau klik tombol Repair." if durability <= 5 else ""
+    lvl_note = bait_note + dur_warn + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
+
+    if zonk_reason is not None:
+        embed = make_econ_embed(
+            "💨 ZONK! GAGAL MENANGKAP IKAN",
+            (
+                f"**{user.display_name}** melempar kail dengan {rod_emo} **{rod['name']}**...\n\n"
+                f"{zonk_reason}\n"
+                f"✨ Skill XP: **+{gained_xp} XP** (Lv.**{skill_level}** • `{xp}/{xp_needed}`)"
+                f"{lvl_note}"
+            ),
+            color=ECON_COLOR_DANGER,
+        )
+        embed.add_field(name="🔧 Durability", value=f"**{durability}/{max_dur}**", inline=True)
+        embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
+        embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}**", inline=True)
+        view = FishView(user.id)
+        if is_inter:
+            return await target_ctx_or_interaction.response.send_message(embed=embed, view=view)
+        return await target_ctx_or_interaction.send(embed=embed, view=view)
+
+    catch_emo = get_fish_species_emoji(catch["key"], catch["rarity"], catch["emoji"])
+    rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
 
     embed = make_econ_embed(
         f"{catch_emo} TANGKAPAN BARU • {rarity_label}",
@@ -3467,22 +3596,18 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             f"🛍️ Harga Jual di Shop: **{format_cash(catch['price'])}**\n"
             f"✨ Skill XP: **+{gained_xp} XP**{' *(2x Booster!)*' if xp_mult > 1 else ''} (Lv.**{skill_level}** • `{xp}/{xp_needed}`)"
             f"{lvl_note}\n\n"
-            f"💡 *Jual tangkapanmu ke Shop lewat tombol di bawah atau `!shop sell`.*"
+            f"💡 *Jual tangkapanmu ke Shop lewat tombol di bawah atau `!shop sell` (pajak pasar 10% tanpa Lisensi).*"
         ),
         color=rarity_color,
     )
-    embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty} item** ({format_cash(bag_val)})", inline=True)
-    embed.add_field(name="🏆 Total Tangkapan", value=f"**{total_caught:,}**", inline=True)
+    embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}** ({format_cash(bag_val)})", inline=True)
+    embed.add_field(name="🔧 Durability", value=f"**{durability}/{max_dur}**", inline=True)
+    embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
 
     catch_file = None
     if catch["rarity"] in ("rare", "epic", "mythic"):
         try:
             from streak_emojis import render_fish_catch_card_png
-            av_bytes = None
-            try:
-                av_bytes = await user.display_avatar.replace(size=128).read()
-            except Exception:
-                av_bytes = None
             card_buf = render_fish_catch_card_png(
                 angler_name=user.display_name,
                 fish_name=catch["name"],
@@ -3490,7 +3615,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 sell_price_str=format_cash(catch["price"]),
                 rod_name=rod["name"],
                 skill_level=skill_level,
-                avatar_bytes=av_bytes,
+                species_key=catch["key"],
             )
             card_buf.seek(0)
             catch_file = discord.File(card_buf, filename="fish_catch.png")
@@ -3506,6 +3631,68 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
         await target_ctx_or_interaction.response.send_message(**send_kw)
     else:
         await target_ctx_or_interaction.send(**send_kw)
+
+
+async def _handle_repair_fish_rod(target_ctx_or_interaction, ephemeral: bool = False):
+    is_inter = isinstance(target_ctx_or_interaction, discord.Interaction)
+    user = target_ctx_or_interaction.user if is_inter else target_ctx_or_interaction.author
+    guild = target_ctx_or_interaction.guild
+    uid = str(user.id)
+    gid = str(guild.id) if guild else None
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(user.id):
+        with get_db_immediate() as db:
+            prof = _get_or_create_fish_profile(db, uid, now_iso)
+            rk = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+            rod = FISH_RODS[rk]
+            max_dur = int(rod["max_durability"])
+            cur_dur = int(prof.get("durability") if prof.get("durability") is not None else max_dur)
+            if cur_dur >= max_dur:
+                msg = f"🔧 **{rod['name']}** kamu masih dalam kondisi prima (`{cur_dur}/{max_dur}`)!"
+                if is_inter:
+                    return await target_ctx_or_interaction.response.send_message(msg, ephemeral=True)
+                return await send_econ_error(target_ctx_or_interaction, msg)
+
+            cost = int(rod["repair_cost"])
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            wallet = int(acc["wallet"])
+            if wallet < cost:
+                msg = (
+                    f"💸 Saldo Wallet tidak cukup untuk repair **{rod['name']}**!\n"
+                    f"Butuh **{format_cash(cost)}** (Wallet: **{format_cash(wallet)}**)."
+                )
+                if is_inter:
+                    return await target_ctx_or_interaction.response.send_message(msg, ephemeral=True)
+                return await send_econ_error(target_ctx_or_interaction, msg)
+
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (cost, now_iso, uid))
+            db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (max_dur, now_iso, uid))
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(
+                db, uid, "fish_rod_repair", -cost,
+                int(new_acc["wallet"]), int(new_acc["bank"]),
+                f"Repair {rod['name']}",
+                guild_id=gid, timestamp=now_iso
+            )
+
+    from streak_emojis import get_fish_rod_emoji
+    r_emo = get_fish_rod_emoji(rk, rod["emoji"])
+    rep_embed = make_econ_embed(
+        f"🔧 REPAIR JORAN BERHASIL!",
+        (
+            f"{r_emo} **{rod['name']}** milik **{user.display_name}** sudah kembali pulih!\n"
+            f"🔧 Durability: **{max_dur}/{max_dur}**\n"
+            f"💸 Biaya Repair: **-{format_cash(cost)}**\n"
+            f"💳 Wallet Sekarang: **{format_cash(int(new_acc['wallet']))}**"
+        ),
+        color=ECON_COLOR_ACCENT,
+    )
+    if is_inter:
+        await target_ctx_or_interaction.response.send_message(embed=rep_embed, ephemeral=ephemeral)
+    else:
+        await target_ctx_or_interaction.send(embed=rep_embed)
 
 
 class FishView(discord.ui.View):
@@ -3532,6 +3719,10 @@ class FishView(discord.ui.View):
     @discord.ui.button(label="Jual ke Shop", style=discord.ButtonStyle.success, emoji="🛍️")
     async def sell_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await _handle_sell_fish_to_shop(interaction, ephemeral=True)
+
+    @discord.ui.button(label="Repair Joran", style=discord.ButtonStyle.danger, emoji="🔧")
+    async def repair_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await _handle_repair_fish_rod(interaction, ephemeral=True)
 
 
 @stock_group.command(name="testalert", aliases=["testnotif", "test"])
@@ -3645,6 +3836,12 @@ async def fish_sell(ctx):
     await _handle_sell_fish_to_shop(ctx)
 
 
+@fish_group.command(name="repair", aliases=["servis", "perbaiki"])
+async def fish_repair(ctx):
+    """Perbaiki durability joran pancing yang aus/rusak."""
+    await _handle_repair_fish_rod(ctx)
+
+
 @fish_group.command(name="rod", aliases=["upgrade", "joran"])
 async def fish_rod(ctx, target_rod: str = None):
     """Lihat daftar joran atau upgrade ke tier lebih tinggi: !fish rod [kode]"""
@@ -3665,7 +3862,7 @@ async def fish_rod(ctx, target_rod: str = None):
             r = FISH_RODS[rk]
             r_emo = get_fish_rod_emoji(rk, r["emoji"])
             status = "✅ **DIMILIKI**" if idx <= cur_idx else f"💰 **{format_cash(r['price'])}**"
-            lines.append(f"{r_emo} **{r['name']}** (`{rk}`) — {status}\n   *{r['desc']}*")
+            lines.append(f"{r_emo} **{r['name']}** (`{rk}`) — {status}\n   🔧 Durability: `{r['max_durability']}` • Repair: `{format_cash(r['repair_cost'])}`\n   *{r['desc']}*")
         next_hint = (
             f"\nKetik `!fish rod {FISH_ROD_ORDER[cur_idx + 1]}` untuk upgrade ke tier berikutnya!"
             if cur_idx + 1 < len(FISH_ROD_ORDER)
@@ -3706,7 +3903,7 @@ async def fish_rod(ctx, target_rod: str = None):
                     f"Butuh **{format_cash(price)}** (Wallet: **{format_cash(wallet)}**)."
                 )
             db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (price, now_iso, uid))
-            db.execute("UPDATE fish_profiles SET rod_key = ?, updated_at = ? WHERE user_id = ?", (rk, now_iso, uid))
+            db.execute("UPDATE fish_profiles SET rod_key = ?, durability = ?, updated_at = ? WHERE user_id = ?", (rk, int(rod_info["max_durability"]), now_iso, uid))
             new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
             _log_econ_tx(
                 db, uid, "fish_rod_upgrade", -price,
