@@ -876,6 +876,41 @@ def init_database():
             guild_id TEXT,
             created_at TEXT NOT NULL
         )""")
+
+        # Sistem Reputasi Member (!rep)
+        db.execute("""CREATE TABLE IF NOT EXISTS user_reputations (
+            target_user_id TEXT NOT NULL,
+            giver_user_id TEXT NOT NULL,
+            given_date TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (target_user_id, giver_user_id, given_date)
+        )""")
+
+        # Turnamen Mancing Server (!turnamen)
+        db.execute("""CREATE TABLE IF NOT EXISTS fishing_tournaments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            message_id TEXT,
+            prize_pool INTEGER NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            winner_id TEXT,
+            created_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS fishing_tournament_scores (
+            tournament_id INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            score INTEGER NOT NULL DEFAULT 0,
+            catches INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (tournament_id, user_id)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS user_tournament_wins (
+            user_id TEXT PRIMARY KEY,
+            wins INTEGER NOT NULL DEFAULT 0
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -5835,7 +5870,7 @@ async def generate_marriage_gif(
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
     ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member, voice level, leaderboard, streak, couple, cincin nikah, ticket, dan giveaway.", [
-        "profile", "menu", "voicetime", "leaderboard", "levelreward",
+        "profile", "rep", "menu", "voicetime", "leaderboard", "levelreward",
         "streak", "marry", "couple", "date", "rings", "upgradering", "divorce",
         "ticket", "gstart", "gend", "greroll", "glist"
     ]),
@@ -5844,7 +5879,7 @@ HELP_CATEGORIES = [
         "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "museum", "topmuseum", "lelang", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+        "fish", "museum", "topmuseum", "lelang", "boss", "turnamen", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
@@ -6875,6 +6910,85 @@ async def check_and_log_suspicious_tx(
 # PIL MUSEUM SHOWCASE CARD GENERATOR
 # =========================================
 
+def _draw_3d_creature_icon(img, cx: int, cy: int, size: int, emoji: str, rcol: tuple[int, int, int]):
+    """Render ikon makhluk/ikan bergaya 3D (gradient, bayangan, highlight specular) sesuai emoji."""
+    from PIL import Image, ImageDraw
+    s = int(size)
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(overlay)
+
+    # Soft 3D pedestal shadow & ambient glow
+    d.ellipse([cx - s // 2 - 4, cy + s // 3, cx + s // 2 + 4, cy + s // 2 + 6], fill=(0, 0, 0, 120))
+    d.ellipse([cx - s // 2 - 6, cy - s // 2 - 6, cx + s // 2 + 6, cy + s // 2 + 6], fill=(*rcol, 32))
+
+    em = (emoji or "🐟").strip()
+    r, g, b = rcol
+    hi = (min(255, r + 95), min(255, g + 95), min(255, b + 95), 255)
+    dark = (max(10, r // 2), max(10, g // 2), max(10, b // 2), 255)
+    body_col = (min(255, r + 20), min(255, g + 20), min(255, b + 20), 255)
+
+    if em in {"🐳", "🐋", "🦈", "🐬"}:
+        # 3D Whale / Shark / Dolphin silhouette
+        bw, bh = int(s * 0.78), int(s * 0.44)
+        d.polygon([(cx + bw // 3, cy), (cx + bw // 2 + 8, cy - 10), (cx + bw // 2 + 8, cy + 10)], fill=dark)
+        d.ellipse([cx - bw // 2, cy - bh // 2, cx + bw // 2 - 6, cy + bh // 2], fill=body_col, outline=hi, width=2)
+        d.ellipse([cx - bw // 2 + 6, cy - bh // 2 + 4, cx + 6, cy - 1], fill=hi)  # 3D specular sheen
+        if em == "🦈":
+            d.polygon([(cx - 4, cy - bh // 2 + 2), (cx + 8, cy - bh // 2 - 11), (cx + 12, cy - bh // 2 + 4)], fill=dark)
+        elif em in {"🐳", "🐋"}:
+            d.arc([cx - 6, cy - bh // 2 - 14, cx + 8, cy - bh // 2 + 2], 180, 360, fill=(186, 230, 253, 220), width=2)
+        d.ellipse([cx - bw // 2 + 9, cy - 4, cx - bw // 2 + 14, cy + 1], fill=(15, 23, 42, 255))
+    elif em in {"🐉", "🐲", "🐍"}:
+        # 3D Dragon / Sea Serpent S-curve with glowing crest
+        pts = [(cx - 18, cy + 10), (cx - 6, cy - 10), (cx + 8, cy + 8), (cx + 20, cy - 8)]
+        d.line(pts, fill=dark, width=12, joint="curve")
+        d.line(pts, fill=body_col, width=8, joint="curve")
+        d.ellipse([cx - 24, cy + 2, cx - 10, cy + 16], fill=hi, outline=dark, width=2)
+        d.polygon([(cx - 22, cy + 2), (cx - 26, cy - 8), (cx - 16, cy + 2)], fill=(250, 204, 21, 255))
+        d.ellipse([cx - 20, cy + 6, cx - 16, cy + 10], fill=(220, 38, 38, 255))
+    elif em in {"🐙", "🦑"}:
+        # 3D Octopus / Squid dome + tentacles
+        for dx in (-12, -4, 4, 12):
+            d.line([(cx + dx // 2, cy + 4), (cx + dx, cy + 18)], fill=dark, width=5)
+            d.line([(cx + dx // 2, cy + 4), (cx + dx, cy + 16)], fill=body_col, width=3)
+        d.ellipse([cx - 14, cy - 16, cx + 14, cy + 10], fill=body_col, outline=hi, width=2)
+        d.ellipse([cx - 9, cy - 12, cx + 3, cy - 3], fill=hi)
+        d.ellipse([cx - 7, cy - 2, cx - 3, cy + 2], fill=(15, 23, 42, 255))
+        d.ellipse([cx + 3, cy - 2, cx + 7, cy + 2], fill=(15, 23, 42, 255))
+    elif em in {"🦀", "🦞"}:
+        # 3D Crab / Lobster shell + claws
+        d.ellipse([cx - 15, cy - 10, cx + 15, cy + 12], fill=body_col, outline=hi, width=2)
+        d.ellipse([cx - 9, cy - 7, cx + 5, cy], fill=hi)
+        d.ellipse([cx - 22, cy - 16, cx - 10, cy - 4], fill=dark, outline=hi, width=1)
+        d.ellipse([cx + 10, cy - 16, cx + 22, cy - 4], fill=dark, outline=hi, width=1)
+    elif em == "🐢":
+        # 3D Turtle shell
+        d.ellipse([cx - 16, cy - 12, cx + 16, cy + 12], fill=dark, outline=hi, width=2)
+        d.ellipse([cx - 11, cy - 8, cx + 11, cy + 8], fill=body_col)
+        d.ellipse([cx - 6, cy - 5, cx + 3, cy + 1], fill=hi)
+        d.ellipse([cx + 13, cy - 5, cx + 22, cy + 4], fill=(134, 239, 172, 255))
+    elif em in {"👑", "💎", "✨", "🏮"}:
+        # 3D Crown / Gem / Relic
+        if em == "👑":
+            d.polygon([(cx - 16, cy + 12), (cx - 18, cy - 10), (cx - 7, cy + 1), (cx, cy - 15), (cx + 7, cy + 1), (cx + 18, cy - 10), (cx + 16, cy + 12)], fill=(250, 204, 21, 255), outline=(254, 240, 138, 255))
+            d.ellipse([cx - 3, cy + 2, cx + 3, cy + 8], fill=(244, 63, 94, 255))
+        else:
+            d.polygon([(cx, cy - 18), (cx + 16, cy - 2), (cx, cy + 18), (cx - 16, cy - 2)], fill=body_col, outline=hi)
+            d.polygon([(cx, cy - 18), (cx + 8, cy - 2), (cx, cy + 4), (cx - 8, cy - 2)], fill=hi)
+    elif em in {"🦅", "🔥"}:
+        # 3D Phoenix / Flame Crest
+        d.polygon([(cx, cy - 18), (cx + 18, cy - 2), (cx + 6, cy + 4), (cx, cy + 18), (cx - 6, cy + 4), (cx - 18, cy - 2)], fill=body_col, outline=hi)
+        d.polygon([(cx, cy - 12), (cx + 8, cy - 1), (cx, cy + 9), (cx - 8, cy - 1)], fill=(253, 224, 71, 230))
+    else:
+        # 3D Tropical / Koi / Puffer Fish
+        d.polygon([(cx + 10, cy), (cx + 22, cy - 11), (cx + 22, cy + 11)], fill=dark)
+        d.ellipse([cx - 18, cy - 13, cx + 14, cy + 13], fill=body_col, outline=hi, width=2)
+        d.ellipse([cx - 12, cy - 9, cx + 4, cy - 1], fill=hi)
+        d.ellipse([cx - 11, cy - 3, cx - 7, cy + 1], fill=(15, 23, 42, 255))
+
+    img.alpha_composite(overlay)
+
+
 def generate_museum_card_png(
     display_name: str,
     total_qty: int,
@@ -6888,11 +7002,10 @@ def generate_museum_card_png(
     except Exception:
         return None
 
-    W, H = 900, 440
+    W, H = 900, 460
     img = Image.new("RGBA", (W, H), (10, 14, 28, 255))
     draw = ImageDraw.Draw(img)
 
-    # Background vertical gradient + subtle grid lines
     for y in range(H):
         t = y / H
         r = int(10 + 14 * t)
@@ -6904,7 +7017,6 @@ def generate_museum_card_png(
     for gy in range(0, H, 45):
         draw.line([(0, gy), (W, gy)], fill=(56, 189, 248, 14))
 
-    # Outer neon frame
     draw.rounded_rectangle([14, 14, W - 14, H - 14], radius=22, outline=(56, 189, 248, 190), width=3)
 
     f_title = _pil_font(26, bold=True)
@@ -6914,10 +7026,9 @@ def generate_museum_card_png(
     f_card_s = _pil_font(13, bold=False)
 
     clean_name = "".join(ch for ch in (display_name or "Collector") if ord(ch) < 0x10000)[:22]
-    draw.text((36, 32), f"AETHERBOT // MUSEUM PRIBADI", font=f_sub, fill=(56, 189, 248, 255))
+    draw.text((36, 32), "AETHERBOT // MUSEUM PRIBADI 3D", font=f_sub, fill=(56, 189, 248, 255))
     draw.text((36, 56), clean_name, font=f_title, fill=(248, 250, 252, 255))
 
-    # Stat pills on top-right
     pills = [
         (f"SLOT: {total_qty}/{max_slots}", (56, 189, 248)),
         (f"LIKES: {likes_count}", (244, 63, 94)),
@@ -6934,7 +7045,6 @@ def generate_museum_card_png(
 
     draw.line([(36, 102), (W - 36, 102)], fill=(56, 189, 248, 90), width=2)
 
-    # Showcase grid (up to 6 top fish in 3x2)
     rarity_colors = {
         "legendary": (244, 63, 94),
         "mythic": (250, 204, 21),
@@ -6947,11 +7057,11 @@ def generate_museum_card_png(
 
     if not items:
         draw.rounded_rectangle([36, 128, W - 36, H - 36], radius=18, fill=(18, 24, 44, 190), outline=(100, 116, 139, 140), width=2)
-        draw.text((260, 250), "ETALASE MUSEUM MASIH KOSONG", font=f_stat, fill=(148, 163, 184, 255))
+        draw.text((260, 260), "ETALASE MUSEUM MASIH KOSONG", font=f_stat, fill=(148, 163, 184, 255))
     else:
         top6 = items[:6]
-        cols, rows_n = 3, 2
-        cw, ch = 262, 134
+        cols = 3
+        cw, ch = 262, 144
         gap_x, gap_y = 21, 18
         start_x, start_y = 36, 124
         for idx, it in enumerate(top6):
@@ -6961,12 +7071,81 @@ def generate_museum_card_png(
             y0 = start_y + r_idx * (ch + gap_y)
             rcol = rarity_colors.get(it.get("rarity", "common"), (56, 189, 248))
             draw.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(18, 25, 46, 235), outline=(*rcol, 220), width=2)
-            draw.rounded_rectangle([x0 + 12, y0 + 12, x0 + 122, y0 + 34], radius=8, fill=(*rcol, 55))
+            draw.rounded_rectangle([x0 + 12, y0 + 12, x0 + 116, y0 + 34], radius=8, fill=(*rcol, 55))
             draw.text((x0 + 18, y0 + 15), it.get("rarity", "common").upper(), font=f_card_s, fill=(*rcol, 255))
             draw.text((x0 + cw - 48, y0 + 15), f"x{it.get('qty', 1)}", font=f_card_t, fill=(226, 232, 240, 255))
-            fname = "".join(ch for ch in it.get("name", "Ikan") if ord(ch) < 0x10000)[:22]
-            draw.text((x0 + 14, y0 + 54), fname, font=f_card_t, fill=(248, 250, 252, 255))
-            draw.text((x0 + 14, y0 + 88), f"Nilai: {format_cash(int(it.get('price', 0)))}", font=f_card_s, fill=(250, 204, 21, 255))
+            fname = "".join(ch for ch in it.get("name", "Ikan") if ord(ch) < 0x10000)[:18]
+            draw.text((x0 + 14, y0 + 52), fname, font=f_card_t, fill=(248, 250, 252, 255))
+            draw.text((x0 + 14, y0 + 82), f"{format_cash(int(it.get('price', 0)))}", font=f_card_s, fill=(250, 204, 21, 255))
+            _draw_3d_creature_icon(img, x0 + cw - 46, y0 + 88, 52, it.get("emoji", "🐟"), rcol)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+def generate_stock_chart_png(
+    symbol: str,
+    name: str,
+    sector: str,
+    prices: list[int],
+    cur_price: int,
+    prev_price: int,
+) -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+
+    W, H = 860, 420
+    img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
+    draw = ImageDraw.Draw(img)
+
+    is_up = cur_price >= prev_price
+    line_col = (34, 197, 94) if is_up else (244, 63, 94)
+    pct = ((cur_price - prev_price) / max(1, prev_price)) * 100.0
+    sign = "+" if pct >= 0 else ""
+
+    draw.rounded_rectangle([12, 12, W - 12, H - 12], radius=20, outline=(*line_col, 170), width=3)
+    f_title = _pil_font(24, bold=True)
+    f_sub = _pil_font(15, bold=False)
+    f_big = _pil_font(26, bold=True)
+
+    draw.text((34, 30), f"{symbol} • {name} ({sector})", font=f_sub, fill=(148, 163, 184, 255))
+    draw.text((34, 54), f"AETH STOCK CHART", font=f_title, fill=(248, 250, 252, 255))
+    draw.text((W - 290, 36), f"{format_cash(cur_price)}", font=f_big, fill=(*line_col, 255))
+    draw.text((W - 290, 68), f"{sign}{pct:.2f}% vs sesi lalu", font=f_sub, fill=(*line_col, 255))
+
+    # Plot area
+    px0, py0, px1, py1 = 56, 112, W - 40, H - 48
+    draw.rounded_rectangle([px0, py0, px1, py1], radius=12, fill=(15, 22, 40, 230), outline=(51, 65, 85, 160), width=1)
+    for gy in range(py0 + 35, py1, 45):
+        draw.line([(px0 + 10, gy), (px1 - 10, gy)], fill=(51, 65, 85, 80), width=1)
+
+    pts_list = list(prices) if len(prices) >= 2 else [prev_price, cur_price]
+    mn, mx = min(pts_list), max(pts_list)
+    span = max(1, mx - mn)
+
+    coords = []
+    n = len(pts_list)
+    for idx, val in enumerate(pts_list):
+        x = px0 + 24 + int((idx / max(1, n - 1)) * (px1 - px0 - 48))
+        y = py1 - 24 - int(((val - mn) / span) * (py1 - py0 - 48))
+        coords.append((x, y))
+
+    # Shaded polygon under curve
+    poly_pts = [(coords[0][0], py1 - 8)] + coords + [(coords[-1][0], py1 - 8)]
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    od.polygon(poly_pts, fill=(*line_col, 42))
+    od.line(coords, fill=(*line_col, 255), width=4, joint="curve")
+    for x, y in coords:
+        od.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(248, 250, 252, 255), outline=(*line_col, 255), width=2)
+    img.alpha_composite(overlay)
+
+    draw.text((px0 + 12, py0 + 8), f"High: {format_cash(mx)}", font=f_sub, fill=(148, 163, 184, 255))
+    draw.text((px0 + 12, py1 - 24), f"Low: {format_cash(mn)}", font=f_sub, fill=(148, 163, 184, 255))
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -7086,4 +7265,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+                ]
