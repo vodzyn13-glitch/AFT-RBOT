@@ -131,6 +131,45 @@ async def on_command_error(ctx, error):
                 except Exception:
                     pass
             return
+        if str(error) == "USER_BLOCKED":
+            now_ts = time.monotonic()
+            cd_key = ("userblocked", ctx.channel.id, ctx.author.id)
+            if now_ts - _MAINTENANCE_WARN_COOLDOWN.get(cd_key, 0.0) >= 2.0:
+                _MAINTENANCE_WARN_COOLDOWN[cd_key] = now_ts
+                try:
+                    await ctx.send(
+                        embed=make_user_blocked_embed(get_user_block_info(ctx.author.id)),
+                        view=SpamAppealLauncherView(),
+                    )
+                except Exception:
+                    pass
+            return
+        if str(error).startswith("SPAM_LOCKED:"):
+            just_blocked, attempts, rem_sec = record_spam_lock_force_attempt(ctx.author, ctx.guild)
+            if just_blocked:
+                asyncio.create_task(notify_dev_user_blocked(bot, ctx.author, ctx.guild, is_appeal=False))
+                try:
+                    await ctx.send(
+                        embed=make_user_blocked_embed(get_user_block_info(ctx.author.id), just_blocked=True),
+                        view=SpamAppealLauncherView(),
+                    )
+                except Exception:
+                    pass
+                return
+            if rem_sec <= 0:
+                try:
+                    rem_sec = int(str(error).split(":", 1)[1])
+                except (ValueError, IndexError):
+                    rem_sec = get_user_spam_lock_remaining(ctx.author.id) or SPAM_LOCK_DURATION_SECONDS
+            now_ts = time.monotonic()
+            cd_key = ("spamlock", ctx.channel.id, ctx.author.id)
+            if now_ts - _MAINTENANCE_WARN_COOLDOWN.get(cd_key, 0.0) >= 2.0:
+                _MAINTENANCE_WARN_COOLDOWN[cd_key] = now_ts
+                try:
+                    await ctx.send(embed=make_spam_lock_embed(rem_sec, strikes_hit=False, force_attempts=attempts))
+                except Exception:
+                    pass
+            return
         if str(error) == "STANDARD_MODE_ONLY":
             now_ts = time.monotonic()
             cd_key = ("std", ctx.channel.id, ctx.author.id)
@@ -173,8 +212,10 @@ async def on_command_error(ctx, error):
 if __name__ == "__main__":
     init_database()
     load_blacklisted_guilds_cache()
+    load_blocked_users_cache()
     register_hidden_short_aliases(bot)
     setup_dev_diagnostics(bot, OWNER_USER_ID)
+    setup_spam_block_handlers(bot)
     slash_commands.setup_slash_commands(bot)
 
     print("================================")
