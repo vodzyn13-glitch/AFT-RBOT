@@ -2475,6 +2475,7 @@ def render_fish_catch_card_png(
     rod_name: str,
     skill_level: int,
     avatar_bytes: bytes | None = None,
+    species_key: str | None = None,
 ) -> io.BytesIO:
     """Render kartu tangkapan langka (Rare / Epic / Mythic) 760x240 PNG."""
     W, H = 760, 240
@@ -2490,9 +2491,19 @@ def render_fish_catch_card_png(
     d.rounded_rectangle((14, 14, W - 14, H - 14), radius=16, fill=(17, 24, 42, 255), outline=accent, width=3)
 
     av_size = 104
-    d.ellipse((38, 54, 38 + av_size + 8, 54 + av_size + 8), outline=accent, width=3)
-    av = _make_circular_avatar(avatar_bytes, av_size)
-    img.paste(av, (42, 58), av)
+    d.ellipse((38, 54, 38 + av_size + 8, 54 + av_size + 8), fill=(12, 22, 46, 255), outline=accent, width=3)
+    if species_key:
+        try:
+            sp_gif = render_fish_species_emoji_gif(species_key, size=64)
+            sp_im = Image.open(io.BytesIO(sp_gif)).convert("RGBA")
+            sp_im = sp_im.resize((92, 92), Image.Resampling.LANCZOS)
+            img.paste(sp_im, (42 + (av_size - 92) // 2, 58 + (av_size - 92) // 2), sp_im)
+        except Exception:
+            av = _make_circular_avatar(avatar_bytes, av_size)
+            img.paste(av, (42, 58), av)
+    else:
+        av = _make_circular_avatar(avatar_bytes, av_size)
+        img.paste(av, (42, 58), av)
 
     f_xl = _load_pil_font(28, bold=True)
     f_md = _load_pil_font(16, bold=True)
