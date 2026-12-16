@@ -2754,7 +2754,7 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
         else:
             t_emo = get_stock_trend_emoji("flat")
             pct_str = "0.0%"
-        tb = float(r.get("trend_bias") or 0.0)
+        tb = float((r["trend_bias"] if "trend_bias" in r.keys() else 0.0) or 0.0)
         regime_str = "Bullish" if tb > 0.005 else ("Bearish" if tb < -0.005 else "Sideways")
         active_tag = " ◀" if sym == focus_sym else ""
         ticker_lines.append(
@@ -3516,7 +3516,7 @@ async def stock_testalert(ctx):
     ch_id = int(srow["channel_id"]) if srow else None
     if ch_id is None:
         uc = get_update_channel_setting(ctx.guild.id)
-        if uc and uc.get("enabled") and uc.get("channel_id"):
+        if uc and uc["enabled"] and uc["channel_id"]:
             ch_id = int(uc["channel_id"])
 
     if not ch_id:
