@@ -482,6 +482,13 @@ async def on_ready():
     if not process_stock_market.is_running():
         process_stock_market.start()
 
+    try:
+        from economy_games import process_fish_auctions
+        if not process_fish_auctions.is_running():
+            process_fish_auctions.start()
+    except Exception:
+        pass
+
     logger.info(
         "ΛΞTHERBØT ONLINE | Voice Logger: ACTIVE | "
         "Level System: ACTIVE | Economy & Shop: ACTIVE | Auto Moderation: CONFIGURABLE"
