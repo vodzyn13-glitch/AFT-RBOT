@@ -343,7 +343,7 @@ async def announceupdate(ctx, *, pesan: str):
         return await send_econ_error(
             ctx,
             "Perintah `!announceupdate` hanya untuk pengumuman **per server**.\n"
-            "Jalankan di dalam server tujuan, atau gunakan `!globalannounce <Judul | Isi>` jika memang ingin broadcast global (Developer)."
+            "Silakan jalankan perintah ini di dalam server tujuan."
         )
 
     if "|" in pesan:
@@ -380,59 +380,6 @@ async def announceupdate(ctx, *, pesan: str):
     summary = make_econ_embed(
         "📢 PENGUMUMAN SERVER TERKIRIM",
         f"Pengumuman berhasil dikirim ke {channel.mention} (khusus server **{ctx.guild.name}**).",
-        color=ECON_COLOR_ACCENT
-    )
-    await ctx.send(embed=summary)
-
-
-@bot.command(name="globalannounce", aliases=["broadcastupdate"], hidden=True)
-@is_developer()
-async def globalannounce(ctx, *, pesan: str):
-    """Broadcast pengumuman global ke semua server yang mengaktifkan update channel (Developer-only)."""
-    if "|" in pesan:
-        raw_title, raw_body = pesan.split("|", 1)
-        title = raw_title.strip() or "ΛΞTHERBØT SYSTEM UPDATE"
-        body = raw_body.strip()
-    else:
-        title = "ΛΞTHERBØT SYSTEM UPDATE"
-        body = pesan.strip()
-
-    if not body:
-        return await send_econ_error(ctx, "Isi pengumuman tidak boleh kosong.")
-
-    rows = get_all_enabled_update_channels()
-    if not rows:
-        return await send_econ_error(
-            ctx,
-            "Belum ada server yang mengatur channel pengumuman update (`!updatechannel set #channel`)."
-        )
-
-    embed = build_update_embed(title, body, author=ctx.author)
-    sent_count = 0
-    failed_count = 0
-
-    for row in rows:
-        guild = bot.get_guild(int(row["guild_id"]))
-        if guild is None or is_server_blacklisted(guild.id):
-            failed_count += 1
-            continue
-        channel = guild.get_channel(int(row["channel_id"]))
-        if channel is None:
-            failed_count += 1
-            continue
-        try:
-            await channel.send(embed=embed)
-            sent_count += 1
-        except discord.HTTPException as err:
-            logger.warning("Failed global announcement in guild %s: %s", guild.id, err)
-            failed_count += 1
-
-    summary = make_econ_embed(
-        "📢 BROADCAST GLOBAL SELESAI",
-        (
-            f"Terkirim ke **{sent_count}** server"
-            + (f" • Gagal: **{failed_count}**" if failed_count else "")
-        ),
         color=ECON_COLOR_ACCENT
     )
     await ctx.send(embed=summary)
@@ -533,47 +480,6 @@ async def resetstrike(ctx, member: discord.Member):
 # PRIVATE DEVELOPER CONSOLE
 # =========================================
 
-class DevBroadcastModal(discord.ui.Modal, title="📢 Broadcast Update ke Semua Server"):
-    judul = discord.ui.TextInput(label="Judul Pengumuman", placeholder="ΛΞTHERBØT SYSTEM UPDATE", required=True, max_length=100)
-    isi = discord.ui.TextInput(label="Isi Pengumuman", placeholder="Tulis pesan update untuk semua server aktif...", style=discord.TextStyle.paragraph, required=True, max_length=1500)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Khusus Developer ΛΞTHERBØT.", ephemeral=True)
-        rows = get_all_enabled_update_channels()
-        if not rows:
-            return await interaction.response.send_message(
-                embed=make_econ_embed("❌ BELUM ADA CHANNEL UPDATE", "Belum ada server yang mengatur `!updatechannel set #channel`.", ECON_COLOR_ERROR),
-                ephemeral=True
-            )
-        embed = build_update_embed(self.judul.value.strip(), self.isi.value.strip(), author=interaction.user)
-        sent_count = 0
-        failed_count = 0
-        for row in rows:
-            guild = bot.get_guild(int(row["guild_id"]))
-            if guild is None or is_server_blacklisted(guild.id):
-                failed_count += 1
-                continue
-            ch = guild.get_channel(int(row["channel_id"]))
-            if ch is None:
-                failed_count += 1
-                continue
-            try:
-                await ch.send(embed=embed)
-                sent_count += 1
-            except discord.HTTPException:
-                failed_count += 1
-
-        await interaction.response.send_message(
-            embed=make_econ_embed(
-                "📢 BROADCAST SELESAI",
-                f"Terkirim ke **{sent_count}** server aktif (gagal/lewati: **{failed_count}**).",
-                ECON_COLOR_ACCENT
-            ),
-            ephemeral=True
-        )
-
-
 class DevTimeLevelModal(discord.ui.Modal, title="⏱️ Atur Jam / Level Owner (DM Ready)"):
     server_id = discord.ui.TextInput(label="Server ID Target", placeholder="Masukkan Server ID numerik", required=True, max_length=30)
     mode = discord.ui.TextInput(label="Mode (settime / addtime / setlevel)", placeholder="settime / addtime / setlevel", required=True, max_length=20)
@@ -638,10 +544,6 @@ class DevConsoleView(discord.ui.View):
         btn_remote.callback = self._on_remote
         self.add_item(btn_remote)
 
-        btn_bcast = discord.ui.Button(label="📢 Broadcast Global", style=discord.ButtonStyle.primary, row=0)
-        btn_bcast.callback = self._on_broadcast
-        self.add_item(btn_bcast)
-
         btn_bl = discord.ui.Button(label="🚫 Daftar Blacklist", style=discord.ButtonStyle.secondary, row=1)
         btn_bl.callback = self._on_blacklist_list
         self.add_item(btn_bl)
@@ -691,7 +593,6 @@ class DevConsoleView(discord.ui.View):
             value=(
                 "• **🛡️ Stability & Backup** — audit 150+ command, SQLite, permission & backup DB\n"
                 "• **🎛️ Kontrol Server & Bot** — remote server, kick bot, atau kelola server dari DM\n"
-                "• **📢 Broadcast Global** — kirim update ke semua server aktif (`!globalannounce`)\n"
                 "• **🚫 Daftar Blacklist & 🛠️ Maintenance** — blokir server / kunci akses sementara\n"
                 "• **⏱️ Atur Jam / Level & 🔥 Sync Emoji** — kelola voice, level & emoji animasi"
             ),
@@ -700,7 +601,7 @@ class DevConsoleView(discord.ui.View):
         embed.add_field(
             name="⌨️ Shortcut Perintah Rahasia Developer",
             value=(
-                "`!devcheck` • `!globalannounce` • `!dmcontrol [id]` • `!devsettings`\n"
+                "`!devcheck` • `!fullfeature` • `!dmcontrol [id]` • `!devsettings`\n"
                 "`!blacklistserver <id>` • `!unblacklistserver <id>` • `!settime` • `!setlevel` • `!syncfire`"
             ),
             inline=False
@@ -734,10 +635,15 @@ class DevConsoleView(discord.ui.View):
             ephemeral=(interaction.guild is not None)
         )
 
-    async def _on_broadcast(self, interaction: discord.Interaction):
-        if interaction.user.id != int(OWNER_USER_ID):
-            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
-        await interaction.response.send_modal(DevBroadcastModal())
+    async def _on_toggle_full_feature(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        new_state = not is_full_feature_enabled(self.guild.id)
+        set_full_feature(self.guild.id, new_state)
+        mode_lbl = "ON (Full Feature)" if new_state else "OFF (Standard Mode)"
+        self.last_action_note = f"✨ **Full Fitur** di **{self.guild.name}** diubah menjadi **{mode_lbl}**."
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_toggle_maintenance(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
@@ -2367,6 +2273,15 @@ class DevSettingsView(discord.ui.View):
         btn_remote.callback = self._on_open_remote
         self.add_item(btn_remote)
 
+        ff_on = is_full_feature_enabled(self.guild.id)
+        btn_ff = discord.ui.Button(
+            label=f"✨ Full Fitur: {'ON' if ff_on else 'OFF (Standard)'}",
+            style=discord.ButtonStyle.success if ff_on else discord.ButtonStyle.secondary,
+            row=2,
+        )
+        btn_ff.callback = self._on_toggle_full_feature
+        self.add_item(btn_ff)
+
         btn_maint = discord.ui.Button(
             label=f"🛠️ Maintenance Global: {'ON' if maint_on else 'OFF'}",
             style=discord.ButtonStyle.danger if maint_on else discord.ButtonStyle.secondary,
@@ -2387,6 +2302,7 @@ class DevSettingsView(discord.ui.View):
         ad_on = is_auto_detect_enabled(self.guild.id)
         br_on = is_auto_brand_enabled(self.guild.id)
         wc_on, gb_on = _get_welcome_flags(self.guild.id)
+        ff_on = is_full_feature_enabled(self.guild.id)
         bl_on = is_server_blacklisted(self.guild.id)
         maint_on = is_maintenance_mode()
 
@@ -2394,6 +2310,7 @@ class DevSettingsView(discord.ui.View):
             f"Pilih server dari dropdown di atas, lalu klik tombol di bawah untuk **ON / OFF** fitur secara langsung dari DM.\n\n"
             f"**Server Terpilih:** {self.guild.name} (`{self.guild.id}`)\n"
             f"**Total Member:** `{self.guild.member_count or 0}` • **Total Server Bot:** `{len(bot.guilds)}`\n\n"
+            f"• ✨ **Mode Fitur Server:** {'🟢 **ON (Full Feature)**' if ff_on else '🟡 **OFF (Standard Mode Only)**'}\n"
             f"• 🛡️ **Auto Detect (Anti-Spam/Link/Toxic):** {'🟢 **ON**' if ad_on else '⚫ **OFF**'}\n"
             f"• 🏷️ **Auto Nama Server (Nickname & Pesan):** {'🟢 **ON**' if br_on else '⚫ **OFF**'}\n"
             f"• 👋 **Welcome Message:** {'🟢 **ON**' if wc_on else '⚫ **OFF**'}\n"
@@ -2505,6 +2422,41 @@ class DevSettingsView(discord.ui.View):
         self.last_action_note = "🔄 Status diperbarui."
         self._refresh_components()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+
+@bot.command(name="fullfeature", aliases=["modefitur", "standardmode"], hidden=True)
+@is_developer()
+async def fullfeature_cmd(ctx, status: str = None, guild_id: str = None):
+    """[Developer] Atur mode Full Feature ON/OFF (Standard Mode) per server."""
+    target_guild = ctx.guild
+    if guild_id and guild_id.isdigit():
+        target_guild = bot.get_guild(int(guild_id))
+    elif status and status.isdigit() and guild_id is None:
+        target_guild = bot.get_guild(int(status))
+        status = None
+
+    if target_guild is None:
+        return await send_econ_error(ctx, "Server target tidak ditemukan. Jalankan di server atau sertakan Server ID.")
+
+    cur = is_full_feature_enabled(target_guild.id)
+    if status is None:
+        new_state = not cur
+    else:
+        arg = status.strip().lower()
+        if arg in {"on", "1", "true", "full", "enable"}:
+            new_state = True
+        elif arg in {"off", "0", "false", "standard", "std", "disable"}:
+            new_state = False
+        else:
+            return await send_econ_error(ctx, "Gunakan `!fullfeature on` (Full Feature) atau `!fullfeature off` (Standard Mode).")
+
+    set_full_feature(target_guild.id, new_state)
+    mode_txt = "🟢 **ON (Full Feature)** — Semua fitur aktif." if new_state else "🟡 **OFF (Standard Mode)** — Hanya fitur dasar (Voice, Profile, Moderasi, Utilitas)."
+    await ctx.send(embed=make_econ_embed(
+        f"✨ MODE FITUR • {target_guild.name}",
+        f"Status server **{target_guild.name}** (`{target_guild.id}`):\n{mode_txt}",
+        ECON_COLOR_ACCENT if new_state else ECON_COLOR_GOLD,
+    ))
 
 
 @bot.command(name="devsettings", aliases=["dmsettings", "serversettings"], hidden=True)
@@ -3062,6 +3014,167 @@ SERVER_BUILD_TEMPLATES = {
                     ("voice", "☕", "Lounge Santai"),
                     ("voice", "➕", "Creator Channel"),
                     ("voice", "🔥", "INDIKOS {SERVER}"),
+                ],
+            },
+        ],
+    },
+    "esports": {
+        "name": "Esports & Tournament",
+        "emoji": "🏆",
+        "desc": "5 kategori, 18 channel: Info & Bracket, Pendaftaran Tim, Scrim & Match, Komunitas & Voice.",
+        "categories": [
+            {
+                "name": "TOURNAMENT INFO",
+                "readonly": True,
+                "channels": [
+                    ("text", "🏆", "welcome-arena"),
+                    ("text", "📜", "rules-turnamen"),
+                    ("text", "📢", "jadwal-bracket"),
+                    ("text", "🥇", "hall-of-fame"),
+                ],
+            },
+            {
+                "name": "REGISTRASI & TIM",
+                "readonly": False,
+                "channels": [
+                    ("text", "📝", "daftar-tim"),
+                    ("text", "🤝", "cari-roster"),
+                    ("text", "🎫", "protes-panitia"),
+                ],
+            },
+            {
+                "name": "SCRIM & MATCH",
+                "readonly": False,
+                "channels": [
+                    ("text", "⚔️", "cari-scrim"),
+                    ("text", "📸", "hasil-match"),
+                    ("text", "🎥", "highlight-mvp"),
+                ],
+            },
+            {
+                "name": "KOMUNITAS ARENA",
+                "readonly": False,
+                "channels": [
+                    ("text", "💬", "chat-pemain"),
+                    ("text", "👾", "bot-commands"),
+                    ("text", "📊", "voting-mvp"),
+                ],
+            },
+            {
+                "name": "MATCH VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🎙️", "Caster Booth"),
+                    ("voice", "🔵", "Team A Comms"),
+                    ("voice", "🔴", "Team B Comms"),
+                    ("voice", "☕", "Lobby Penonton"),
+                ],
+            },
+        ],
+    },
+    "creator": {
+        "name": "Content Creator & Streamer",
+        "emoji": "🎥",
+        "desc": "5 kategori, 18 channel: Live Alert, Komunitas Fans, Karya & Clip, VIP & Voice Stage.",
+        "categories": [
+            {
+                "name": "{SERVER} HQ",
+                "readonly": True,
+                "channels": [
+                    ("text", "👋", "welcome-fans"),
+                    ("text", "📜", "rules-komunitas"),
+                    ("text", "🔴", "live-notifikasi"),
+                    ("text", "📢", "pengumuman"),
+                ],
+            },
+            {
+                "name": "FANBASE & CHAT",
+                "readonly": False,
+                "channels": [
+                    ("text", "💬", "obrolan-umum"),
+                    ("text", "⚜️", "intro-member"),
+                    ("text", "😂", "meme-receh"),
+                    ("text", "👾", "bot-spam"),
+                ],
+            },
+            {
+                "name": "KARYA & CLIP",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎬", "clip-terbaik"),
+                    ("text", "🎨", "fanart-galeri"),
+                    ("text", "💡", "ide-konten"),
+                ],
+            },
+            {
+                "name": "VIP & EVENT",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎉", "giveaway-fans"),
+                    ("text", "🎮", "mabar-bareng"),
+                    ("text", "⭐", "vip-lounge"),
+                ],
+            },
+            {
+                "name": "STAGE & VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🎙️", "Podcast & QnA"),
+                    ("voice", "🎮", "Mabar Stream"),
+                    ("voice", "☕", "Nongkrong Fans"),
+                ],
+            },
+        ],
+    },
+    "rp_fantasy": {
+        "name": "Roleplay & Fantasy Realm",
+        "emoji": "🐉",
+        "desc": "5 kategori, 17 channel: Lore & Rules, Karakter, Guild & Quest, Tavern & Voice.",
+        "categories": [
+            {
+                "name": "GERBANG KERAJAAN",
+                "readonly": True,
+                "channels": [
+                    ("text", "🏰", "gerbang-selamat-datang"),
+                    ("text", "📜", "hukum-kerajaan"),
+                    ("text", "🗺️", "lore-dunia"),
+                    ("text", "🎭", "pilih-ras-role"),
+                ],
+            },
+            {
+                "name": "KARAKTER & GUILD",
+                "readonly": False,
+                "channels": [
+                    ("text", "🪪", "biodata-karakter"),
+                    ("text", "🛡️", "pendaftaran-guild"),
+                    ("text", "📌", "papan-quest"),
+                ],
+            },
+            {
+                "name": "ARENA ROLEPLAY",
+                "readonly": False,
+                "channels": [
+                    ("text", "🍺", "tavern-kota"),
+                    ("text", "🌲", "hutan-terlarang"),
+                    ("text", "⚔️", "arena-duel"),
+                ],
+            },
+            {
+                "name": "OOC & KOMUNITAS",
+                "readonly": False,
+                "channels": [
+                    ("text", "💬", "ooc-chat"),
+                    ("text", "🎨", "ilustrasi-oc"),
+                    ("text", "👾", "bot-ekonomi"),
+                ],
+            },
+            {
+                "name": "TAVERN VOICE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🍻", "Tavern Umum"),
+                    ("voice", "🐉", "Dungeon Raid"),
+                    ("voice", "🔥", "Api Unggun"),
                 ],
             },
         ],
