@@ -3344,7 +3344,7 @@ class _ShopRingSelect(discord.ui.Select):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish"]
+SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish", "fish_prices"]
 SHOP_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 
@@ -3413,14 +3413,13 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=1, common_only=False))
             self.add_item(_ShopSellFishButton("Jual Trash & Common", row=1, common_only=True))
 
-        self.add_item(_ShopPageNavButton(-1))
         for ck, lbl, em in [
             ("boosters", "Booster", "⚡"),
             ("rings", "Cincin", "💍"),
             ("fish", "Fish Market", "🎣"),
+            ("fish_prices", "Daftar Ikan", "🐟"),
         ]:
             self.add_item(_ShopCategoryButton(ck, lbl, em, active=(ck == self.category)))
-        self.add_item(_ShopPageNavButton(1))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -3470,6 +3469,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         "boosters": ("⚡ AETH SHOP • BOOSTER & ITEM", ECON_COLOR_ACCENT, "Booster & Item"),
         "rings": ("💍 AETH SHOP • KOLEKSI CINCIN", ECON_COLOR_GOLD, "Cincin Pernikahan"),
         "fish": ("🎣 AETH SHOP • FISH MARKET", discord.Color.from_rgb(56, 189, 248), "Fish Market"),
+        "fish_prices": ("🐟 AETH SHOP • DAFTAR HARGA IKAN", discord.Color.from_rgb(14, 165, 233), "Daftar Harga Ikan"),
     }
     title_str, embed_color, tab_label = cat_meta[category]
 
@@ -3482,8 +3482,10 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         desc = header_strip + "Pilih item & durasi di dropdown bawah, atau ketik `!buy <kode> <hari>`."
     elif category == "rings":
         desc = header_strip + "Bonus permanen berdua (`!marry @user <kode>` / `!upgradering <kode>`)."
+    elif category == "fish":
+        desc = header_strip + "Beli umpan/booster mancing atau jual hasil tangkapanmu (`!shop sell`)."
     else:
-        desc = header_strip + "Jual hasil pancingmu langsung ke counter Shop (`!shop sell`)."
+        desc = header_strip + "Daftar harga jual dasar 28 spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
 
     embed = make_econ_embed(title_str, desc, color=embed_color)
     try:
@@ -3565,6 +3567,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             inline=False,
         )
 
+    elif category == "fish_prices":
         from streak_emojis import get_fish_species_emoji
         by_rarity: dict[str, list[str]] = {}
         for fk, sp in FISH_SPECIES.items():
@@ -3591,7 +3594,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
                     inline=False,
                 )
 
-    embed.set_footer(text=f"ΛΞTHERBØT • Halaman {page_num}/{total_pages} ({tab_label}) • Gunakan ◀️ / ▶️ atau tombol kategori")
+    embed.set_footer(text=f"ΛΞTHERBØT • Halaman {page_num}/{total_pages} ({tab_label}) • Pilih tab di tombol bawah")
     return embed
 
 
@@ -5736,4 +5739,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
