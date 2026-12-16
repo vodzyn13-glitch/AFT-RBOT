@@ -36,6 +36,7 @@ REQUIRED_TABLES = [
     "marriages",
     "role_panels",
     "guild_brand_settings",
+    "guild_feature_settings",
     "intro_settings",
     "member_intros",
     "ticket_configs",
@@ -50,7 +51,7 @@ REQUIRED_TABLES = [
 DEV_ONLY_ROOT_COMMANDS = {
     "dev",
     "devcheck",
-    "globalannounce",
+    "fullfeature",
     "settime",
     "addtime",
     "setlevel",
