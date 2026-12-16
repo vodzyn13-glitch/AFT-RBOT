@@ -267,7 +267,7 @@ _SYNC_ATTEMPTED = False
 
 
 def render_fire_emoji_gif(outer_rgb: tuple[int, int, int], mid_rgb: tuple[int, int, int], core_rgb: tuple[int, int, int]) -> bytes:
-    """Render animasi GIF emotikon api transparan 128x128 px (< 35 KB)."""
+    """Render animasi GIF emotikon api cyber-crystal futuristik transparan 128x128 px."""
     size = 128
     frames_count = 14
     frames: list[Image.Image] = []
@@ -278,60 +278,12 @@ def render_fire_emoji_gif(outer_rgb: tuple[int, int, int], mid_rgb: tuple[int, i
         img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
 
-        sway1 = math.sin(ang) * 7
-        sway2 = math.cos(ang * 2) * 5
-        h_pulse = math.sin(ang) * 5
+        sway1 = math.sin(ang) * 5.5
+        sway2 = math.cos(ang * 2) * 4.0
+        pulse = 0.5 + 0.5 * math.sin(ang)
+        _draw_flame(draw, 64, 114, 0.94, outer_rgb, mid_rgb, core_rgb, sway1, sway2, pulse, side_licks=True, phase_ang=ang)
 
-        outer_pts = [
-            (64 + sway1 * 0.7, 14 - h_pulse),
-            (84 + sway2 * 0.4, 38),
-            (102, 68),
-            (98, 96),
-            (80, 114),
-            (64, 118),
-            (48, 114),
-            (30, 96),
-            (26, 68),
-            (44 - sway2 * 0.4, 40),
-        ]
-        draw.polygon(outer_pts, fill=(*outer_rgb, 255))
-
-        lick_l = [(35 - sway2 * 0.5, 48), (48, 66), (34, 86), (24, 68)]
-        lick_r = [(93 + sway1 * 0.5, 45), (104, 68), (94, 88), (80, 66)]
-        draw.polygon(lick_l, fill=(*outer_rgb, 240))
-        draw.polygon(lick_r, fill=(*mid_rgb, 235))
-
-        mid_pts = [
-            (64 + sway2 * 0.6, 30 - h_pulse * 0.6),
-            (82 + sway1 * 0.3, 56),
-            (90, 84),
-            (78, 108),
-            (64, 112),
-            (50, 108),
-            (38, 84),
-            (46 - sway1 * 0.3, 56),
-        ]
-        draw.polygon(mid_pts, fill=(*mid_rgb, 255))
-
-        core_pts = [
-            (64 - sway1 * 0.4, 54),
-            (76, 76),
-            (74, 100),
-            (64, 106),
-            (54, 100),
-            (52, 76),
-        ]
-        draw.polygon(core_pts, fill=(*core_rgb, 255))
-
-        for bx, phase in [(42, 0.0), (86, 1.7), (62, 3.2)]:
-            prog = (t + phase / (2 * math.pi)) % 1.0
-            ey = int(42 - prog * 34)
-            ex = int(bx + math.sin(ang + phase) * 5)
-            er = 3 if prog < 0.7 else 2
-            ea = int(255 * (1.0 - prog))
-            draw.ellipse([ex - er, ey - er, ex + er, ey + er], fill=(*core_rgb, ea))
-
-        soft = img.filter(ImageFilter.GaussianBlur(radius=0.8))
+        soft = img.filter(ImageFilter.GaussianBlur(radius=0.5))
         alpha = soft.getchannel("A")
         frame_rgba = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         frame_rgba.paste(soft, (0, 0), alpha)
@@ -351,8 +303,6 @@ def render_fire_emoji_gif(outer_rgb: tuple[int, int, int], mid_rgb: tuple[int, i
     return buf.getvalue()
 
 
-
-
 def _draw_snowflake_star(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, col: tuple[int, int, int], alpha: int = 230):
     c = (*col, alpha)
     d.line([(cx - r, cy), (cx + r, cy)], fill=c, width=1)
@@ -363,11 +313,10 @@ def _draw_snowflake_star(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, col: 
 
 
 def render_frozen_fire_emoji_gif() -> bytes:
-    """Render animasi GIF emotikon api es/beku transparan 128x128 px (< 35 KB)."""
+    """Render animasi GIF emotikon api es/beku cyber-crystal transparan 128x128 px."""
     size = 128
     frames_count = 14
     frames: list[Image.Image] = []
-    outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
 
     for f in range(frames_count):
         t = f / frames_count
@@ -375,59 +324,11 @@ def render_frozen_fire_emoji_gif() -> bytes:
         img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
 
-        shimmer = math.sin(ang) * 2.5
+        sway1 = math.sin(ang) * 3.0
         pulse = 0.5 + 0.5 * math.sin(ang * 2)
+        _draw_frozen_flame(draw, 64, 114, 0.94, sway1, pulse, phase_ang=ang)
 
-        # Kristal api es luar (tajam & membeku)
-        outer_pts = [
-            (64 + shimmer * 0.4, 14),
-            (82, 40),
-            (100, 66),
-            (95, 96),
-            (78, 114),
-            (64, 118),
-            (50, 114),
-            (33, 96),
-            (28, 66),
-            (46, 40),
-        ]
-        draw.polygon(outer_pts, fill=(*outer_rgb, 245))
-
-        # Shard kristal es kiri & kanan
-        draw.polygon([(26, 46), (44, 62), (34, 88), (20, 68)], fill=(*mid_rgb, 225))
-        draw.polygon([(102, 46), (108, 68), (94, 88), (84, 62)], fill=(*mid_rgb, 225))
-
-        mid_pts = [
-            (64 - shimmer * 0.3, 30),
-            (80, 56),
-            (88, 84),
-            (76, 108),
-            (64, 112),
-            (52, 108),
-            (40, 84),
-            (48, 56),
-        ]
-        draw.polygon(mid_pts, fill=(*mid_rgb, 250))
-
-        core_pts = [
-            (64, 52),
-            (76, 76),
-            (72, 100),
-            (64, 106),
-            (56, 100),
-            (52, 76),
-        ]
-        draw.polygon(core_pts, fill=(*core_rgb, int(215 + 40 * pulse)))
-
-        # Salju jatuh & kilau es beranimasi
-        for sx, phase, sr in [(30, 0.0, 4), (96, 2.1, 4), (64, 4.0, 3), (46, 1.1, 3)]:
-            prog = (t + phase / (2 * math.pi)) % 1.0
-            sy = int(12 + prog * 96)
-            sx_cur = int(sx + math.sin(ang + phase) * 4)
-            sa = int(245 * (1.0 - abs(prog - 0.5) * 1.4))
-            _draw_snowflake_star(draw, sx_cur, sy, sr, (240, 252, 255), max(60, sa))
-
-        soft = img.filter(ImageFilter.GaussianBlur(radius=0.6))
+        soft = img.filter(ImageFilter.GaussianBlur(radius=0.45))
         alpha = soft.getchannel("A")
         frame_rgba = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         frame_rgba.paste(soft, (0, 0), alpha)
@@ -673,111 +574,170 @@ def _tier_colors_for_count(count: int) -> tuple[str, tuple[int, int, int], tuple
     return "aether_fire_starter", *FIRE_EMOJI_SPECS["aether_fire_starter"]
 
 
-def _draw_flame(d: ImageDraw.ImageDraw, cx: int, cy_base: int, scale: float, outer_rgb, mid_rgb, core_rgb, sway1: float, sway2: float, pulse: float, side_licks: bool = False):
+def _draw_diamond_shard(d: ImageDraw.ImageDraw, cx: int, cy: int, rx: int, ry: int, col: tuple[int, int, int], hi: tuple[int, int, int], alpha: int = 235):
+    pts = [(cx, cy - ry), (cx + rx, cy), (cx, cy + ry), (cx - rx, cy)]
+    d.polygon(pts, fill=(*col, alpha), outline=(*hi, min(255, alpha + 20)))
+    d.polygon([(cx, cy - ry), (cx + rx, cy), (cx, cy)], fill=(*hi, min(255, alpha)))
+
+
+def _draw_flame(
+    d: ImageDraw.ImageDraw,
+    cx: int,
+    cy_base: int,
+    scale: float,
+    outer_rgb,
+    mid_rgb,
+    core_rgb,
+    sway1: float,
+    sway2: float,
+    pulse: float,
+    side_licks: bool = False,
+    phase_ang: float = 0.0,
+):
+    s = scale
+    # 1. Holographic energy pedestal underneath
+    for rx, ry, col, w, al in [
+        (46 * s, 12 * s, outer_rgb, 2, 165),
+        (34 * s, 8 * s, mid_rgb, 2, 215),
+        (20 * s, 5 * s, core_rgb, 2, 235),
+    ]:
+        d.ellipse([cx - rx, cy_base - ry + 2 * s, cx + rx, cy_base + ry + 2 * s], outline=(*col, al), width=max(1, int(w)))
+    d.ellipse([cx - 28 * s, cy_base - 6 * s, cx + 28 * s, cy_base + 7 * s], fill=(*mid_rgb, 75))
+
+    # 2. Back orbital energy arc
+    d.arc([cx - 52 * s, cy_base - 68 * s, cx + 52 * s, cy_base - 14 * s], 185, 355, fill=(*mid_rgb, 145), width=max(1, int(2.5 * s)))
+
+    # 3. Sharp multi-faceted cyber-crystal flame petals
     outer_pts = [
-        (cx + sway1 * 0.75 * scale, cy_base - int(102 * scale) - pulse * 6 * scale),
-        (cx + int(24 * scale) + sway2 * 0.45 * scale, cy_base - int(74 * scale)),
-        (cx + int(42 * scale), cy_base - int(44 * scale)),
-        (cx + int(36 * scale), cy_base - int(18 * scale)),
-        (cx + int(19 * scale), cy_base - int(4 * scale)),
-        (cx, cy_base),
-        (cx - int(19 * scale), cy_base - int(4 * scale)),
-        (cx - int(36 * scale), cy_base - int(18 * scale)),
-        (cx - int(42 * scale), cy_base - int(44 * scale)),
-        (cx - int(24 * scale) - sway2 * 0.45 * scale, cy_base - int(74 * scale)),
+        (cx + sway1 * 0.7 * s, cy_base - int(106 * s) - pulse * 5 * s),
+        (cx + int(22 * s) + sway2 * 0.4 * s, cy_base - int(72 * s)),
+        (cx + int(40 * s), cy_base - int(42 * s)),
+        (cx + int(30 * s), cy_base - int(12 * s)),
+        (cx, cy_base - int(2 * s)),
+        (cx - int(30 * s), cy_base - int(12 * s)),
+        (cx - int(40 * s), cy_base - int(42 * s)),
+        (cx - int(22 * s) - sway2 * 0.4 * s, cy_base - int(72 * s)),
     ]
-    d.polygon(outer_pts, fill=(*outer_rgb, 245))
+    d.polygon(outer_pts, fill=(*outer_rgb, 245), outline=(*mid_rgb, 220))
 
-    if side_licks:
-        d.polygon([
-            (cx - int(34 * scale) - sway2 * 0.5, cy_base - int(68 * scale)),
-            (cx - int(22 * scale), cy_base - int(44 * scale)),
-            (cx - int(36 * scale), cy_base - int(22 * scale)),
-            (cx - int(46 * scale), cy_base - int(46 * scale)),
-        ], fill=(*outer_rgb, 215))
-        d.polygon([
-            (cx + int(34 * scale) + sway1 * 0.5, cy_base - int(72 * scale)),
-            (cx + int(46 * scale), cy_base - int(46 * scale)),
-            (cx + int(36 * scale), cy_base - int(22 * scale)),
-            (cx + int(22 * scale), cy_base - int(44 * scale)),
-        ], fill=(*mid_rgb, 215))
+    # Side crystal flame blades
+    d.polygon([
+        (cx - int(46 * s) - sway2 * 0.4, cy_base - int(60 * s)),
+        (cx - int(24 * s), cy_base - int(38 * s)),
+        (cx - int(28 * s), cy_base - int(10 * s)),
+        (cx - int(44 * s), cy_base - int(26 * s)),
+    ], fill=(*outer_rgb, 220), outline=(*core_rgb, 150))
+    d.polygon([
+        (cx + int(46 * s) + sway1 * 0.4, cy_base - int(62 * s)),
+        (cx + int(44 * s), cy_base - int(26 * s)),
+        (cx + int(28 * s), cy_base - int(10 * s)),
+        (cx + int(24 * s), cy_base - int(38 * s)),
+    ], fill=(*mid_rgb, 225), outline=(*core_rgb, 160))
 
+    # Mid faceted layer + left/right specular facet lines
     mid_pts = [
-        (cx + sway2 * 0.6 * scale, cy_base - int(84 * scale) - pulse * 4 * scale),
-        (cx + int(19 * scale) + sway1 * 0.3 * scale, cy_base - int(56 * scale)),
-        (cx + int(27 * scale), cy_base - int(32 * scale)),
-        (cx + int(14 * scale), cy_base - int(8 * scale)),
-        (cx, cy_base - int(4 * scale)),
-        (cx - int(14 * scale), cy_base - int(8 * scale)),
-        (cx - int(27 * scale), cy_base - int(32 * scale)),
-        (cx - int(19 * scale) - sway1 * 0.3 * scale, cy_base - int(56 * scale)),
+        (cx + sway2 * 0.55 * s, cy_base - int(88 * s) - pulse * 3 * s),
+        (cx + int(18 * s) + sway1 * 0.25 * s, cy_base - int(54 * s)),
+        (cx + int(24 * s), cy_base - int(24 * s)),
+        (cx, cy_base - int(4 * s)),
+        (cx - int(24 * s), cy_base - int(24 * s)),
+        (cx - int(18 * s) - sway1 * 0.25 * s, cy_base - int(54 * s)),
     ]
-    d.polygon(mid_pts, fill=(*mid_rgb, 255))
+    d.polygon(mid_pts, fill=(*mid_rgb, 250))
+    # Faceted crystal ridge line
+    d.polygon([
+        (cx + sway2 * 0.55 * s, cy_base - int(88 * s) - pulse * 3 * s),
+        (cx + int(18 * s) + sway1 * 0.25 * s, cy_base - int(54 * s)),
+        (cx, cy_base - int(4 * s)),
+    ], fill=(*core_rgb, 90))
 
+    # White-hot faceted core
     core_pts = [
-        (cx - sway1 * 0.4 * scale, cy_base - int(58 * scale)),
-        (cx + int(13 * scale), cy_base - int(38 * scale)),
-        (cx + int(9 * scale), cy_base - int(16 * scale)),
-        (cx, cy_base - int(10 * scale)),
-        (cx - int(9 * scale), cy_base - int(16 * scale)),
-        (cx - int(13 * scale), cy_base - int(38 * scale)),
+        (cx - sway1 * 0.3 * s, cy_base - int(60 * s)),
+        (cx + int(13 * s), cy_base - int(36 * s)),
+        (cx + int(9 * s), cy_base - int(14 * s)),
+        (cx, cy_base - int(6 * s)),
+        (cx - int(9 * s), cy_base - int(14 * s)),
+        (cx - int(13 * s), cy_base - int(36 * s)),
     ]
     d.polygon(core_pts, fill=(*core_rgb, 255))
 
+    # 4. Front swirling orbital energy rings
+    d.arc([cx - 52 * s, cy_base - 68 * s, cx + 52 * s, cy_base - 14 * s], 5, 175, fill=(*core_rgb, 225), width=max(1, int(2.5 * s)))
+    d.arc([cx - 46 * s, cy_base - 52 * s, cx + 46 * s, cy_base - 4 * s], 10, 170, fill=(*mid_rgb, 185), width=max(1, int(1.8 * s)))
+
+    # 5. Floating crystal shards & starlight sparks
+    for ox, oy, ph, rx, ry in [(-38, -78, 0.0, 4, 8), (40, -72, 2.1, 4, 8), (-46, -24, 1.1, 5, 9), (46, -28, 3.6, 5, 9)]:
+        bob = math.sin(phase_ang + ph) * 4 * s
+        _draw_diamond_shard(d, int(cx + ox * s), int(cy_base + oy * s + bob), max(2, int(rx * s)), max(4, int(ry * s)), mid_rgb, core_rgb, 225)
+    for ox, oy, ph in [(-24, -96, 0.4), (26, -92, 2.5), (0, -112, 1.3)]:
+        sp_a = int(160 + 95 * (0.5 + 0.5 * math.sin(phase_ang * 2 + ph)))
+        sx, sy = int(cx + ox * s), int(cy_base + oy * s)
+        d.line([(sx - int(4 * s), sy), (sx + int(4 * s), sy)], fill=(*core_rgb, sp_a), width=1)
+        d.line([(sx, sy - int(4 * s)), (sx, sy + int(4 * s))], fill=(*core_rgb, sp_a), width=1)
 
 
-
-def _draw_frozen_flame(d: ImageDraw.ImageDraw, cx: int, cy_base: int, scale: float, sway1: float, pulse: float):
+def _draw_frozen_flame(
+    d: ImageDraw.ImageDraw,
+    cx: int,
+    cy_base: int,
+    scale: float,
+    sway1: float,
+    pulse: float,
+    phase_ang: float = 0.0,
+):
     outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
-    shimmer = sway1 * 0.25 * scale
+    s = scale
+    shimmer = sway1 * 0.25 * s
+
+    # Ice holographic pedestal
+    for rx, ry, col, al in [(46 * s, 12 * s, outer_rgb, 185), (34 * s, 8 * s, mid_rgb, 225), (20 * s, 5 * s, core_rgb, 240)]:
+        d.ellipse([cx - rx, cy_base - ry + 2 * s, cx + rx, cy_base + ry + 2 * s], outline=(*col, al), width=max(1, int(2 * s)))
+    d.ellipse([cx - 30 * s, cy_base - 6 * s, cx + 30 * s, cy_base + 7 * s], fill=(*mid_rgb, 70))
+
+    # Jagged frozen ice crystal flame
     outer_pts = [
-        (cx + shimmer, cy_base - int(100 * scale)),
-        (cx + int(24 * scale), cy_base - int(72 * scale)),
-        (cx + int(42 * scale), cy_base - int(44 * scale)),
-        (cx + int(35 * scale), cy_base - int(18 * scale)),
-        (cx + int(18 * scale), cy_base - int(4 * scale)),
-        (cx, cy_base),
-        (cx - int(18 * scale), cy_base - int(4 * scale)),
-        (cx - int(35 * scale), cy_base - int(18 * scale)),
-        (cx - int(42 * scale), cy_base - int(44 * scale)),
-        (cx - int(24 * scale), cy_base - int(72 * scale)),
+        (cx + shimmer, cy_base - int(104 * s)),
+        (cx + int(22 * s), cy_base - int(70 * s)),
+        (cx + int(40 * s), cy_base - int(40 * s)),
+        (cx + int(30 * s), cy_base - int(12 * s)),
+        (cx, cy_base - int(2 * s)),
+        (cx - int(30 * s), cy_base - int(12 * s)),
+        (cx - int(40 * s), cy_base - int(40 * s)),
+        (cx - int(22 * s), cy_base - int(70 * s)),
     ]
-    d.polygon(outer_pts, fill=(*outer_rgb, 240))
-    # Crystal ice shards on sides
-    d.polygon([
-        (cx - int(36 * scale), cy_base - int(66 * scale)),
-        (cx - int(22 * scale), cy_base - int(42 * scale)),
-        (cx - int(34 * scale), cy_base - int(22 * scale)),
-        (cx - int(48 * scale), cy_base - int(44 * scale)),
-    ], fill=(*mid_rgb, 215))
-    d.polygon([
-        (cx + int(36 * scale), cy_base - int(66 * scale)),
-        (cx + int(48 * scale), cy_base - int(44 * scale)),
-        (cx + int(34 * scale), cy_base - int(22 * scale)),
-        (cx + int(22 * scale), cy_base - int(42 * scale)),
-    ], fill=(*mid_rgb, 215))
+    d.polygon(outer_pts, fill=(*outer_rgb, 240), outline=(*core_rgb, 210))
+
+    # Side ice crystal spikes
+    d.polygon([(cx - int(48 * s), cy_base - int(58 * s)), (cx - int(24 * s), cy_base - int(36 * s)), (cx - int(30 * s), cy_base - int(10 * s)), (cx - int(46 * s), cy_base - int(24 * s))], fill=(*mid_rgb, 225), outline=(*core_rgb, 200))
+    d.polygon([(cx + int(48 * s), cy_base - int(58 * s)), (cx + int(46 * s), cy_base - int(24 * s)), (cx + int(30 * s), cy_base - int(10 * s)), (cx + int(24 * s), cy_base - int(36 * s))], fill=(*mid_rgb, 225), outline=(*core_rgb, 200))
 
     mid_pts = [
-        (cx - shimmer * 0.5, cy_base - int(82 * scale)),
-        (cx + int(18 * scale), cy_base - int(54 * scale)),
-        (cx + int(26 * scale), cy_base - int(32 * scale)),
-        (cx + int(14 * scale), cy_base - int(8 * scale)),
-        (cx, cy_base - int(4 * scale)),
-        (cx - int(14 * scale), cy_base - int(8 * scale)),
-        (cx - int(26 * scale), cy_base - int(32 * scale)),
-        (cx - int(18 * scale), cy_base - int(54 * scale)),
+        (cx - shimmer * 0.4, cy_base - int(84 * s)),
+        (cx + int(17 * s), cy_base - int(52 * s)),
+        (cx + int(23 * s), cy_base - int(24 * s)),
+        (cx, cy_base - int(4 * s)),
+        (cx - int(23 * s), cy_base - int(24 * s)),
+        (cx - int(17 * s), cy_base - int(52 * s)),
     ]
     d.polygon(mid_pts, fill=(*mid_rgb, 248))
-
     core_pts = [
-        (cx, cy_base - int(58 * scale)),
-        (cx + int(13 * scale), cy_base - int(38 * scale)),
-        (cx + int(9 * scale), cy_base - int(16 * scale)),
-        (cx, cy_base - int(10 * scale)),
-        (cx - int(9 * scale), cy_base - int(16 * scale)),
-        (cx - int(13 * scale), cy_base - int(38 * scale)),
+        (cx, cy_base - int(60 * s)),
+        (cx + int(12 * s), cy_base - int(36 * s)),
+        (cx + int(9 * s), cy_base - int(14 * s)),
+        (cx, cy_base - int(6 * s)),
+        (cx - int(9 * s), cy_base - int(14 * s)),
+        (cx - int(12 * s), cy_base - int(36 * s)),
     ]
     d.polygon(core_pts, fill=(*core_rgb, int(215 + 40 * pulse)))
+
+    # Frost energy ring & floating ice shards + snowflakes
+    d.arc([cx - 50 * s, cy_base - 64 * s, cx + 50 * s, cy_base - 12 * s], 8, 172, fill=(*core_rgb, 220), width=max(1, int(2 * s)))
+    for ox, oy, ph in [(-38, -78, 0.0), (40, -76, 2.2)]:
+        bob = math.sin(phase_ang + ph) * 3 * s
+        _draw_diamond_shard(d, int(cx + ox * s), int(cy_base + oy * s + bob), max(2, int(4 * s)), max(4, int(8 * s)), mid_rgb, core_rgb, 230)
+    for ox, oy in [(-34, -96), (34, -92)]:
+        _draw_snowflake_star(d, int(cx + ox * s), int(cy_base + oy * s), max(2, int(4 * s)), (240, 252, 255), 220)
 
 
 def _compact_num(val: int) -> str:
