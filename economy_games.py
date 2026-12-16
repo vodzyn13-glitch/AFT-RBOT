@@ -3303,8 +3303,8 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
                 guild_id=gid, timestamp=now_iso
             )
 
-    from streak_emojis import get_fish_rarity_emoji
-    top_preview = ", ".join(f"{get_fish_rarity_emoji(it['rarity'], it['emoji'])} {it['name']} x{it['qty']}" for it in items[:4])
+    from streak_emojis import get_fish_species_emoji
+    top_preview = ", ".join(f"{get_fish_species_emoji(it['key'], it['rarity'], it['emoji'])} {it['name']} x{it['qty']}" for it in items[:4])
     if len(items) > 4:
         top_preview += f" (+{len(items) - 4} jenis lainnya)"
 
@@ -3331,7 +3331,7 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
         prof = _get_or_create_fish_profile(db, uid, now_iso)
         items, total_qty, total_val = get_user_fish_bag_summary(user.id, db=db)
 
-    from streak_emojis import get_fish_rod_emoji, get_fish_rarity_emoji
+    from streak_emojis import get_fish_rod_emoji, get_fish_species_emoji
     rod_key = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
     rod = FISH_RODS[rod_key]
     rod_emo = get_fish_rod_emoji(rod_key, rod["emoji"])
@@ -3347,7 +3347,7 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
     lines = []
     for it in items[:15]:
         rarity_label, _ = FISH_RARITY_LABELS.get(it["rarity"], ("🐟", 0))
-        f_emo = get_fish_rarity_emoji(it["rarity"], it["emoji"])
+        f_emo = get_fish_species_emoji(it["key"], it["rarity"], it["emoji"])
         lines.append(
             f"{f_emo} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}** ({rarity_label})"
         )
@@ -3419,10 +3419,10 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             increment_weekly_contract(user.id, "fish_catches", 1, db=db)
             _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
 
-    from streak_emojis import get_fish_rod_emoji, get_fish_rarity_emoji
+    from streak_emojis import get_fish_rod_emoji, get_fish_species_emoji
     rod = FISH_RODS[rod_key]
     rod_emo = get_fish_rod_emoji(rod_key, rod["emoji"])
-    catch_emo = get_fish_rarity_emoji(catch["rarity"], catch["emoji"])
+    catch_emo = get_fish_species_emoji(catch["key"], catch["rarity"], catch["emoji"])
     rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
     xp_needed = skill_level * 100
     lvl_note = f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else ""
