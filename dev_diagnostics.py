@@ -131,6 +131,8 @@ MEMBER_OPEN_COMMANDS = {
     "sellfish",
     "trade",
     "bio",
+    "badges",
+    "contract",
 }
 
 
