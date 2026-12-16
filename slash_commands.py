@@ -191,6 +191,17 @@ def setup_slash_commands(bot_instance: commands.Bot):
             except discord.HTTPException:
                 pass
             return False
+        if interaction.guild_id and not is_full_feature_enabled(interaction.guild_id) and interaction.user.id != int(OWNER_USER_ID):
+            cmd = interaction.command
+            root_name = (cmd.root_parent.name if getattr(cmd, "root_parent", None) else getattr(cmd, "name", "")).casefold()
+            if root_name and root_name not in STANDARD_ALLOWED_COMMANDS:
+                try:
+                    if not interaction.response.is_done():
+                        g_name = interaction.guild.name if interaction.guild else "Server Ini"
+                        await interaction.response.send_message(embed=make_standard_mode_embed(g_name), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return False
         return True
 
     tree.interaction_check = _global_slash_interaction_check
