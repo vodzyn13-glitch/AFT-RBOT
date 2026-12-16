@@ -4586,18 +4586,29 @@ class TradeFishSelect(discord.ui.Select):
         expected_uid = self.trade_view.user_a.id if self.side == "a" else self.trade_view.user_b.id
         if uid != expected_uid:
             return await interaction.response.send_message("⛔ Pilih menu sesuai sisimu.", ephemeral=True)
+        if self.trade_view.finished:
+            return await interaction.response.send_message("⚠️ Sesi trade sudah selesai.", ephemeral=True)
         val = self.values[0]
-        offer = self.trade_view.offers[self.side]
-        if val == "__reset__":
-            offer["fish"].clear()
-        else:
-            owned_map = {f["key"]: f["qty"] for f in _get_tradable_fish(uid)}
-            cur_qty = offer["fish"].get(val, 0)
-            if cur_qty + 1 > owned_map.get(val, 0):
-                return await interaction.response.send_message("❌ Jumlah ikan di Tas tidak mencukupi lagi.", ephemeral=True)
-            offer["fish"][val] = cur_qty + 1
-        self.trade_view.confirmed = {"a": False, "b": False}
-        await interaction.response.edit_message(embed=self.trade_view.build_embed(), view=self.trade_view)
+        async with self.trade_view._lock:
+            offer = self.trade_view.offers[self.side]
+            if val == "__reset__":
+                offer["fish"].clear()
+                notice = "🔄 Semua ikan di tawaranmu direset."
+            else:
+                owned_map = {f["key"]: f["qty"] for f in _get_tradable_fish(uid)}
+                cur_qty = offer["fish"].get(val, 0)
+                if cur_qty + 1 > owned_map.get(val, 0):
+                    return await interaction.response.send_message("❌ Jumlah ikan di Tas tidak mencukupi lagi.", ephemeral=True)
+                offer["fish"][val] = cur_qty + 1
+                meta = FISH_SPECIES.get(val, {"name": val, "emoji": "🐟"})
+                notice = f"✅ Ditambahkan: **{meta['emoji']} {meta['name']}** (`x{offer['fish'][val]}`)"
+            self.trade_view.confirmed = {"a": False, "b": False}
+            if self.trade_view.message is not None:
+                try:
+                    await self.trade_view.message.edit(embed=self.trade_view.build_embed(), view=self.trade_view)
+                except discord.HTTPException:
+                    pass
+        await interaction.response.edit_message(content=f"{notice}\n*(Panel utama trade sudah diperbarui)*", view=self.view)
 
 
 class TradeShopItemSelect(discord.ui.Select):
@@ -4623,21 +4634,32 @@ class TradeShopItemSelect(discord.ui.Select):
         expected_uid = self.trade_view.user_a.id if self.side == "a" else self.trade_view.user_b.id
         if uid != expected_uid:
             return await interaction.response.send_message("⛔ Pilih menu sesuai sisimu.", ephemeral=True)
+        if self.trade_view.finished:
+            return await interaction.response.send_message("⚠️ Sesi trade sudah selesai.", ephemeral=True)
         val = self.values[0]
-        offer = self.trade_view.offers[self.side]
-        if val == "__reset__":
-            offer["items"].clear()
-        else:
-            pid = int(val)
-            if pid in offer["items"]:
-                offer["items"].pop(pid, None)
+        async with self.trade_view._lock:
+            offer = self.trade_view.offers[self.side]
+            if val == "__reset__":
+                offer["items"].clear()
+                notice = "🔄 Semua item shop di tawaranmu direset."
             else:
-                owned_map = {it["purchase_id"]: it for it in _get_tradable_shop_items(self.trade_view.guild_id, uid)}
-                if pid not in owned_map:
-                    return await interaction.response.send_message("❌ Item sudah tidak aktif atau bukan milikmu.", ephemeral=True)
-                offer["items"][pid] = owned_map[pid]
-        self.trade_view.confirmed = {"a": False, "b": False}
-        await interaction.response.edit_message(embed=self.trade_view.build_embed(), view=self.trade_view)
+                pid = int(val)
+                if pid in offer["items"]:
+                    removed = offer["items"].pop(pid, None)
+                    notice = f"➖ Dihapus dari tawaran: **{removed['name']}**"
+                else:
+                    owned_map = {it["purchase_id"]: it for it in _get_tradable_shop_items(self.trade_view.guild_id, uid)}
+                    if pid not in owned_map:
+                        return await interaction.response.send_message("❌ Item sudah tidak aktif atau bukan milikmu.", ephemeral=True)
+                    offer["items"][pid] = owned_map[pid]
+                    notice = f"✅ Ditambahkan: **{owned_map[pid]['emoji']} {owned_map[pid]['name']}**"
+            self.trade_view.confirmed = {"a": False, "b": False}
+            if self.trade_view.message is not None:
+                try:
+                    await self.trade_view.message.edit(embed=self.trade_view.build_embed(), view=self.trade_view)
+                except discord.HTTPException:
+                    pass
+        await interaction.response.edit_message(content=f"{notice}\n*(Panel utama trade sudah diperbarui)*", view=self.view)
 
 
 class TradePickerEphemeralView(discord.ui.View):
@@ -4652,6 +4674,8 @@ class TradeSessionView(discord.ui.View):
         self.guild_id = guild_id
         self.user_a = user_a
         self.user_b = user_b
+        self.message: discord.Message | None = None
+        self._lock = asyncio.Lock()
         self.offers = {
             "a": {"cash": 0, "fish": {}, "items": {}},
             "b": {"cash": 0, "fish": {}, "items": {}},
@@ -4678,11 +4702,11 @@ class TradeSessionView(discord.ui.View):
             lines.append(f"{meta['emoji']} {meta['name']} (`#{pid}`)")
         if not lines:
             lines.append("*(Belum ada penawaran)*")
-        st = "✅ **Siap / Konfirmasi**" if self.confirmed[side] else "⏳ *Belum Konfirmasi*"
+        st = "✅ **Sudah Konfirmasi**" if self.confirmed[side] else "⏳ *Belum Konfirmasi*"
         lines.append(f"\nStatus: {st}")
         return "\n".join(lines)
 
-    def build_embed(self, completed: bool = False, cancelled_by: str | None = None) -> discord.Embed:
+    def build_embed(self, completed: bool = False, cancelled_by: str | None = None, timed_out: bool = False) -> discord.Embed:
         if completed:
             title = "🤝 TRADE BERHASIL DISELESAIKAN!"
             color = ECON_COLOR_ACCENT
@@ -4691,6 +4715,10 @@ class TradeSessionView(discord.ui.View):
             title = "❌ TRADE DIBATALKAN"
             color = ECON_COLOR_ERROR
             desc = f"{UI_DIVIDER}\nTrade dibatalkan oleh **{cancelled_by}**.\n{UI_DIVIDER}"
+        elif timed_out:
+            title = "⌛ TRADE KEDALUWARSA"
+            color = ECON_COLOR_DARK
+            desc = f"{UI_DIVIDER}\nSesi trade habis waktu karena tidak ada aktivitas.\n{UI_DIVIDER}"
         else:
             title = "⚖️ RUANG TRADE SESAMA USER"
             color = ECON_COLOR_PRIMARY
@@ -4724,6 +4752,11 @@ class TradeSessionView(discord.ui.View):
     async def on_timeout(self):
         if not self.finished:
             self._cleanup()
+            if self.message is not None:
+                try:
+                    await self.message.edit(embed=self.build_embed(timed_out=True), view=self)
+                except discord.HTTPException:
+                    pass
 
     def _execute_atomic_swap(self) -> tuple[bool, str]:
         now_iso = now_utc().isoformat()
@@ -4843,24 +4876,34 @@ class TradeSessionView(discord.ui.View):
         side = self._side_of(interaction.user.id)
         if not side or self.finished:
             return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
-        self.confirmed[side] = not self.confirmed[side]
-        if self.confirmed["a"] and self.confirmed["b"]:
-            ok, msg = self._execute_atomic_swap()
-            if not ok:
-                self.confirmed = {"a": False, "b": False}
-                await interaction.response.edit_message(embed=self.build_embed(), view=self)
-                return await interaction.followup.send(f"❌ Trade gagal: {msg}", ephemeral=True)
-            self._cleanup()
-            return await interaction.response.edit_message(embed=self.build_embed(completed=True), view=self)
-        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+        async with self._lock:
+            if self.finished:
+                return await interaction.response.send_message("⚠️ Sesi trade sudah selesai.", ephemeral=True)
+            if self.confirmed[side]:
+                return await interaction.response.send_message(
+                    "✅ Kamu sudah konfirmasi! Menunggu lawan trade menekan **Konfirmasi Trade**.",
+                    ephemeral=True,
+                )
+            self.confirmed[side] = True
+            if self.confirmed["a"] and self.confirmed["b"]:
+                await interaction.response.defer()
+                ok, msg = await asyncio.to_thread(self._execute_atomic_swap)
+                if not ok:
+                    self.confirmed = {"a": False, "b": False}
+                    await interaction.edit_original_response(embed=self.build_embed(), view=self)
+                    return await interaction.followup.send(f"❌ Trade gagal: {msg}", ephemeral=True)
+                self._cleanup()
+                return await interaction.edit_original_response(embed=self.build_embed(completed=True), view=self)
+            await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     @discord.ui.button(label="Batalkan", emoji="❌", style=discord.ButtonStyle.danger, row=1)
     async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         side = self._side_of(interaction.user.id)
         if not side or self.finished:
             return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
-        self._cleanup()
-        await interaction.response.edit_message(embed=self.build_embed(cancelled_by=interaction.user.display_name), view=self)
+        async with self._lock:
+            self._cleanup()
+            await interaction.response.edit_message(embed=self.build_embed(cancelled_by=interaction.user.display_name), view=self)
 
 
 class TradeRequestView(discord.ui.View):
@@ -4881,6 +4924,7 @@ class TradeRequestView(discord.ui.View):
         _ACTIVE_TRADES.add(self.user_a.id)
         _ACTIVE_TRADES.add(self.user_b.id)
         sess = TradeSessionView(self.guild_id, self.user_a, self.user_b)
+        sess.message = interaction.message
         await interaction.response.edit_message(embed=sess.build_embed(), view=sess)
 
     @discord.ui.button(label="Tolak", emoji="❌", style=discord.ButtonStyle.danger)
