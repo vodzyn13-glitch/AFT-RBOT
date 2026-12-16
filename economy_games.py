@@ -6186,8 +6186,11 @@ async def pass_claim(ctx):
                         """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at)
                         VALUES (?, ?, ?, ?)
                         ON CONFLICT(user_id) DO UPDATE SET
+                            bait_uses = CASE
+                                WHEN fish_shop_buffs.bait_key = excluded.bait_key THEN COALESCE(fish_shop_buffs.bait_uses, 0) + excluded.bait_uses
+                                ELSE excluded.bait_uses
+                            END,
                             bait_key = excluded.bait_key,
-                            bait_uses = fish_shop_buffs.bait_uses + excluded.bait_uses,
                             updated_at = excluded.updated_at""",
                         (uid, t["type"], int(t["amount"]), now_iso),
                     )
