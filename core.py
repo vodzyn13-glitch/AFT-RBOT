@@ -7225,6 +7225,11 @@ def generate_museum_card_png(
             "narwhal es": "frost_narwhal",
             "naga laut mini": "sea_dragon",
             "hydra samudra": "crimson_hydra",
+            "mahkota poseidon": "poseidon_crown",
+            "leviathan abyss": "abyss_leviathan",
+            "mutiara void": "void_pearl",
+            "kraken emas": "golden_kraken",
+            "koi phoenix kosmik": "celestial_phoenix_fish",
         }
         base_dir = os.path.dirname(os.path.abspath(__file__))
         art_dirs = [
@@ -7232,6 +7237,7 @@ def generate_museum_card_png(
             os.path.join(base_dir, "assets", "legend_fish"),
             os.path.join(base_dir, "assets", "rare_fish"),
             os.path.join(base_dir, "assets", "epic_fish"),
+            os.path.join(base_dir, "assets", "mythic_fish"),
         ]
 
         for idx, it in enumerate(top6):
