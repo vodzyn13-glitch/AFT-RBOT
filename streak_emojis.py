@@ -1696,7 +1696,7 @@ def render_universal_podium_gif_sync(
         (1, 148, 266, 198, "2", (155, 165, 185), (185, 195, 215)),
         (0, W // 2, 232, 214, "1", (215, 175, 75), (255, 210, 75)),
         (2, W - 148, 282, 198, "3", (175, 105, 65), (215, 130, 80)),
-    ]
+]
 
     badge_spots = []
     for entry_idx, cx, by, bw, num_str, num_col, top_col in slots:
@@ -2446,8 +2446,9 @@ def render_fish_catch_card_png(
     avatar_bytes: bytes | None = None,
     species_key: str | None = None,
 ) -> io.BytesIO:
-    """Render kartu tangkapan langka (Rare / Epic / Mythic) 760x240 PNG."""
-    W, H = 760, 240
+    """Render kartu tangkapan langka (Rare / Epic / Mythic / Legendary) 780x240 PNG dengan artwork museum."""
+    import os
+    W, H = 780, 240
     palette = {
         "rare": ((168, 85, 247, 255), "RARE CATCH"),
         "epic": ((249, 115, 22, 255), "EPIC CATCH"),
@@ -2458,34 +2459,68 @@ def render_fish_catch_card_png(
 
     img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((14, 14, W - 14, H - 14), radius=16, fill=(17, 24, 42, 255), outline=accent, width=3)
+    d.rounded_rectangle((12, 12, W - 12, H - 12), radius=18, fill=(15, 22, 40, 255), outline=accent, width=3)
 
-    av_size = 104
-    d.ellipse((38, 54, 38 + av_size + 8, 54 + av_size + 8), fill=(12, 22, 46, 255), outline=accent, width=3)
+    # Cari artwork PNG museum (root maupun subfolder assets/*)
+    art_path = ""
     if species_key:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        for folder in (
+            base_dir,
+            os.path.join(base_dir, "assets", "legend_fish"),
+            os.path.join(base_dir, "assets", "rare_fish"),
+            os.path.join(base_dir, "assets", "epic_fish"),
+            os.path.join(base_dir, "assets", "mythic_fish"),
+        ):
+            cand = os.path.join(folder, f"{species_key}.png")
+            if os.path.isfile(cand):
+                art_path = cand
+                break
+
+    text_x = 318
+    if art_path:
         try:
-            sp_gif = render_fish_species_emoji_gif(species_key, size=64)
-            sp_im = Image.open(io.BytesIO(sp_gif)).convert("RGBA")
-            sp_im = sp_im.resize((92, 92), Image.Resampling.LANCZOS)
-            img.paste(sp_im, (42 + (av_size - 92) // 2, 58 + (av_size - 92) // 2), sp_im)
+            cw, ch = 264, 186
+            ax0, ay0 = 28, 27
+            art_im = Image.open(art_path).convert("RGBA").resize((cw, ch), Image.Resampling.LANCZOS)
+            c = 12
+            poly = [
+                (c, 0), (cw - c, 0), (cw, c), (cw, ch - c),
+                (cw - c, ch), (c, ch), (0, ch - c), (0, c),
+            ]
+            mask = Image.new("L", (cw, ch), 0)
+            ImageDraw.Draw(mask).polygon(poly, fill=255)
+            img.paste(art_im, (ax0, ay0), mask)
         except Exception:
+            art_path = ""
+
+    if not art_path:
+        text_x = 176
+        av_size = 104
+        d.ellipse((38, 54, 38 + av_size + 8, 54 + av_size + 8), fill=(12, 22, 46, 255), outline=accent, width=3)
+        if species_key:
+            try:
+                sp_gif = render_fish_species_emoji_gif(species_key, size=64)
+                sp_im = Image.open(io.BytesIO(sp_gif)).convert("RGBA").resize((92, 92), Image.Resampling.LANCZOS)
+                img.paste(sp_im, (42 + (av_size - 92) // 2, 58 + (av_size - 92) // 2), sp_im)
+            except Exception:
+                av = _make_circular_avatar(avatar_bytes, av_size)
+                img.paste(av, (42, 58), av)
+        else:
             av = _make_circular_avatar(avatar_bytes, av_size)
             img.paste(av, (42, 58), av)
-    else:
-        av = _make_circular_avatar(avatar_bytes, av_size)
-        img.paste(av, (42, 58), av)
 
-    f_xl = _load_pil_font(28, bold=True)
+    f_xl = _load_pil_font(26, bold=True)
     f_md = _load_pil_font(16, bold=True)
     f_sm = _load_pil_font(13, bold=False)
 
-    d.rounded_rectangle((176, 34, 330, 62), radius=12, fill=accent)
-    d.text((190, 41), tag, font=f_sm, fill=(10, 15, 28, 255))
+    d.rounded_rectangle((text_x, 34, text_x + 158, 62), radius=12, fill=accent)
+    d.text((text_x + 14, 41), tag, font=f_sm, fill=(10, 15, 28, 255))
 
-    d.text((176, 76), fish_name[:28], font=f_xl, fill=(248, 250, 252, 255))
-    d.text((176, 118), f"Nilai Jual Shop: {sell_price_str}", font=f_md, fill=(34, 197, 94, 255))
-    d.text((176, 152), f"Pemancing: {angler_name[:22]}  •  Joran: {rod_name}  •  Skill Lv.{skill_level}", font=f_sm, fill=(148, 163, 184, 255))
-    d.text((176, 184), "Jual hasil tangkapan khusus ke Shop (!shop sell)", font=f_sm, fill=(100, 116, 139, 255))
+    d.text((text_x, 76), fish_name[:26], font=f_xl, fill=(248, 250, 252, 255))
+    d.text((text_x, 118), f"Nilai Jual Shop: {sell_price_str}", font=f_md, fill=(34, 197, 94, 255))
+    d.text((text_x, 152), f"Pemancing: {angler_name[:20]}  •  {rod_name}", font=f_sm, fill=(148, 163, 184, 255))
+    d.text((text_x, 178), f"Fishing Skill Lv.{skill_level}  •  Pajang di !museum atau !shop sell", font=f_sm, fill=(100, 116, 139, 255))
 
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="PNG")
