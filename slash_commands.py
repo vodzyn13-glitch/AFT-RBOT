@@ -949,6 +949,17 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_stock_market(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "stock")
 
+    @stock_group.command(name="chart", description="Lihat grafik pergerakan harga saham real-time")
+    @app_commands.describe(kode="Kode saham yang ingin dilihat grafiknya")
+    @app_commands.choices(kode=[
+        app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
+        app_commands.Choice(name="VOX — Vox Voice Corp", value="VOX"),
+        app_commands.Choice(name="CHAOS — Chaos Gaming Ltd", value="CHAOS"),
+        app_commands.Choice(name="LOVE — Eternal Ring Co.", value="LOVE"),
+    ])
+    async def slash_stock_chart(interaction: discord.Interaction, kode: str = "AETH"):
+        await _run_prefix_command(interaction, "stock chart", kode)
+
     @stock_group.command(name="buy", description="Beli lembar saham")
     @app_commands.describe(kode="Kode saham", jumlah="Jumlah lembar saham")
     @app_commands.choices(kode=[
@@ -1124,5 +1135,30 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @app_commands.describe(member="Member yang ingin diaudit (opsional)")
     async def slash_audit(interaction: discord.Interaction, member: discord.Member | None = None):
         await _run_prefix_command(interaction, "audit", member)
+
+    @tree.command(name="rep", description="Berikan +1 Reputasi harian kepada member lain")
+    @app_commands.describe(member="Member yang ingin diberi reputasi", catatan="Catatan singkat (opsional)")
+    async def slash_rep(interaction: discord.Interaction, member: discord.Member, catatan: str | None = None):
+        if catatan:
+            await _run_prefix_command(interaction, "rep", member, catatan)
+        else:
+            await _run_prefix_command(interaction, "rep", member)
+
+    @tree.command(name="boss", description="Panggil atau ikuti World Boss Raid Laut co-op di channel ini")
+    async def slash_boss(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "boss")
+
+    turnamen_group = app_commands.Group(name="turnamen", description="Turnamen Mancing Server berhadiah AETH Cash")
+
+    @turnamen_group.command(name="info", description="Lihat klasemen turnamen mancing aktif atau Hall of Fame")
+    async def slash_turnamen_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "turnamen")
+
+    @turnamen_group.command(name="start", description="[Admin/Dev] Mulai Turnamen Mancing Server")
+    @app_commands.describe(durasi_menit="Durasi turnamen dalam menit (5-180, default 15)", hadiah="Total prize pool AETH Cash (default 50000)")
+    async def slash_turnamen_start(interaction: discord.Interaction, durasi_menit: int = 15, hadiah: int = 50000):
+        await _run_prefix_command(interaction, "turnamen start", durasi_menit, hadiah)
+
+    tree.add_command(turnamen_group)
 
     logger.info("Slash commands registered onto bot.tree")
