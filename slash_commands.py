@@ -1161,4 +1161,51 @@ def setup_slash_commands(bot_instance: commands.Bot):
 
     tree.add_command(turnamen_group)
 
+    clan_group = app_commands.Group(name="clan", description="Sistem Clan / Guild Server AETH")
+
+    @clan_group.command(name="info", description="Lihat info Clan kamu atau cara bergabung")
+    async def slash_clan_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "clan")
+
+    @clan_group.command(name="create", description="Buat Clan baru (biaya 15.000 AETH)")
+    @app_commands.describe(tag="TAG Clan 2-5 huruf/angka", nama="Nama Clan")
+    async def slash_clan_create(interaction: discord.Interaction, tag: str, nama: str):
+        await _run_prefix_command(interaction, "clan create", tag, nama)
+
+    @clan_group.command(name="join", description="Gabung ke Clan yang sudah ada")
+    @app_commands.describe(tag="TAG Clan yang ingin dimasuki")
+    async def slash_clan_join(interaction: discord.Interaction, tag: str):
+        await _run_prefix_command(interaction, "clan join", tag)
+
+    @clan_group.command(name="leave", description="Keluar dari Clan saat ini")
+    async def slash_clan_leave(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "clan leave")
+
+    @clan_group.command(name="deposit", description="Setor AETH Cash ke Brankas Clan")
+    @app_commands.describe(jumlah="Jumlah AETH Cash (maks 80.000)")
+    async def slash_clan_deposit(interaction: discord.Interaction, jumlah: int):
+        await _run_prefix_command(interaction, "clan deposit", jumlah)
+
+    @clan_group.command(name="top", description="Lihat Leaderboard Clan terkuat di server")
+    async def slash_clan_top(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "clan top")
+
+    tree.add_command(clan_group)
+
+    pass_group = app_commands.Group(name="pass", description="Season Pass Bulanan AETH")
+
+    @pass_group.command(name="info", description="Lihat progres & daftar hadiah Season Pass bulan ini")
+    async def slash_pass_info(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "pass")
+
+    @pass_group.command(name="claim", description="Klaim hadiah Season Pass yang sudah terbuka")
+    async def slash_pass_claim(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "pass claim")
+
+    tree.add_command(pass_group)
+
+    @tree.command(name="records", description="Lihat Papan Rekor tertinggi di server")
+    async def slash_records(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "records")
+
     logger.info("Slash commands registered onto bot.tree")
