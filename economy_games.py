@@ -610,10 +610,50 @@ async def shop_command(ctx):
     await ctx.send(embed=embed, view=view)
 
 
-@shop_command.command(name="sell", aliases=["jual", "fish", "ikan"])
+@shop_command.command(name="sell", aliases=["jual"])
 async def shop_sell_command(ctx):
     """Jual seluruh hasil pancing di tas ke AETH Cash Shop."""
     await _handle_sell_fish_to_shop(ctx)
+
+
+@shop_command.command(name="tas", aliases=["bag", "ikan"])
+async def shop_bag_command(ctx):
+    """Buka halaman Tas Ikan di AETH Shop."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
+    embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_bag")
+    view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_bag")
+    await ctx.send(embed=embed, view=view)
+
+
+@shop_command.command(name="joran", aliases=["rod", "rods"])
+async def shop_rods_command(ctx):
+    """Buka halaman Toko Joran Pancing di AETH Shop."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
+    embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_rods")
+    view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_rods")
+    await ctx.send(embed=embed, view=view)
+
+
+@shop_command.command(name="umpan", aliases=["bait", "fish"])
+async def shop_fish_command(ctx):
+    """Buka halaman Umpan & Buff Mancing di AETH Shop."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
+    embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish")
+    view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish")
+    await ctx.send(embed=embed, view=view)
+
+
+@shop_command.command(name="harga", aliases=["prices", "price"])
+async def shop_prices_command(ctx):
+    """Buka halaman Daftar Harga Ikan di AETH Shop."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
+    embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_prices")
+    view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_prices")
+    await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="sellfish", aliases=["jualikan"])
@@ -3393,7 +3433,8 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
 
     if not items:
         desc = (
-            f"Joran: {rod_emo} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
+            f"Joran: {rod_emo} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n"
+            f"{UI_DIVIDER}\n"
             "Tas ikan masih kosong. Ketik `!fish` untuk mulai memancing!"
         )
         return make_econ_embed(f"🎒 TAS IKAN • {user.display_name}", desc, color=ECON_COLOR_DARK)
@@ -3411,9 +3452,10 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
     embed = make_econ_embed(
         f"🎒 TAS IKAN • {user.display_name}",
         (
-            f"Joran: {rod_emo} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
+            f"Joran: {rod_emo} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n"
+            f"{UI_DIVIDER}\n"
             + "\n".join(lines)
-            + "\n\n💡 *Hasil tangkapan hanya bisa dijual ke Shop melalui `!shop sell` atau `!fish sell`.*"
+            + f"\n{UI_DIVIDER}\n💡 *Hasil tangkapan bisa dijual lewat `!shop tas`, `!shop sell`, atau `!fish sell`.*"
         ),
         color=ECON_COLOR_PRIMARY,
     )
@@ -3447,13 +3489,29 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 elapsed = (now - last_at).total_seconds()
                 if elapsed < FISH_COOLDOWN_SECONDS:
                     rem = max(1, int(FISH_COOLDOWN_SECONDS - elapsed))
+                    if is_inter:
+                        just_locked, strikes, lock_sec = record_user_spam_touch(user.id)
+                        if just_locked:
+                            return await target_ctx_or_interaction.response.send_message(
+                                embed=make_spam_lock_embed(lock_sec, strikes_hit=True),
+                                ephemeral=True,
+                            )
+                        warn_note = (
+                            f"\n\n⚠️ *Peringatan Anti-Spam: `{strikes}/{SPAM_LOCK_THRESHOLD}` "
+                            "(20x klik saat cooldown = kunci akses 5 menit)*"
+                            if strikes > 0 else ""
+                        )
+                        cd_embed = make_econ_embed(
+                            "⏳ COOLDOWN MEMANCING",
+                            f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.{warn_note}",
+                            color=ECON_COLOR_DARK,
+                        )
+                        return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
                     cd_embed = make_econ_embed(
                         "⏳ COOLDOWN MEMANCING",
                         f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
                         color=ECON_COLOR_DARK,
                     )
-                    if is_inter:
-                        return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
                     return await target_ctx_or_interaction.send(embed=cd_embed)
 
             if daily_casts >= FISH_DAILY_CAST_LIMIT:
@@ -3708,6 +3766,10 @@ async def _handle_repair_fish_rod(target_ctx_or_interaction, ephemeral: bool = F
         await target_ctx_or_interaction.send(embed=rep_embed)
 
 
+_FISH_TOUCH_GUARD: dict[int, float] = {}
+_FISH_TOUCH_WARNED: dict[int, float] = {}
+
+
 class FishView(discord.ui.View):
     def __init__(self, author_id: int):
         super().__init__(timeout=180)
@@ -3719,6 +3781,28 @@ class FishView(discord.ui.View):
                 "Gunakan `!fish` sendiri untuk memancing!", ephemeral=True
             )
             return False
+        uid = interaction.user.id
+        now_m = time.monotonic()
+        last_touch = _FISH_TOUCH_GUARD.get(uid, 0.0)
+        if get_user_lock(uid).locked() or (now_m - last_touch) < 1.5:
+            _FISH_TOUCH_GUARD[uid] = now_m
+            just_locked, strikes, lock_sec = record_user_spam_touch(uid)
+            if just_locked:
+                await interaction.response.send_message(
+                    embed=make_spam_lock_embed(lock_sec, strikes_hit=True),
+                    ephemeral=True,
+                )
+                return False
+            if (now_m - _FISH_TOUCH_WARNED.get(uid, 0.0)) >= 2.0:
+                _FISH_TOUCH_WARNED[uid] = now_m
+                await interaction.response.send_message(
+                    f"⏳ Tahan sebentar! Jangan spam klik tombol mancing. *(Peringatan `{strikes}/{SPAM_LOCK_THRESHOLD}`)*",
+                    ephemeral=True,
+                )
+            else:
+                await interaction.response.defer(ephemeral=True)
+            return False
+        _FISH_TOUCH_GUARD[uid] = now_m
         return True
 
     @discord.ui.button(label="Mancing Lagi", style=discord.ButtonStyle.primary, emoji="🎣")
