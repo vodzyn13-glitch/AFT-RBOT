@@ -839,9 +839,11 @@ async def coinflip(ctx, pilihan: str = None, taruhan: str = None):
     )
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     cf_frames = [
-        make_econ_embed("🪙 COINFLIP", f"**{ctx.author.display_name}** melempar koin dengan taruhan **{format_cash(bet)}**...\n\n🔄 `Koin berputar di udara...`", ECON_COLOR_PRIMARY),
+        (0.32, make_econ_embed("🪙 COINFLIP", f"**{ctx.author.display_name}** melempar koin • Taruhan: **{format_cash(bet)}**\n\n```\n  ╭──────────╮\n  │ 🪙 HEADS │  💨 Terbang ke atas...\n  ╰──────────╯\n```", ECON_COLOR_PRIMARY)),
+        (0.38, make_econ_embed("🪙 COINFLIP", f"**{ctx.author.display_name}** melempar koin • Taruhan: **{format_cash(bet)}**\n\n```\n  ╭──────────╮\n  │ 🪙 TAILS │  🌀 Berputar cepat...\n  ╰──────────╯\n```", ECON_COLOR_PRIMARY)),
+        (0.45, make_econ_embed("🪙 COINFLIP", f"**{ctx.author.display_name}** melempar koin • Taruhan: **{format_cash(bet)}**\n\n```\n  ╭──────────╮\n  │ 🪙  ...  │  ⏳ Hampir mendarat...\n  ╰──────────╯\n```", ECON_COLOR_PRIMARY)),
     ]
-    await _animate_embed_frames(ctx, cf_frames, embed, delay=0.35)
+    await _animate_embed_frames(ctx, cf_frames, embed)
 
 
 @bot.command(name="dice")
@@ -899,11 +901,14 @@ async def dice(ctx, angka: str = None, taruhan: str = None):
         color=color
     )
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
-    r_d1 = SECURE_RNG.randint(1, 6)
+    _dice_faces = {1: "⚀", 2: "⚁", 3: "⚂", 4: "⚃", 5: "⚄", 6: "⚅"}
+    r_d1, r_d2, r_d3 = SECURE_RNG.randint(1, 6), SECURE_RNG.randint(1, 6), SECURE_RNG.randint(1, 6)
     dice_frames = [
-        make_econ_embed("🎲 DICE", f"**{ctx.author.display_name}** mengocok dadu (Tebakan: **{angka}**) | Taruhan: **{format_cash(bet)}**\n\n🎲 `[ {r_d1} ]` `Menggulir...`", ECON_COLOR_PRIMARY),
+        (0.30, make_econ_embed("🎲 DICE", f"**{ctx.author.display_name}** mengocok dadu (Tebakan: **{angka}**) | Taruhan: **{format_cash(bet)}**\n\n```\n  🥤 Kocok di cup: [ {_dice_faces[r_d1]} ]\n```", ECON_COLOR_PRIMARY)),
+        (0.38, make_econ_embed("🎲 DICE", f"**{ctx.author.display_name}** melempar dadu (Tebakan: **{angka}**) | Taruhan: **{format_cash(bet)}**\n\n```\n  🎲 Menggelinding: [ {_dice_faces[r_d2]} ] ➜ [ {_dice_faces[r_d3]} ]\n```", ECON_COLOR_PRIMARY)),
+        (0.46, make_econ_embed("🎲 DICE", f"**{ctx.author.display_name}** (Tebakan: **{angka}**) | Taruhan: **{format_cash(bet)}**\n\n```\n  ⏳ Dadu melambat... [ 🎲 ]\n```", ECON_COLOR_PRIMARY)),
     ]
-    await _animate_embed_frames(ctx, dice_frames, embed, delay=0.35)
+    await _animate_embed_frames(ctx, dice_frames, embed)
 
 
 ROULETTE_RED = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
@@ -996,9 +1001,11 @@ async def roulette(ctx, warna: str = None, taruhan: str = None):
     )
     embed.add_field(name="💳 Wallet", value=f"**{format_cash(wallet_after)}**", inline=True)
     rl_frames = [
-        make_econ_embed("🎡 ROULETTE", f"**{ctx.author.display_name}** memutar roda ({choice.upper()}) | Taruhan: **{format_cash(bet)}**\n\n🔴 `7` ➜ ⚫ `24` ➜ 🟢 `0` ➜ `{landed_icon} ...`", ECON_COLOR_PRIMARY),
+        (0.32, make_econ_embed("🎡 ROULETTE", f"**{ctx.author.display_name}** memutar roda ({choice.upper()}) | Taruhan: **{format_cash(bet)}**\n\n`[ 🔴 7 ] ── [ ⚫ 24 ] ── [ 🟢 0 ] ── [ 🔴 19 ]`\n🌀 `Bola meluncur cepat...`", ECON_COLOR_PRIMARY)),
+        (0.40, make_econ_embed("🎡 ROULETTE", f"**{ctx.author.display_name}** ({choice.upper()}) | Taruhan: **{format_cash(bet)}**\n\n`[ ⚫ 11 ] ── [ 🔴 32 ] ── [ ⚫ 15 ] ── [ 🔴 9 ]`\n⚪ `Bola memantul di papan...`", ECON_COLOR_PRIMARY)),
+        (0.48, make_econ_embed("🎡 ROULETTE", f"**{ctx.author.display_name}** ({choice.upper()}) | Taruhan: **{format_cash(bet)}**\n\n`▶ [ {landed_icon} ... ] ◀`\n⏳ `Roda mulai berhenti...`", ECON_COLOR_PRIMARY)),
     ]
-    await _animate_embed_frames(ctx, rl_frames, embed, delay=0.4)
+    await _animate_embed_frames(ctx, rl_frames, embed)
 
 
 SLOT_SYMBOLS = ["🍒", "🍋", "🍇", "🍉", "🥕"]
@@ -1362,14 +1369,22 @@ async def blackjack(ctx, taruhan: str):
             dealer_up=dealer_up,
         )
 
+        deal_embed = make_econ_embed(
+            "🃏 BLACKJACK • MEMBAGIKAN KARTU",
+            f"**{ctx.author.display_name}** memasang taruhan **{format_cash(bet)}**...\n\n```\nDealer: [ 🂠 ] [ 🂠 ]\nKamu  : [ 🂠 ] [ 🂠 ]\n```\n🔄 `Mengocok & membagikan kartu...`",
+            color=ECON_COLOR_PRIMARY,
+        )
+        msg = await _send_with_games_gif(ctx, deal_embed)
+        await asyncio.sleep(0.45)
+
         if bj_hand_value(player_hand) == 21:
             dealer_hand, outcome = bj_resolve_dealer_hand(dealer_up, deck, 21, target_win)
-            msg = await _send_with_games_gif(ctx, view.build_playing_embed())
+            await msg.edit(embed=view.build_playing_embed())
             view.message = msg
             await view.finalize(None, dealer_hand, outcome, "Natural **21**!")
             return
 
-        msg = await _send_with_games_gif(ctx, view.build_playing_embed(), view=view)
+        await msg.edit(embed=view.build_playing_embed(), view=view)
         view.message = msg
     except Exception:
         _active_games.discard(ctx.author.id)
@@ -2732,7 +2747,9 @@ async def spin_command(ctx):
             )
 
     frames = [
-        make_econ_embed("🎡 RODA HOKI HARIAN", f"**{ctx.author.display_name}** memutar roda...\n\n🪙 `1.000` ➜ 💰 `5.000` ➜ 👑 `50.000` ➜ ...", ECON_COLOR_PRIMARY),
+        (0.32, make_econ_embed("🎡 RODA HOKI HARIAN", f"**{ctx.author.display_name}** menarik tuas roda...\n\n```\n        ▼\n[ 🪙 1.000 | 💰 5.000 | 💎 15.000 ]\n```\n🌀 `Berputar kencang...`", ECON_COLOR_PRIMARY)),
+        (0.40, make_econ_embed("🎡 RODA HOKI HARIAN", f"**{ctx.author.display_name}** memutar roda...\n\n```\n        ▼\n[ 🎁 2.500 | ⚡ 10.000 | 👑 50.000 ]\n```\n⏳ `Putaran melambat...`", ECON_COLOR_PRIMARY)),
+        (0.50, make_econ_embed("🎡 RODA HOKI HARIAN", f"**{ctx.author.display_name}** memutar roda...\n\n```\n        ▼\n[ ... | {won_label} | ... ]\n```\n✨ `Hampir berhenti!`", ECON_COLOR_PRIMARY)),
     ]
     final_embed = make_econ_embed(
         f"🎡 RODA HOKI • {won_label}",
@@ -4186,3 +4203,724 @@ async def contract_cmd(ctx):
     """Lihat & klaim misi kontrak mingguan (Weekly Hunting Contracts)."""
     embed, _ = _build_contract_embed(ctx.author)
     await ctx.send(embed=embed, view=ContractView(ctx.author.id))
+
+
+
+# =========================================
+# MUSEUM PRIBADI KOLEKSI IKAN LANGKA
+# =========================================
+
+MUSEUM_MAX_SLOTS = 25
+_MUSEUM_RARITY_ORDER = ["legendary", "mythic", "epic", "rare", "uncommon", "common", "trash"]
+
+
+def _get_museum_items(db, uid: str) -> list[dict]:
+    rows = db.execute(
+        "SELECT fish_key, qty, added_at FROM user_fish_museum WHERE user_id = ? AND qty > 0",
+        (str(uid),),
+    ).fetchall()
+    items = []
+    for r in rows:
+        fkey = r["fish_key"]
+        meta = FISH_SPECIES.get(fkey)
+        if not meta:
+            continue
+        items.append({
+            "key": fkey,
+            "qty": int(r["qty"]),
+            "name": meta["name"],
+            "emoji": meta["emoji"],
+            "rarity": meta["rarity"],
+            "price": int(meta["price"]),
+            "added_at": r["added_at"],
+        })
+    items.sort(
+        key=lambda x: (
+            _MUSEUM_RARITY_ORDER.index(x["rarity"]) if x["rarity"] in _MUSEUM_RARITY_ORDER else 99,
+            -x["price"],
+            x["name"],
+        )
+    )
+    return items
+
+
+def _move_fish_to_museum(uid: str, fish_key: str) -> tuple[bool, str]:
+    meta = FISH_SPECIES.get(fish_key)
+    if not meta:
+        return False, "Jenis ikan tidak valid."
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        row = db.execute(
+            "SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?",
+            (str(uid), fish_key),
+        ).fetchone()
+        if not row or int(row["qty"]) < 1:
+            return False, f"Kamu tidak punya **{meta['emoji']} {meta['name']}** di Tas Ikan."
+        tot_row = db.execute(
+            "SELECT COALESCE(SUM(qty), 0) AS total FROM user_fish_museum WHERE user_id = ?",
+            (str(uid),),
+        ).fetchone()
+        if int(tot_row["total"] or 0) >= MUSEUM_MAX_SLOTS:
+            return False, f"Museum penuh! Maksimal **{MUSEUM_MAX_SLOTS} ikan** dipajang (tarik salah satu dulu)."
+        new_inv = int(row["qty"]) - 1
+        if new_inv <= 0:
+            db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (str(uid), fish_key))
+        else:
+            db.execute(
+                "UPDATE fish_inventory SET qty = ?, updated_at = ? WHERE user_id = ? AND fish_key = ?",
+                (new_inv, now_iso, str(uid), fish_key),
+            )
+        db.execute(
+            """INSERT INTO user_fish_museum (user_id, fish_key, qty, added_at)
+               VALUES (?, ?, 1, ?)
+               ON CONFLICT(user_id, fish_key) DO UPDATE SET
+               qty = user_fish_museum.qty + 1,
+               added_at = excluded.added_at""",
+            (str(uid), fish_key, now_iso),
+        )
+    return True, f"🖼️ **{meta['emoji']} {meta['name']}** berhasil dipajang di Museum Pribadimu!"
+
+
+def _remove_fish_from_museum(uid: str, fish_key: str) -> tuple[bool, str]:
+    meta = FISH_SPECIES.get(fish_key)
+    if not meta:
+        return False, "Jenis ikan tidak valid."
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        row = db.execute(
+            "SELECT qty FROM user_fish_museum WHERE user_id = ? AND fish_key = ?",
+            (str(uid), fish_key),
+        ).fetchone()
+        if not row or int(row["qty"]) < 1:
+            return False, f"Ikan **{meta['emoji']} {meta['name']}** tidak ada di Museum."
+        new_mus = int(row["qty"]) - 1
+        if new_mus <= 0:
+            db.execute("DELETE FROM user_fish_museum WHERE user_id = ? AND fish_key = ?", (str(uid), fish_key))
+        else:
+            db.execute(
+                "UPDATE user_fish_museum SET qty = ? WHERE user_id = ? AND fish_key = ?",
+                (new_mus, str(uid), fish_key),
+            )
+        db.execute(
+            """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+               VALUES (?, ?, 1, ?)
+               ON CONFLICT(user_id, fish_key) DO UPDATE SET
+               qty = fish_inventory.qty + 1,
+               updated_at = excluded.updated_at""",
+            (str(uid), fish_key, now_iso),
+        )
+    return True, f"📦 **{meta['emoji']} {meta['name']}** dikembalikan ke Tas Ikanmu!"
+
+
+def _build_museum_embed(target_user: discord.abc.User, is_owner: bool = True) -> discord.Embed:
+    with get_db() as db:
+        items = _get_museum_items(db, str(target_user.id))
+
+    total_qty = sum(it["qty"] for it in items)
+    total_val = sum(it["qty"] * it["price"] for it in items)
+    unique_cnt = len(items)
+
+    embed = make_econ_embed(
+        f"🏛️ MUSEUM IKAN • {discord.utils.escape_markdown(target_user.display_name)}",
+        (
+            f"{UI_DIVIDER}\n"
+            f"🖼️ **Slot Terisi:** `{total_qty}/{MUSEUM_MAX_SLOTS}` ikan (`{unique_cnt}` spesies)\n"
+            f"💎 **Total Nilai Koleksi:** `{format_cash(total_val)}`\n"
+            f"{UI_DIVIDER}"
+        ),
+        color=discord.Color.from_rgb(245, 158, 11),
+    )
+    if target_user.display_avatar:
+        embed.set_thumbnail(url=target_user.display_avatar.url)
+
+    if not items:
+        hint = (
+            "Pilih ikan dari menu **Pajang Ikan dari Tas** di bawah untuk memamerkan tangkapan langkamu!"
+            if is_owner else
+            "User ini belum memajang ikan di Museum Pribadinya."
+        )
+        embed.add_field(name="📭 Etalase Masih Kosong", value=hint, inline=False)
+    else:
+        grouped: dict[str, list[str]] = {}
+        for it in items:
+            r_label = FISH_RARITY_LABELS.get(it["rarity"], (it["rarity"].title(), 0))[0]
+            grouped.setdefault(it["rarity"], []).append(
+                f"{it['emoji']} **{it['name']}** `x{it['qty']}` • `{format_cash(it['price'])}`"
+            )
+        for rkey in _MUSEUM_RARITY_ORDER:
+            if rkey in grouped:
+                r_label = FISH_RARITY_LABELS.get(rkey, (rkey.title(), 0))[0]
+                embed.add_field(
+                    name=f"{r_label}",
+                    value="\n".join(grouped[rkey][:8]),
+                    inline=False,
+                )
+    embed.set_footer(text="ΛΞTHERBØT • Museum Koleksi Ikan Pribadi")
+    return embed
+
+
+class MuseumDepositSelect(discord.ui.Select):
+    def __init__(self, uid: int, bag_items: list[dict]):
+        options = []
+        for it in bag_items[:25]:
+            r_label = FISH_RARITY_LABELS.get(it["rarity"], (it["rarity"], 0))[0]
+            options.append(
+                discord.SelectOption(
+                    label=f"{it['name']} (Tas: x{it['qty']})"[:100],
+                    value=it["key"],
+                    description=f"{r_label} • Nilai {format_cash(it['price'])}"[:100],
+                    emoji=it["emoji"],
+                )
+            )
+        if not options:
+            options.append(discord.SelectOption(label="Tas Ikan kosong", value="__empty__"))
+        super().__init__(
+            placeholder="🖼️ Pilih ikan dari Tas untuk dipajang...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=(len(bag_items) == 0),
+            row=0,
+        )
+        self.owner_id = uid
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("⛔ Ini Museum milik orang lain.", ephemeral=True)
+        val = self.values[0]
+        if val == "__empty__":
+            return await interaction.response.send_message("Tas Ikanmu kosong!", ephemeral=True)
+        ok, msg = _move_fish_to_museum(str(self.owner_id), val)
+        new_view = FishMuseumView(interaction.user, is_owner=True)
+        embed = _build_museum_embed(interaction.user, is_owner=True)
+        await interaction.response.edit_message(embed=embed, view=new_view)
+        await interaction.followup.send(msg, ephemeral=True)
+
+
+class MuseumWithdrawSelect(discord.ui.Select):
+    def __init__(self, uid: int, museum_items: list[dict]):
+        options = []
+        for it in museum_items[:25]:
+            r_label = FISH_RARITY_LABELS.get(it["rarity"], (it["rarity"], 0))[0]
+            options.append(
+                discord.SelectOption(
+                    label=f"{it['name']} (Museum: x{it['qty']})"[:100],
+                    value=it["key"],
+                    description=f"{r_label} • Tarik ke Tas Ikan"[:100],
+                    emoji=it["emoji"],
+                )
+            )
+        if not options:
+            options.append(discord.SelectOption(label="Museum masih kosong", value="__empty__"))
+        super().__init__(
+            placeholder="📦 Tarik ikan dari Museum ke Tas...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=(len(museum_items) == 0),
+            row=1,
+        )
+        self.owner_id = uid
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("⛔ Ini Museum milik orang lain.", ephemeral=True)
+        val = self.values[0]
+        if val == "__empty__":
+            return await interaction.response.send_message("Museum masih kosong!", ephemeral=True)
+        ok, msg = _remove_fish_from_museum(str(self.owner_id), val)
+        new_view = FishMuseumView(interaction.user, is_owner=True)
+        embed = _build_museum_embed(interaction.user, is_owner=True)
+        await interaction.response.edit_message(embed=embed, view=new_view)
+        await interaction.followup.send(msg, ephemeral=True)
+
+
+class FishMuseumView(discord.ui.View):
+    def __init__(self, target_user: discord.abc.User, is_owner: bool = True):
+        super().__init__(timeout=180)
+        self.target_user = target_user
+        self.is_owner = is_owner
+        if is_owner:
+            with get_db() as db:
+                bag_rows = db.execute(
+                    "SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0",
+                    (str(target_user.id),),
+                ).fetchall()
+                museum_items = _get_museum_items(db, str(target_user.id))
+            bag_items = []
+            for r in bag_rows:
+                meta = FISH_SPECIES.get(r["fish_key"])
+                if meta:
+                    bag_items.append({
+                        "key": r["fish_key"],
+                        "qty": int(r["qty"]),
+                        "name": meta["name"],
+                        "emoji": meta["emoji"],
+                        "rarity": meta["rarity"],
+                        "price": int(meta["price"]),
+                    })
+            bag_items.sort(
+                key=lambda x: (
+                    _MUSEUM_RARITY_ORDER.index(x["rarity"]) if x["rarity"] in _MUSEUM_RARITY_ORDER else 99,
+                    -x["price"],
+                )
+            )
+            self.add_item(MuseumDepositSelect(target_user.id, bag_items))
+            self.add_item(MuseumWithdrawSelect(target_user.id, museum_items))
+
+
+@bot.command(name="museum", aliases=["pajang", "fishmuseum"])
+async def museum_command(ctx, member: discord.Member = None):
+    """Lihat & kelola Museum Pribadi koleksi ikan langkamu: !museum [@member]"""
+    target = member or ctx.author
+    is_owner = (target.id == ctx.author.id)
+    embed = _build_museum_embed(target, is_owner=is_owner)
+    if is_owner:
+        await ctx.send(embed=embed, view=FishMuseumView(target, is_owner=True))
+    else:
+        await ctx.send(embed=embed)
+
+
+# =========================================
+# SYSTEM TRADER BARANG SESAMA USER (!trade)
+# =========================================
+
+_ACTIVE_TRADES: set[int] = set()
+
+
+def _get_tradable_shop_items(guild_id: int, user_id: int) -> list[dict]:
+    rows = get_user_active_inventory(guild_id, user_id)
+    items = []
+    for r in rows:
+        meta = SHOP_ITEMS.get(r["item_key"], {"name": r["item_key"], "emoji": "📦"})
+        items.append({
+            "purchase_id": int(r["id"]),
+            "item_key": r["item_key"],
+            "name": meta["name"],
+            "emoji": meta["emoji"],
+            "expires_at": r["expires_at"],
+        })
+    return items
+
+
+def _get_tradable_fish(user_id: int) -> list[dict]:
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0",
+            (str(user_id),),
+        ).fetchall()
+    items = []
+    for r in rows:
+        meta = FISH_SPECIES.get(r["fish_key"])
+        if meta:
+            items.append({
+                "key": r["fish_key"],
+                "qty": int(r["qty"]),
+                "name": meta["name"],
+                "emoji": meta["emoji"],
+                "rarity": meta["rarity"],
+                "price": int(meta["price"]),
+            })
+    items.sort(
+        key=lambda x: (
+            _MUSEUM_RARITY_ORDER.index(x["rarity"]) if x["rarity"] in _MUSEUM_RARITY_ORDER else 99,
+            -x["price"],
+        )
+    )
+    return items
+
+
+class TradeCashModal(discord.ui.Modal, title="💰 Atur Penawaran AETH Cash"):
+    jumlah = discord.ui.TextInput(
+        label="Jumlah AETH Cash yang Ditawarkan (0 = hapus)",
+        placeholder="Contoh: 10000",
+        max_length=20,
+        required=True,
+    )
+
+    def __init__(self, trade_view: "TradeSessionView", side: str):
+        super().__init__()
+        self.trade_view = trade_view
+        self.side = side
+
+    async def on_submit(self, interaction: discord.Interaction):
+        raw = self.jumlah.value.strip().replace(",", "").replace(".", "")
+        if not raw.isdigit():
+            return await interaction.response.send_message("❌ Masukkan angka yang valid (contoh: `5000` atau `0`).", ephemeral=True)
+        amt = int(raw)
+        if amt > 0:
+            with get_db() as db:
+                acc = db.execute("SELECT wallet FROM economy_accounts WHERE user_id = ?", (str(interaction.user.id),)).fetchone()
+                wallet = int(acc["wallet"]) if acc else 0
+            if amt > wallet:
+                return await interaction.response.send_message(
+                    f"❌ Wallet tidak cukup! Saldo Wallet kamu: **{format_cash(wallet)}**.",
+                    ephemeral=True,
+                )
+        offer = self.trade_view.offers[self.side]
+        offer["cash"] = amt
+        self.trade_view.confirmed = {"a": False, "b": False}
+        await interaction.response.edit_message(embed=self.trade_view.build_embed(), view=self.trade_view)
+
+
+class TradeFishSelect(discord.ui.Select):
+    def __init__(self, trade_view: "TradeSessionView", side: str, fish_list: list[dict]):
+        self.trade_view = trade_view
+        self.side = side
+        options = [
+            discord.SelectOption(label="🔄 Reset Semua Ikan Tawaran", value="__reset__", description="Hapus semua ikan dari penawaranmu")
+        ]
+        for f in fish_list[:24]:
+            options.append(
+                discord.SelectOption(
+                    label=f"+1 {f['name']} (Punya: x{f['qty']})"[:100],
+                    value=f["key"],
+                    description=f"Nilai {format_cash(f['price'])}"[:100],
+                    emoji=f["emoji"],
+                )
+            )
+        super().__init__(placeholder="🐟 Pilih ikan untuk ditambah ke tawaran...", options=options, row=0)
+
+    async def callback(self, interaction: discord.Interaction):
+        uid = interaction.user.id
+        expected_uid = self.trade_view.user_a.id if self.side == "a" else self.trade_view.user_b.id
+        if uid != expected_uid:
+            return await interaction.response.send_message("⛔ Pilih menu sesuai sisimu.", ephemeral=True)
+        val = self.values[0]
+        offer = self.trade_view.offers[self.side]
+        if val == "__reset__":
+            offer["fish"].clear()
+        else:
+            owned_map = {f["key"]: f["qty"] for f in _get_tradable_fish(uid)}
+            cur_qty = offer["fish"].get(val, 0)
+            if cur_qty + 1 > owned_map.get(val, 0):
+                return await interaction.response.send_message("❌ Jumlah ikan di Tas tidak mencukupi lagi.", ephemeral=True)
+            offer["fish"][val] = cur_qty + 1
+        self.trade_view.confirmed = {"a": False, "b": False}
+        await interaction.response.edit_message(embed=self.trade_view.build_embed(), view=self.trade_view)
+
+
+class TradeShopItemSelect(discord.ui.Select):
+    def __init__(self, trade_view: "TradeSessionView", side: str, shop_list: list[dict]):
+        self.trade_view = trade_view
+        self.side = side
+        options = [
+            discord.SelectOption(label="🔄 Reset Item Tawaran", value="__reset__", description="Hapus semua item shop dari penawaranmu")
+        ]
+        for it in shop_list[:24]:
+            options.append(
+                discord.SelectOption(
+                    label=f"{it['name']} (#{it['purchase_id']})"[:100],
+                    value=str(it["purchase_id"]),
+                    description="Klik untuk tambah/hapus dari tawaran",
+                    emoji=it["emoji"],
+                )
+            )
+        super().__init__(placeholder="🎒 Pilih item shop aktif untuk ditukar...", options=options, row=0)
+
+    async def callback(self, interaction: discord.Interaction):
+        uid = interaction.user.id
+        expected_uid = self.trade_view.user_a.id if self.side == "a" else self.trade_view.user_b.id
+        if uid != expected_uid:
+            return await interaction.response.send_message("⛔ Pilih menu sesuai sisimu.", ephemeral=True)
+        val = self.values[0]
+        offer = self.trade_view.offers[self.side]
+        if val == "__reset__":
+            offer["items"].clear()
+        else:
+            pid = int(val)
+            if pid in offer["items"]:
+                offer["items"].pop(pid, None)
+            else:
+                owned_map = {it["purchase_id"]: it for it in _get_tradable_shop_items(self.trade_view.guild_id, uid)}
+                if pid not in owned_map:
+                    return await interaction.response.send_message("❌ Item sudah tidak aktif atau bukan milikmu.", ephemeral=True)
+                offer["items"][pid] = owned_map[pid]
+        self.trade_view.confirmed = {"a": False, "b": False}
+        await interaction.response.edit_message(embed=self.trade_view.build_embed(), view=self.trade_view)
+
+
+class TradePickerEphemeralView(discord.ui.View):
+    def __init__(self, select_item: discord.ui.Select):
+        super().__init__(timeout=60)
+        self.add_item(select_item)
+
+
+class TradeSessionView(discord.ui.View):
+    def __init__(self, guild_id: int, user_a: discord.Member, user_b: discord.Member):
+        super().__init__(timeout=300)
+        self.guild_id = guild_id
+        self.user_a = user_a
+        self.user_b = user_b
+        self.offers = {
+            "a": {"cash": 0, "fish": {}, "items": {}},
+            "b": {"cash": 0, "fish": {}, "items": {}},
+        }
+        self.confirmed = {"a": False, "b": False}
+        self.finished = False
+
+    def _side_of(self, uid: int) -> str | None:
+        if uid == self.user_a.id:
+            return "a"
+        if uid == self.user_b.id:
+            return "b"
+        return None
+
+    def _format_offer(self, side: str) -> str:
+        o = self.offers[side]
+        lines = []
+        if o["cash"] > 0:
+            lines.append(f"💵 Cash: **{format_cash(o['cash'])}**")
+        for fkey, qty in o["fish"].items():
+            meta = FISH_SPECIES.get(fkey, {"name": fkey, "emoji": "🐟"})
+            lines.append(f"{meta['emoji']} {meta['name']} `x{qty}`")
+        for pid, meta in o["items"].items():
+            lines.append(f"{meta['emoji']} {meta['name']} (`#{pid}`)")
+        if not lines:
+            lines.append("*(Belum ada penawaran)*")
+        st = "✅ **Siap / Konfirmasi**" if self.confirmed[side] else "⏳ *Belum Konfirmasi*"
+        lines.append(f"\nStatus: {st}")
+        return "\n".join(lines)
+
+    def build_embed(self, completed: bool = False, cancelled_by: str | None = None) -> discord.Embed:
+        if completed:
+            title = "🤝 TRADE BERHASIL DISELESAIKAN!"
+            color = ECON_COLOR_ACCENT
+            desc = f"{UI_DIVIDER}\nPertukaran antara **{self.user_a.display_name}** & **{self.user_b.display_name}** sukses dan aman!\n{UI_DIVIDER}"
+        elif cancelled_by:
+            title = "❌ TRADE DIBATALKAN"
+            color = ECON_COLOR_ERROR
+            desc = f"{UI_DIVIDER}\nTrade dibatalkan oleh **{cancelled_by}**.\n{UI_DIVIDER}"
+        else:
+            title = "⚖️ RUANG TRADE SESAMA USER"
+            color = ECON_COLOR_PRIMARY
+            desc = (
+                f"{UI_DIVIDER}\n"
+                "Atur **Cash**, **Ikan**, atau **Item Shop** masing-masing lewat tombol di bawah.\n"
+                "Jika salah satu mengubah tawaran, konfirmasi otomatis direset.\n"
+                f"{UI_DIVIDER}"
+            )
+        embed = make_econ_embed(title, desc, color=color)
+        embed.add_field(
+            name=f"📤 Tawaran {self.user_a.display_name}",
+            value=self._format_offer("a"),
+            inline=True,
+        )
+        embed.add_field(
+            name=f"📥 Tawaran {self.user_b.display_name}",
+            value=self._format_offer("b"),
+            inline=True,
+        )
+        embed.set_footer(text="ΛΞTHERBØT • Sistem Trader Aman (Atomic Swap)")
+        return embed
+
+    def _cleanup(self):
+        self.finished = True
+        _ACTIVE_TRADES.discard(self.user_a.id)
+        _ACTIVE_TRADES.discard(self.user_b.id)
+        for c in self.children:
+            c.disabled = True
+
+    async def on_timeout(self):
+        if not self.finished:
+            self._cleanup()
+
+    def _execute_atomic_swap(self) -> tuple[bool, str]:
+        now_iso = now_utc().isoformat()
+        uid_a = str(self.user_a.id)
+        uid_b = str(self.user_b.id)
+        oa = self.offers["a"]
+        ob = self.offers["b"]
+        if oa["cash"] == 0 and not oa["fish"] and not oa["items"] and ob["cash"] == 0 and not ob["fish"] and not ob["items"]:
+            return False, "Kedua pihak belum menawarkan apapun."
+
+        with get_db_immediate() as db:
+            _ensure_econ_account_tx(db, uid_a, now_iso)
+            _ensure_econ_account_tx(db, uid_b, now_iso)
+
+            # Verify Cash
+            acc_a = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid_a,)).fetchone()
+            acc_b = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid_b,)).fetchone()
+            if int(acc_a["wallet"]) < oa["cash"]:
+                return False, f"Saldo Wallet **{self.user_a.display_name}** tidak cukup."
+            if int(acc_b["wallet"]) < ob["cash"]:
+                return False, f"Saldo Wallet **{self.user_b.display_name}** tidak cukup."
+
+            # Verify Fish
+            for side_uid, side_name, side_offer in [(uid_a, self.user_a.display_name, oa), (uid_b, self.user_b.display_name, ob)]:
+                for fkey, need_qty in side_offer["fish"].items():
+                    row = db.execute("SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (side_uid, fkey)).fetchone()
+                    if not row or int(row["qty"]) < need_qty:
+                        return False, f"Ikan milik **{side_name}** tidak cukup (`{fkey}`)."
+
+            # Verify Shop Items
+            for side_uid, side_name, side_offer in [(uid_a, self.user_a.display_name, oa), (uid_b, self.user_b.display_name, ob)]:
+                for pid in side_offer["items"]:
+                    row = db.execute(
+                        "SELECT id FROM shop_purchases WHERE id = ? AND guild_id = ? AND user_id = ? AND active = 1 AND expires_at > ?",
+                        (pid, str(self.guild_id), side_uid, now_iso),
+                    ).fetchone()
+                    if not row:
+                        return False, f"Item shop `#{pid}` milik **{side_name}** sudah kedaluwarsa/tidak ditemukan."
+
+            # Swap Cash
+            net_a = ob["cash"] - oa["cash"]
+            net_b = oa["cash"] - ob["cash"]
+            if net_a != 0:
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (net_a, now_iso, uid_a))
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (net_b, now_iso, uid_b))
+                new_a = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid_a,)).fetchone()
+                new_b = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid_b,)).fetchone()
+                _log_econ_tx(db, uid_a, "trade", net_a, int(new_a["wallet"]), int(new_a["bank"]), f"Trade dengan {self.user_b.display_name}", guild_id=str(self.guild_id), timestamp=now_iso)
+                _log_econ_tx(db, uid_b, "trade", net_b, int(new_b["wallet"]), int(new_b["bank"]), f"Trade dengan {self.user_a.display_name}", guild_id=str(self.guild_id), timestamp=now_iso)
+
+            # Swap Fish
+            def _transfer_fish(from_uid: str, to_uid: str, fish_dict: dict[str, int]):
+                for fkey, qty in fish_dict.items():
+                    cur = db.execute("SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (from_uid, fkey)).fetchone()
+                    rem = int(cur["qty"]) - qty
+                    if rem <= 0:
+                        db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (from_uid, fkey))
+                    else:
+                        db.execute("UPDATE fish_inventory SET qty = ?, updated_at = ? WHERE user_id = ? AND fish_key = ?", (rem, now_iso, from_uid, fkey))
+                    db.execute(
+                        """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                           VALUES (?, ?, ?, ?)
+                           ON CONFLICT(user_id, fish_key) DO UPDATE SET
+                           qty = fish_inventory.qty + excluded.qty,
+                           updated_at = excluded.updated_at""",
+                        (to_uid, fkey, qty, now_iso),
+                    )
+
+            _transfer_fish(uid_a, uid_b, oa["fish"])
+            _transfer_fish(uid_b, uid_a, ob["fish"])
+
+            # Swap Shop Items
+            for pid in oa["items"]:
+                db.execute("UPDATE shop_purchases SET user_id = ? WHERE id = ?", (uid_b, pid))
+            for pid in ob["items"]:
+                db.execute("UPDATE shop_purchases SET user_id = ? WHERE id = ?", (uid_a, pid))
+
+        return True, "OK"
+
+    @discord.ui.button(label="Atur Cash", emoji="💰", style=discord.ButtonStyle.secondary, row=0)
+    async def set_cash_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        side = self._side_of(interaction.user.id)
+        if not side or self.finished:
+            return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
+        await interaction.response.send_modal(TradeCashModal(self, side))
+
+    @discord.ui.button(label="Pilih Ikan", emoji="🐟", style=discord.ButtonStyle.secondary, row=0)
+    async def pick_fish_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        side = self._side_of(interaction.user.id)
+        if not side or self.finished:
+            return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
+        fish_list = _get_tradable_fish(interaction.user.id)
+        if not fish_list:
+            return await interaction.response.send_message("Tas Ikanmu kosong!", ephemeral=True)
+        await interaction.response.send_message(
+            "Pilih ikan dari Tas Ikanmu:",
+            view=TradePickerEphemeralView(TradeFishSelect(self, side, fish_list)),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Pilih Item Shop", emoji="🎒", style=discord.ButtonStyle.secondary, row=0)
+    async def pick_item_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        side = self._side_of(interaction.user.id)
+        if not side or self.finished:
+            return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
+        shop_list = _get_tradable_shop_items(self.guild_id, interaction.user.id)
+        if not shop_list:
+            return await interaction.response.send_message("Kamu tidak punya Item Shop aktif di server ini.", ephemeral=True)
+        await interaction.response.send_message(
+            "Pilih Item Shop aktifmu:",
+            view=TradePickerEphemeralView(TradeShopItemSelect(self, side, shop_list)),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Konfirmasi Trade", emoji="✅", style=discord.ButtonStyle.success, row=1)
+    async def confirm_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        side = self._side_of(interaction.user.id)
+        if not side or self.finished:
+            return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
+        self.confirmed[side] = not self.confirmed[side]
+        if self.confirmed["a"] and self.confirmed["b"]:
+            ok, msg = self._execute_atomic_swap()
+            if not ok:
+                self.confirmed = {"a": False, "b": False}
+                await interaction.response.edit_message(embed=self.build_embed(), view=self)
+                return await interaction.followup.send(f"❌ Trade gagal: {msg}", ephemeral=True)
+            self._cleanup()
+            return await interaction.response.edit_message(embed=self.build_embed(completed=True), view=self)
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    @discord.ui.button(label="Batalkan", emoji="❌", style=discord.ButtonStyle.danger, row=1)
+    async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        side = self._side_of(interaction.user.id)
+        if not side or self.finished:
+            return await interaction.response.send_message("⛔ Kamu bukan peserta trade ini.", ephemeral=True)
+        self._cleanup()
+        await interaction.response.edit_message(embed=self.build_embed(cancelled_by=interaction.user.display_name), view=self)
+
+
+class TradeRequestView(discord.ui.View):
+    def __init__(self, guild_id: int, user_a: discord.Member, user_b: discord.Member):
+        super().__init__(timeout=60)
+        self.guild_id = guild_id
+        self.user_a = user_a
+        self.user_b = user_b
+        self.resolved = False
+
+    @discord.ui.button(label="Terima Trade", emoji="✅", style=discord.ButtonStyle.success)
+    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_b.id:
+            return await interaction.response.send_message(f"⛔ Hanya {self.user_b.mention} yang bisa menerima trade ini.", ephemeral=True)
+        if self.resolved:
+            return
+        self.resolved = True
+        _ACTIVE_TRADES.add(self.user_a.id)
+        _ACTIVE_TRADES.add(self.user_b.id)
+        sess = TradeSessionView(self.guild_id, self.user_a, self.user_b)
+        await interaction.response.edit_message(embed=sess.build_embed(), view=sess)
+
+    @discord.ui.button(label="Tolak", emoji="❌", style=discord.ButtonStyle.danger)
+    async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (self.user_a.id, self.user_b.id):
+            return await interaction.response.send_message("⛔ Kamu bukan peserta permintaan trade ini.", ephemeral=True)
+        if self.resolved:
+            return
+        self.resolved = True
+        for c in self.children:
+            c.disabled = True
+        emb = make_econ_embed(
+            "❌ PERMINTAAN TRADE DITOLAK",
+            f"Trade antara **{self.user_a.display_name}** dan **{self.user_b.display_name}** dibatalkan oleh **{interaction.user.display_name}**.",
+            color=ECON_COLOR_ERROR,
+        )
+        await interaction.response.edit_message(embed=emb, view=self)
+
+
+@bot.command(name="trade", aliases=["tukar", "barter"])
+async def trade_command(ctx, member: discord.Member = None):
+    """Sistem Trader sesama user (Cash, Ikan, Item Shop): !trade @member"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Fitur trade hanya bisa digunakan di dalam server.")
+    if member is None:
+        return await send_econ_error(ctx, "Tag member yang ingin diajak trade! Contoh: `!trade @teman`")
+    if member.bot or member.id == ctx.author.id:
+        return await send_econ_error(ctx, "Tidak bisa melakukan trade dengan diri sendiri atau bot.")
+    if ctx.author.id in _ACTIVE_TRADES or member.id in _ACTIVE_TRADES:
+        return await send_econ_error(ctx, "Salah satu dari kalian masih memiliki sesi trade yang aktif.")
+
+    emb = make_econ_embed(
+        "⚖️ PERMINTAAN TRADE",
+        (
+            f"{UI_DIVIDER}\n"
+            f"**{ctx.author.display_name}** mengajak {member.mention} untuk **Trade Barang**!\n"
+            "*(Bisa tukar AETH Cash, Ikan dari Tas, maupun Item Shop aktif)*\n\n"
+            f"Klik **✅ Terima Trade** di bawah untuk membuka ruang trade.\n"
+            f"{UI_DIVIDER}"
+        ),
+        color=ECON_COLOR_PRIMARY,
+    )
+    await ctx.send(content=member.mention, embed=emb, view=TradeRequestView(ctx.guild.id, ctx.author, member))
