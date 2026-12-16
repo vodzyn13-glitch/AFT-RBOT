@@ -198,6 +198,22 @@ STOCK_EMOJI_SPECS = {
     "flat": {"emoji_name": "aether_stock_flat", "fallback": "➖"},
 }
 
+FISH_ROD_EMOJI_SPECS = {
+    "basic": {"emoji_name": "aether_rod_basic", "fallback": "🪵"},
+    "carbon": {"emoji_name": "aether_rod_carbon", "fallback": "🎣"},
+    "pro": {"emoji_name": "aether_rod_pro", "fallback": "⚡"},
+    "mythic": {"emoji_name": "aether_rod_mythic", "fallback": "👑"},
+}
+
+FISH_TIER_EMOJI_SPECS = {
+    "trash": {"emoji_name": "aether_fish_trash", "fallback": "🥾"},
+    "common": {"emoji_name": "aether_fish_common", "fallback": "🐟"},
+    "uncommon": {"emoji_name": "aether_fish_uncommon", "fallback": "💠"},
+    "rare": {"emoji_name": "aether_fish_rare", "fallback": "🦈"},
+    "epic": {"emoji_name": "aether_fish_epic", "fallback": "🐋"},
+    "mythic": {"emoji_name": "aether_fish_mythic", "fallback": "💎"},
+}
+
 STREAK_EMOJI_CACHE: dict[str, str] = {}
 _SYNC_ATTEMPTED = False
 
@@ -419,7 +435,7 @@ async def _create_app_emoji(bot: commands.Bot, name: str, gif_bytes: bytes) -> t
 async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False) -> dict[str, str]:
     """Sinkronkan 6 emotikon api animasi berwarna ke Discord Application Emoji API."""
     global _SYNC_ATTEMPTED
-    if _SYNC_ATTEMPTED and not force and len(STREAK_EMOJI_CACHE) >= len(FIRE_EMOJI_SPECS) + len(RING_EMOJI_SPECS) + len(STOCK_EMOJI_SPECS):
+    if _SYNC_ATTEMPTED and not force and len(STREAK_EMOJI_CACHE) >= len(FIRE_EMOJI_SPECS) + len(RING_EMOJI_SPECS) + len(STOCK_EMOJI_SPECS) + len(FISH_ROD_EMOJI_SPECS) + len(FISH_TIER_EMOJI_SPECS):
         return STREAK_EMOJI_CACHE
     _SYNC_ATTEMPTED = True
 
@@ -471,7 +487,49 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
         except Exception as err:
             logger.warning("Gagal upload animated stock emoji %s: %s", s_name, err)
 
+    for fr_key, fr_spec in FISH_ROD_EMOJI_SPECS.items():
+        fr_name = fr_spec["emoji_name"]
+        if fr_name in existing:
+            eid, animated = existing[fr_name]
+            STREAK_EMOJI_CACHE[fr_name] = f"<{'a' if animated else ''}:{fr_name}:{eid}>"
+            continue
+        try:
+            gif_bytes = render_fish_rod_emoji_gif(fr_key)
+            eid, animated = await _create_app_emoji(bot, fr_name, gif_bytes)
+            STREAK_EMOJI_CACHE[fr_name] = f"<{'a' if animated else ''}:{fr_name}:{eid}>"
+            logger.info("Uploaded animated fish rod emoji: %s (id=%s)", fr_name, eid)
+        except Exception as err:
+            logger.warning("Gagal upload animated fish rod emoji %s: %s", fr_name, err)
+
+    for ft_key, ft_spec in FISH_TIER_EMOJI_SPECS.items():
+        ft_name = ft_spec["emoji_name"]
+        if ft_name in existing:
+            eid, animated = existing[ft_name]
+            STREAK_EMOJI_CACHE[ft_name] = f"<{'a' if animated else ''}:{ft_name}:{eid}>"
+            continue
+        try:
+            gif_bytes = render_fish_tier_emoji_gif(ft_key)
+            eid, animated = await _create_app_emoji(bot, ft_name, gif_bytes)
+            STREAK_EMOJI_CACHE[ft_name] = f"<{'a' if animated else ''}:{ft_name}:{eid}>"
+            logger.info("Uploaded animated fish tier emoji: %s (id=%s)", ft_name, eid)
+        except Exception as err:
+            logger.warning("Gagal upload animated fish tier emoji %s: %s", ft_name, err)
+
     return STREAK_EMOJI_CACHE
+
+
+def get_fish_rod_emoji(rod_key: str, fallback: str = "🎣") -> str:
+    spec = FISH_ROD_EMOJI_SPECS.get(rod_key)
+    if not spec:
+        return fallback
+    return STREAK_EMOJI_CACHE.get(spec["emoji_name"], spec["fallback"])
+
+
+def get_fish_rarity_emoji(rarity: str, fallback: str = "🐟") -> str:
+    spec = FISH_TIER_EMOJI_SPECS.get(rarity)
+    if not spec:
+        return fallback
+    return STREAK_EMOJI_CACHE.get(spec["emoji_name"], spec["fallback"])
 
 
 def get_stock_trend_emoji(direction: str) -> str:
@@ -2392,3 +2450,117 @@ def render_fish_catch_card_png(
     img.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
     return buf
+
+
+# =========================================
+# ANIMATED FISHING ROD & FISH TIER EMOJIS
+# =========================================
+
+def render_fish_rod_emoji_gif(rod_key: str = "basic", size: int = 64) -> bytes:
+    """Render 64x64 animated GIF emoji for each fishing rod tier."""
+    palettes = {
+        "basic": ((161, 98, 7, 255), (217, 119, 6, 255), (147, 197, 253, 255)),
+        "carbon": ((51, 65, 85, 255), (56, 189, 248, 255), (186, 230, 253, 255)),
+        "pro": ((109, 40, 217, 255), (34, 211, 238, 255), (224, 242, 254, 255)),
+        "mythic": ((217, 119, 6, 255), (250, 204, 21, 255), (255, 255, 255, 255)),
+    }
+    shaft_c, accent_c, spark_c = palettes.get(rod_key, palettes["basic"])
+
+    frames = []
+    for f_idx in range(6):
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        phase = math.sin((f_idx / 6.0) * math.pi * 2)
+        bob_y = int(round(3 * phase))
+
+        # Diagonal rod shaft
+        d.line([(10, 54), (44, 12)], fill=shaft_c, width=6)
+        d.line([(12, 52), (44, 12)], fill=accent_c, width=3)
+        # Reel circle
+        d.ellipse((14, 38, 26, 50), fill=accent_c, outline=(255, 255, 255, 220), width=1)
+        # Fishing line & bobbing hook
+        hx, hy = 48, 36 + bob_y
+        d.line([(44, 12), (hx, hy)], fill=(226, 232, 240, 230), width=2)
+        d.arc((hx - 5, hy, hx + 5, hy + 10), start=0, end=200, fill=spark_c, width=2)
+
+        # Tier energy aura
+        if rod_key in ("pro", "mythic"):
+            sx = 44 + int(4 * math.cos(f_idx))
+            sy = 12 + int(4 * math.sin(f_idx))
+            d.line([(sx - 5, sy), (sx + 5, sy)], fill=spark_c, width=2)
+            d.line([(sx, sy - 5), (sx, sy + 5)], fill=spark_c, width=2)
+        if rod_key == "mythic":
+            # Crown/star glow
+            d.ellipse((39, 7, 49, 17), outline=(250, 204, 21, 220), width=2)
+
+        frames.append(img.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=150,
+        loop=0,
+        disposal=2,
+        transparency=0,
+    )
+    return buf.getvalue()
+
+
+def render_fish_tier_emoji_gif(rarity: str = "common", size: int = 64) -> bytes:
+    """Render 64x64 animated GIF emoji for each fish rarity tier."""
+    palettes = {
+        "trash": ((100, 116, 139, 255), (148, 163, 184, 255), (203, 213, 225, 255)),
+        "common": ((22, 163, 74, 255), (74, 222, 128, 255), (220, 252, 231, 255)),
+        "uncommon": ((37, 99, 235, 255), (56, 189, 248, 255), (224, 242, 254, 255)),
+        "rare": ((126, 34, 206, 255), (192, 132, 252, 255), (243, 232, 255, 255)),
+        "epic": ((234, 88, 12, 255), (251, 146, 60, 255), (255, 237, 213, 255)),
+        "mythic": ((202, 138, 4, 255), (250, 204, 21, 255), (255, 255, 255, 255)),
+    }
+    dark_c, main_c, hi_c = palettes.get(rarity, palettes["common"])
+
+    frames = []
+    for f_idx in range(6):
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        phase = math.sin((f_idx / 6.0) * math.pi * 2)
+        dy = int(round(3 * phase))
+        tail_wag = int(round(4 * math.cos((f_idx / 6.0) * math.pi * 2)))
+
+        if rarity == "mythic":
+            # Glowing Void Pearl / Gem with pulsing aura
+            r_glow = 22 + int(2 * phase)
+            d.ellipse((32 - r_glow, 32 - r_glow, 32 + r_glow, 32 + r_glow), outline=main_c, width=3)
+            d.polygon([(32, 10 + dy), (52, 32 + dy), (32, 54 + dy), (12, 32 + dy)], fill=dark_c, outline=main_c)
+            d.polygon([(32, 16 + dy), (44, 32 + dy), (32, 48 + dy), (20, 32 + dy)], fill=hi_c)
+        else:
+            # Animated swimming fish body + wagging tail + bubbles
+            cy = 34 + dy
+            d.polygon([(16, cy), (6, cy - 10 + tail_wag), (6, cy + 10 + tail_wag)], fill=dark_c)
+            d.ellipse((14, cy - 13, 52, cy + 13), fill=main_c, outline=hi_c, width=2)
+            # Dorsal fin for rare/epic
+            if rarity in ("rare", "epic"):
+                d.polygon([(26, cy - 12), (34, cy - 22), (40, cy - 12)], fill=dark_c)
+            # Eye
+            d.ellipse((41, cy - 5, 47, cy + 1), fill=(15, 23, 42, 255))
+            d.ellipse((43, cy - 4, 45, cy - 2), fill=(255, 255, 255, 255))
+            # Rising bubble
+            by = 18 - ((f_idx * 3) % 12)
+            d.ellipse((50, by, 56, by + 6), outline=hi_c, width=2)
+
+        frames.append(img.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=150,
+        loop=0,
+        disposal=2,
+        transparency=0,
+    )
+    return buf.getvalue()
