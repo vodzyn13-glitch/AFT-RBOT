@@ -822,6 +822,22 @@ def init_database():
             full_feature_enabled INTEGER NOT NULL DEFAULT 1,
             updated_at TEXT NOT NULL
         )""")
+
+        # Custom Prefix per Server
+        db.execute("""CREATE TABLE IF NOT EXISTS guild_prefixes (
+            guild_id TEXT PRIMARY KEY,
+            prefix TEXT NOT NULL DEFAULT '!',
+            updated_at TEXT NOT NULL
+        )""")
+
+        # Museum Pribadi Koleksi Ikan Langka
+        db.execute("""CREATE TABLE IF NOT EXISTS user_fish_museum (
+            user_id TEXT NOT NULL,
+            fish_key TEXT NOT NULL,
+            qty INTEGER NOT NULL DEFAULT 1,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, fish_key)
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -1136,6 +1152,7 @@ def load_blacklisted_guilds_cache():
         load_guild_brand_cache()
         load_guild_feature_cache()
         load_blocked_users_cache()
+        load_guild_prefixes_cache()
     except Exception:
         _BLACKLISTED_GUILDS_CACHE = {}
 
@@ -1857,7 +1874,7 @@ STANDARD_ALLOWED_COMMANDS = {
     "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
     "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
     "buildserver", "autodetect", "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist",
-    "modstats", "strikes", "modhistory", "resetstrike", "announceupdate", "updatechannel",
+    "modstats", "strikes", "modhistory", "resetstrike", "announceupdate", "updatechannel", "setprefix",
     # Developer Controls
     "dev", "devsettings", "devcheck", "dmcontrol", "maintenance", "fullfeature",
     "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots", "syncfire",
@@ -1912,6 +1929,64 @@ def set_full_feature(guild_id, enabled: bool):
             updated_at = excluded.updated_at""",
             (str(gid), int(val), now_utc().isoformat())
         )
+
+
+_GUILD_PREFIX_CACHE: dict[int, str] = {}
+
+
+def load_guild_prefixes_cache():
+    global _GUILD_PREFIX_CACHE
+    try:
+        with get_db() as db:
+            rows = db.execute("SELECT guild_id, prefix FROM guild_prefixes").fetchall()
+        _GUILD_PREFIX_CACHE = {
+            int(r["guild_id"]): str(r["prefix"] or "!")
+            for r in rows if str(r["guild_id"]).isdigit() and str(r["prefix"] or "").strip()
+        }
+    except Exception:
+        _GUILD_PREFIX_CACHE = {}
+
+
+def get_guild_prefix(guild_id) -> str:
+    if guild_id is None:
+        return "!"
+    try:
+        gid = int(guild_id)
+    except (TypeError, ValueError):
+        return "!"
+    if gid in _GUILD_PREFIX_CACHE:
+        return _GUILD_PREFIX_CACHE[gid]
+    try:
+        with get_db() as db:
+            row = db.execute("SELECT prefix FROM guild_prefixes WHERE guild_id = ?", (str(gid),)).fetchone()
+        pref = str(row["prefix"]).strip() if row and str(row["prefix"]).strip() else "!"
+        _GUILD_PREFIX_CACHE[gid] = pref
+        return pref
+    except Exception:
+        return "!"
+
+
+def set_guild_prefix(guild_id, prefix: str) -> str:
+    gid = int(guild_id)
+    pref = (prefix or "!").strip()
+    if not pref or pref.casefold() in {"reset", "default"}:
+        pref = "!"
+    _GUILD_PREFIX_CACHE[gid] = pref
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO guild_prefixes (guild_id, prefix, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            prefix = excluded.prefix,
+            updated_at = excluded.updated_at""",
+            (str(gid), pref, now_utc().isoformat())
+        )
+    return pref
+
+
+def _dynamic_command_prefix(bot_instance, message):
+    pref = get_guild_prefix(message.guild.id if getattr(message, "guild", None) else None)
+    return commands.when_mentioned_or(pref)(bot_instance, message)
 
 
 def make_standard_mode_embed(guild_name: str = "Server Ini", cmd_name: str = "") -> discord.Embed:
@@ -4930,17 +5005,22 @@ async def _send_with_games_gif(ctx, embed: discord.Embed, **kwargs):
     return await ctx.send(embed=embed, **kwargs)
 
 
-async def _animate_embed_frames(ctx, frames: list[discord.Embed], final_embed: discord.Embed, delay: float = 0.35):
+async def _animate_embed_frames(ctx, frames: list, final_embed: discord.Embed, delay: float = 0.35):
     if not frames:
         return await ctx.send(embed=final_embed)
-    msg = await ctx.send(embed=frames[0])
-    for frame in frames[1:]:
-        await asyncio.sleep(delay)
+    first_item = frames[0]
+    first_delay, first_embed = first_item if isinstance(first_item, tuple) else (delay, first_item)
+    msg = await ctx.send(embed=first_embed)
+    prev_delay = first_delay
+    for item in frames[1:]:
+        cur_delay, frame_embed = item if isinstance(item, tuple) else (delay, item)
+        await asyncio.sleep(prev_delay)
         try:
-            await msg.edit(embed=frame)
+            await msg.edit(embed=frame_embed)
         except discord.HTTPException:
             break
-    await asyncio.sleep(delay)
+        prev_delay = cur_delay
+    await asyncio.sleep(prev_delay)
     try:
         await msg.edit(embed=final_embed)
     except discord.HTTPException:
@@ -5725,8 +5805,8 @@ HELP_CATEGORIES = [
         "balance", "daily", "work", "spin", "deposit", "withdraw", "send", "richest",
         "quest", "contract", "badges", "stock", "trade", "gamestats", "transactions", "economy"
     ]),
-    ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+    ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
+        "fish", "museum", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
@@ -5739,7 +5819,7 @@ HELP_CATEGORIES = [
     ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server, styling channel, pengumuman server, moderasi & konfigurasi admin.", [
         "buildserver", "stylechannels", "announceupdate", "updatechannel", "econadmin",
         "ticketadmin", "suggestadmin", "levelreward", "rolepanel", "tempvoice",
-        "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
+        "setprefix", "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
     ]),
 ]
 
@@ -6568,11 +6648,51 @@ class AetherBot(commands.Bot):
 
 
 bot = AetherBot(
-    command_prefix="!",
+    command_prefix=_dynamic_command_prefix,
     intents=intents,
     case_insensitive=True,
     help_command=AetherHelp()
 )
+
+
+@bot.command(name="setprefix", aliases=["prefix"])
+@is_admin_or_owner()
+async def setprefix_command(ctx, prefix_baru: str = None):
+    """Atur prefix bot khusus server ini. Contoh: !setprefix ? atau !setprefix reset"""
+    if ctx.guild is None:
+        return await ctx.send("❌ Perintah ini hanya bisa digunakan di dalam server.")
+    current = get_guild_prefix(ctx.guild.id)
+    if not prefix_baru:
+        embed = discord.Embed(
+            title="⚙️ PREFIX SERVER SAAT INI",
+            description=(
+                f"{UI_DIVIDER}\n"
+                f"Prefix aktif di **{discord.utils.escape_markdown(ctx.guild.name)}**: `{current}`\n\n"
+                f"Cara ubah: `{current}setprefix <prefix_baru>` (1–5 karakter, tanpa spasi)\n"
+                f"Reset ke default (`!`): `{current}setprefix reset`\n"
+                f"{UI_DIVIDER}"
+            ),
+            color=discord.Color.from_rgb(125, 70, 210),
+        )
+        return await ctx.send(embed=embed)
+
+    clean = prefix_baru.strip()
+    if any(ch.isspace() for ch in clean) or len(clean) > 5:
+        return await ctx.send("❌ Prefix harus **1–5 karakter** dan **tidak boleh mengandung spasi**.")
+
+    new_pref = set_guild_prefix(ctx.guild.id, clean)
+    embed = discord.Embed(
+        title="✅ PREFIX SERVER DIPERBARUI",
+        description=(
+            f"{UI_DIVIDER}\n"
+            f"Prefix baru untuk **{discord.utils.escape_markdown(ctx.guild.name)}**: `{new_pref}`\n\n"
+            f"Contoh pakai: `{new_pref}help`, `{new_pref}fish`, `{new_pref}museum`, `{new_pref}trade`\n"
+            f"*(Mention bot atau Slash Command `/` tetap berfungsi normal)*\n"
+            f"{UI_DIVIDER}"
+        ),
+        color=discord.Color.from_rgb(34, 197, 94),
+    )
+    await ctx.send(embed=embed)
 
 
 @bot.check
