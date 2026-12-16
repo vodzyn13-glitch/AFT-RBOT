@@ -58,35 +58,111 @@ async def economy_menu(ctx):
     await ctx.send(embed=embed)
 
 
+def _get_user_atm_theme(user_id: int) -> str:
+    with get_db() as db:
+        r = db.execute("SELECT theme_key FROM user_atm_themes WHERE user_id = ?", (str(user_id),)).fetchone()
+    if r and r["theme_key"] in ATM_CARD_THEMES:
+        return r["theme_key"]
+    return "obsidian"
+
+
+def _set_user_atm_theme(user_id: int, theme_key: str):
+    if theme_key not in ATM_CARD_THEMES:
+        return
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO user_atm_themes (user_id, theme_key, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET theme_key = excluded.theme_key, updated_at = excluded.updated_at""",
+            (str(user_id), theme_key, now_utc().isoformat()),
+        )
+
+
+def _build_balance_payload(target: discord.User | discord.Member, theme_key: str | None = None):
+    acc = get_econ_account(target.id)
+    voice_info = get_voice_reward_status(target.id)
+    t_key = theme_key if theme_key in ATM_CARD_THEMES else _get_user_atm_theme(target.id)
+    th = ATM_CARD_THEMES[t_key]
+
+    embed = make_econ_embed(
+        "💳 AETH BANK • QUANTUM ATM CARD",
+        (
+            f"Pemegang Kartu: **{discord.utils.escape_markdown(target.display_name)}** • Tema: **{th['name']}**\n"
+            f"🎧 Voice Sesi Aktif: **{voice_info['accumulated_seconds'] // 60}/30 menit**"
+        ),
+        color=ECON_COLOR_PRIMARY,
+    )
+    embed.set_author(name=target.display_name, icon_url=target.display_avatar.url)
+    buf = generate_balance_card_png(
+        display_name=target.display_name,
+        user_id=target.id,
+        wallet=int(acc["wallet"]),
+        bank=int(acc["bank"]),
+        total=int(acc["total"]),
+        voice_earned=int(voice_info["daily_earned"]),
+        voice_cap=int(VOICE_DAILY_CAP),
+        theme_key=t_key,
+    )
+    file = None
+    if buf is not None:
+        file = discord.File(buf, filename="atm_card.png")
+        embed.set_image(url="attachment://atm_card.png")
+    else:
+        embed.add_field(name="💳 Wallet", value=f"**{format_cash(acc['wallet'])}**", inline=True)
+        embed.add_field(name="🏦 Bank", value=f"**{format_cash(acc['bank'])}**", inline=True)
+        embed.add_field(name="💎 Total", value=f"**{format_cash(acc['total'])}**", inline=False)
+    return embed, file
+
+
+class BalanceThemeSelect(discord.ui.Select):
+    def __init__(self, owner_id: int, current_theme: str):
+        self.owner_id = owner_id
+        opts = [
+            discord.SelectOption(
+                label=meta["name"],
+                value=k,
+                description=f"Ubah background kartu ATM ke tema {meta['name']}",
+                default=(k == current_theme),
+                emoji="🎨",
+            )
+            for k, meta in ATM_CARD_THEMES.items()
+        ]
+        super().__init__(placeholder="🎨 Pilih Background Kartu ATM...", options=opts, min_values=1, max_values=1)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("⛔ Hanya pemilik kartu yang dapat mengganti background ATM ini.", ephemeral=True)
+        chosen = self.values[0]
+        _set_user_atm_theme(self.owner_id, chosen)
+        embed, file = await asyncio.to_thread(_build_balance_payload, interaction.user, chosen)
+        new_view = BalanceCardView(self.owner_id, chosen)
+        if file is not None:
+            await interaction.response.edit_message(embed=embed, attachments=[file], view=new_view)
+        else:
+            await interaction.response.edit_message(embed=embed, view=new_view)
+
+
+class BalanceCardView(discord.ui.View):
+    def __init__(self, owner_id: int, current_theme: str):
+        super().__init__(timeout=180)
+        self.add_item(BalanceThemeSelect(owner_id, current_theme))
+
+
 @bot.command(name="balance", aliases=["bal"])
 async def balance(ctx, member: discord.User = None):
-    """Lihat saldo Wallet, Bank, dan Total Kekayaan."""
+    """Lihat kartu ATM AETH Bank, Wallet, Bank & Total Kekayaan."""
     target = member or ctx.author
     if target.bot:
         return await send_econ_error(ctx, "Akun bot tidak memiliki dompet AETH Cash.")
 
-    acc = get_econ_account(target.id)
-    voice_info = get_voice_reward_status(target.id)
-    bar = format_progress_bar(voice_info["daily_earned"], VOICE_DAILY_CAP)
-
-    embed = make_econ_embed(
-        "◈ AETH CASH • ACCOUNT STATUS",
-        f"Pemilik Akun: **{discord.utils.escape_markdown(target.display_name)}**",
-        color=ECON_COLOR_PRIMARY
-    )
-    embed.set_author(name=target.display_name, icon_url=target.display_avatar.url)
-    embed.add_field(name="💳 Wallet", value=f"**{format_cash(acc['wallet'])}**", inline=True)
-    embed.add_field(name="🏦 Bank", value=f"**{format_cash(acc['bank'])}**", inline=True)
-    embed.add_field(name="💎 Total Kekayaan", value=f"**{format_cash(acc['total'])}**", inline=False)
-    embed.add_field(
-        name="🎧 Voice Reward Hari Ini",
-        value=(
-            f"`{bar}` **{format_cash(voice_info['daily_earned'])}** / {format_cash(VOICE_DAILY_CAP)}\n"
-            f"Progres sesi aktif: **{voice_info['accumulated_seconds'] // 60}/30 menit**"
-        ),
-        inline=False
-    )
-    await ctx.send(embed=embed)
+    t_key = _get_user_atm_theme(target.id)
+    embed, file = await asyncio.to_thread(_build_balance_payload, target, t_key)
+    send_kw = {"embed": embed}
+    if file is not None:
+        send_kw["file"] = file
+    if target.id == ctx.author.id:
+        send_kw["view"] = BalanceCardView(ctx.author.id, t_key)
+    await ctx.send(**send_kw)
 
 
 @bot.command(name="daily")
@@ -5577,7 +5653,7 @@ class BossRaidView(discord.ui.View):
                 # Award proportional cash + rare fish loot to MVP
                 sorted_dmg = sorted(boss["damage"].items(), key=lambda x: x[1], reverse=True)
                 mvp_id = sorted_dmg[0][0]
-                rare_pool = [f for f in FISH_CATALOG if f["rarity"] in ("rare", "epic", "mythic")]
+                rare_pool = [{"key": k, **v} for k, v in FISH_SPECIES.items() if v.get("rarity") in ("rare", "epic", "mythic")]
                 mvp_fish = SECURE_RNG.choice(rare_pool) if rare_pool else None
 
                 reward_lines = []
