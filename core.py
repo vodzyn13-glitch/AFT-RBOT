@@ -1914,18 +1914,50 @@ def set_full_feature(guild_id, enabled: bool):
         )
 
 
-def make_standard_mode_embed(guild_name: str = "Server Ini") -> discord.Embed:
+def make_standard_mode_embed(guild_name: str = "Server Ini", cmd_name: str = "") -> discord.Embed:
+    cname = (cmd_name or "").strip().lstrip("!/").casefold()
+    cmd_display = f"`!{cname}`" if cname else "fitur ini"
+
+    if cname in {"fish", "mancing", "umpan", "tasikan", "jualikan", "fishbag", "fishshop"}:
+        title = "🎣 Mancing Terkunci!"
+        hook = "Padahal di Full Mode ada ikan Legendary + Quantum Rod yang bisa bikin kamu kaya mendadak loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat mulai mancing & jadi sultan server!"
+    elif cname in {"stock", "saham", "market", "porto", "portfolio", "buystock", "sellstock"}:
+        title = "📈 Bursa Saham Terkunci!"
+        hook = "Padahal di Full Mode kamu bisa trading saham real-time & kejar profit gede tiap jam loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat mulai investasi & jadi sultan server!"
+    elif cname in {"shop", "toko", "beli", "buy", "inventory", "inv", "use"}:
+        title = "🛒 Shop Terkunci!"
+        hook = "Padahal di Full Mode ada XP Booster, Cincin Couple, Joran Sultan, sampai Tas Ikan eksklusif loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat borong item & jadi sultan server!"
+    elif cname in {"daily", "work", "bal", "balance", "cash", "pay", "give", "rob", "crime", "bank", "deposit", "withdraw", "richest", "quest", "claim"}:
+        title = "💰 Ekonomi Terkunci!"
+        hook = "Padahal di Full Mode kamu bisa kerja, nge-rob, nabung di bank, dan jadi orang terkaya di server loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat buka sistem Ekonomi & jadi sultan server!"
+    elif cname in {"slot", "slots", "bj", "blackjack", "cf", "coinflip", "roulette", "dice", "suit", "rps", "tebak", "trivia", "duel", "race", "ttt"}:
+        title = "🎮 Mini Games Terkunci!"
+        hook = "Padahal di Full Mode banyak game seru buat adu hoki & panen AETH bareng member lain loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat main sepuasnya & jadi sultan server!"
+    elif cname in {"marry", "nikah", "couple", "divorce", "cerai", "streak", "topstreak"}:
+        title = "💍 Couple & Streak Terkunci!"
+        hook = "Padahal di Full Mode kamu bisa nikah virtual, pasang cincin, dan adu streak bareng pasangan/bestie loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat buka fitur spesial ini!"
+    else:
+        title = "🔒 Fitur Full Mode Terkunci!"
+        hook = "Padahal di Full Mode kamu bisa akses Mancing Legendary, Bursa Saham, Ekonomi, Shop, Mini Games, & Couple loh!"
+        cta = "Upgrade ke **Full Mode (250k/bln)** buat nikmatin semua fitur & jadi sultan server!"
+
     embed = discord.Embed(
-        title="🔒 MODE STANDARD AKTIF (FULL FITUR NONAKTIF)",
+        title=title,
         description=(
-            f"**{discord.utils.escape_markdown(guild_name)}** saat ini menggunakan tipe **Standard**.\n"
-            "Fitur lanjutan (Economy, Saham, Mancing, Mini Games, Shop, Couple, & Streak) sedang dinonaktifkan oleh Developer.\n\n"
-            "✅ **Fitur Standard yang tetap aktif:**\n"
-            "Voice & Leveling, Profile, Leaderboard, Welcome/Goodbye, Intro, TempVoice, RolePanel, Ticket, Poll, Suggest, Birthday, AFK, & Moderasi."
+            f"Duh, {cmd_display} masih terkunci di Standard Mode 🔒\n"
+            f"{hook}\n\n"
+            f"{cta}\n\n"
+            "Chat Admin buat upgrade ya ✨"
         ),
         color=discord.Color.from_rgb(235, 165, 50)
     )
-    embed.set_footer(text=f"ΛΞTHERBØT • Standard Mode • Hubungi @{OWNER_USERNAME} untuk Full Feature")
+    embed.set_footer(text=f"{discord.utils.escape_markdown(guild_name)} • Standard Mode • Upgrade ke Full Mode (250k/bln)")
     return embed
 
 
@@ -6571,4 +6603,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-    ]
+        ]
