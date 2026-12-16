@@ -4900,13 +4900,13 @@ class TradeRequestView(discord.ui.View):
         await interaction.response.edit_message(embed=emb, view=self)
 
 
-@bot.command(name="trade", aliases=["tukar", "barter"])
-async def trade_command(ctx, member: discord.Member = None):
-    """Sistem Trader sesama user (Cash, Ikan, Item Shop): !trade @member"""
+@bot.command(name="barter", aliases=["tukar", "trader"])
+async def barter_command(ctx, member: discord.Member = None):
+    """Sistem Trader sesama user (Cash, Ikan, Item Shop): !barter @member"""
     if ctx.guild is None:
-        return await send_econ_error(ctx, "Fitur trade hanya bisa digunakan di dalam server.")
+        return await send_econ_error(ctx, "Fitur barter/trade hanya bisa digunakan di dalam server.")
     if member is None:
-        return await send_econ_error(ctx, "Tag member yang ingin diajak trade! Contoh: `!trade @teman`")
+        return await send_econ_error(ctx, "Tag member yang ingin diajak barter! Contoh: `!barter @teman`")
     if member.bot or member.id == ctx.author.id:
         return await send_econ_error(ctx, "Tidak bisa melakukan trade dengan diri sendiri atau bot.")
     if ctx.author.id in _ACTIVE_TRADES or member.id in _ACTIVE_TRADES:
