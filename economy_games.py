@@ -471,6 +471,7 @@ async def send_money(ctx, member: discord.Member, jumlah: str):
     embed.add_field(name="💳 Wallet Pengirim", value=format_cash(int(s_after["wallet"])), inline=True)
     embed.add_field(name="📥 Diterima Oleh", value=member.mention, inline=True)
     await ctx.send(embed=embed)
+    asyncio.create_task(check_and_log_suspicious_tx(bot, ctx.author.id, member.id, amount, "transfer", ctx.guild))
 
 
 @bot.command(name="richest", aliases=["rich", "topcash"])
@@ -3571,7 +3572,8 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             fbuffs = get_user_fish_buffs(user.id, db=db)
             used_bait = fbuffs["bait_key"]
             bait_rem = fbuffs["bait_uses"]
-            xp_mult = 2 if fbuffs["xp_boost_active"] else 1
+            sea_weather = get_current_sea_weather()
+            xp_mult = (2 if fbuffs["xp_boost_active"] else 1) * float(sea_weather.get("xp_mult", 1.0))
 
             # Cek peluang zonk & ikan lepas (standar & seimbang di semua joran)
             rod_miss_reduce_map = {"pro": 0.01, "mythic": 0.02, "celestial": 0.03, "quantum": 0.04, "sovereign": 0.05}
@@ -3603,7 +3605,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     db.execute("UPDATE fish_shop_buffs SET bait_uses = ?, updated_at = ? WHERE user_id = ?", (bait_rem, now_iso, uid))
 
             if zonk_reason is not None:
-                gained_xp = 3 * xp_mult
+                gained_xp = max(1, int(round(3 * xp_mult)))
                 xp += gained_xp
                 leveled_up = False
                 while xp >= skill_level * 100:
@@ -3618,7 +3620,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 )
                 bag_qty, bag_val = cur_bag_qty, cur_bag_val
             else:
-                gained_xp = int(catch["xp"]) * xp_mult
+                gained_xp = max(1, int(round(int(catch["xp"]) * xp_mult)))
                 xp += gained_xp
                 total_caught += 1
                 leveled_up = False
@@ -3645,7 +3647,8 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     from streak_emojis import get_fish_rod_emoji, get_fish_species_emoji
     rod_emo = get_fish_rod_emoji(rod_key, rod["emoji"])
     xp_needed = skill_level * 100
-    bait_note = f"\n🪱 Umpan aktif: **{FISH_SHOP_ITEMS[used_bait]['name']}** (sisa `{bait_rem}x`)" if used_bait else ""
+    weather_note = f"\n🌊 Cuaca Laut: **{sea_weather['label']}**" if sea_weather["key"] != "calm" else ""
+    bait_note = (f"\n🪱 Umpan aktif: **{FISH_SHOP_ITEMS[used_bait]['name']}** (sisa `{bait_rem}x`)" if used_bait else "") + weather_note
     dur_warn = "\n⚠️ **Joran hampir/sudah rusak!** Ketik `!fish repair` atau klik tombol Repair." if durability <= 5 else ""
     lvl_note = bait_note + dur_warn + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
 
@@ -4469,16 +4472,399 @@ class FishMuseumView(discord.ui.View):
             self.add_item(MuseumWithdrawSelect(target_user.id, museum_items))
 
 
+def _get_museum_likes_count(target_uid: str) -> int:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT COUNT(*) AS cnt FROM user_museum_likes WHERE target_user_id = ?",
+            (str(target_uid),),
+        ).fetchone()
+    return int(row["cnt"] or 0) if row else 0
+
+
+def _add_museum_like(target_uid: str, liker_uid: str) -> tuple[bool, int]:
+    today_str = datetime.now(JAKARTA).strftime("%Y-%m-%d")
+    with get_db_immediate() as db:
+        exists = db.execute(
+            "SELECT 1 FROM user_museum_likes WHERE target_user_id = ? AND liker_user_id = ? AND liked_date = ?",
+            (str(target_uid), str(liker_uid), today_str),
+        ).fetchone()
+        if exists:
+            cnt = int(db.execute("SELECT COUNT(*) FROM user_museum_likes WHERE target_user_id = ?", (str(target_uid),)).fetchone()[0] or 0)
+            return False, cnt
+        db.execute(
+            "INSERT INTO user_museum_likes (target_user_id, liker_user_id, liked_date) VALUES (?, ?, ?)",
+            (str(target_uid), str(liker_uid), today_str),
+        )
+        cnt = int(db.execute("SELECT COUNT(*) FROM user_museum_likes WHERE target_user_id = ?", (str(target_uid),)).fetchone()[0] or 0)
+    return True, cnt
+
+
+class MuseumLikeButton(discord.ui.Button):
+    def __init__(self, target_user: discord.abc.User, likes_count: int):
+        super().__init__(label=f"Apresiasi Museum ({likes_count})", emoji="❤️", style=discord.ButtonStyle.danger, row=2)
+        self.target_user = target_user
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id == self.target_user.id:
+            return await interaction.response.send_message("⛔ Tidak bisa memberi apresiasi ke museum sendiri.", ephemeral=True)
+        added, new_cnt = _add_museum_like(str(self.target_user.id), str(interaction.user.id))
+        if not added:
+            return await interaction.response.send_message("❤️ Kamu sudah mengapresiasi museum ini hari ini! Coba lagi besok.", ephemeral=True)
+        self.label = f"Apresiasi Museum ({new_cnt})"
+        await interaction.response.edit_message(view=self.view)
+        await interaction.followup.send(f"❤️ Kamu memberi apresiasi ke Museum **{self.target_user.display_name}**!", ephemeral=True)
+
+
 @bot.command(name="museum", aliases=["pajang", "fishmuseum"])
 async def museum_command(ctx, member: discord.Member = None):
     """Lihat & kelola Museum Pribadi koleksi ikan langkamu: !museum [@member]"""
     target = member or ctx.author
     is_owner = (target.id == ctx.author.id)
+    with get_db() as db:
+        items = _get_museum_items(db, str(target.id))
+    total_qty = sum(it["qty"] for it in items)
+    total_val = sum(it["qty"] * it["price"] for it in items)
+    likes_cnt = _get_museum_likes_count(str(target.id))
+
     embed = _build_museum_embed(target, is_owner=is_owner)
+    embed.set_footer(text=f"ΛΞTHERBØT • Museum Koleksi Ikan Pribadi • ❤️ {likes_cnt} Apresiasi")
+
+    card_file = None
+    try:
+        card_buf = await asyncio.to_thread(
+            generate_museum_card_png,
+            target.display_name, total_qty, MUSEUM_MAX_SLOTS, total_val, likes_cnt, items
+        )
+        if card_buf is not None:
+            card_file = discord.File(card_buf, filename="museum_card.png")
+            embed.set_image(url="attachment://museum_card.png")
+    except Exception:
+        card_file = None
+
     if is_owner:
-        await ctx.send(embed=embed, view=FishMuseumView(target, is_owner=True))
+        view = FishMuseumView(target, is_owner=True)
     else:
-        await ctx.send(embed=embed)
+        view = discord.ui.View(timeout=120)
+        view.add_item(MuseumLikeButton(target, likes_cnt))
+
+    if card_file is not None:
+        await ctx.send(embed=embed, file=card_file, view=view)
+    else:
+        await ctx.send(embed=embed, view=view)
+
+
+@bot.command(name="topmuseum", aliases=["museumtop", "kurator"])
+async def topmuseum_command(ctx):
+    """Leaderboard Kurator Museum Ikan Terbaik (berdasarkan nilai koleksi + apresiasi)."""
+    dev_uid = str(OWNER_USER_ID)
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT user_id, fish_key, qty FROM user_fish_museum WHERE qty > 0 AND user_id != ?",
+            (dev_uid,),
+        ).fetchall()
+        like_rows = db.execute(
+            "SELECT target_user_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY target_user_id"
+        ).fetchall()
+    likes_map = {str(r["target_user_id"]): int(r["cnt"] or 0) for r in like_rows}
+    stats: dict[str, dict] = {}
+    for r in rows:
+        uid = str(r["user_id"])
+        meta = FISH_SPECIES.get(r["fish_key"])
+        if not meta:
+            continue
+        st = stats.setdefault(uid, {"qty": 0, "val": 0, "likes": likes_map.get(uid, 0)})
+        st["qty"] += int(r["qty"])
+        st["val"] += int(r["qty"]) * int(meta["price"])
+
+    if not stats:
+        return await ctx.send(embed=make_econ_embed("🏛️ TOP KURATOR MUSEUM", "Belum ada koleksi ikan yang dipajang di Museum.", ECON_COLOR_DARK))
+
+    ranked = sorted(
+        stats.items(),
+        key=lambda kv: (kv[1]["val"] + kv[1]["likes"] * 50_000, kv[1]["qty"]),
+        reverse=True,
+    )[:10]
+
+    medals = ["🥇", "🥈", "🥉"]
+    lines = []
+    for idx, (uid, st) in enumerate(ranked, 1):
+        prefix = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+        lines.append(
+            f"{prefix} <@{uid}> — **{format_cash(st['val'])}** (`{st['qty']}` ikan • ❤️ `{st['likes']}`)"
+        )
+    embed = make_econ_embed(
+        "🏛️ LEADERBOARD KURATOR MUSEUM",
+        f"{UI_DIVIDER}\n" + "\n".join(lines) + f"\n{UI_DIVIDER}",
+        color=discord.Color.from_rgb(245, 158, 11),
+    )
+    embed.set_footer(text="ΛΞTHERBØT • Ketik !museum @user untuk berkunjung & beri ❤️ Apresiasi")
+    await ctx.send(embed=embed)
+
+
+# =========================================
+# SISTEM LELANG IKAN & PASAR GELAP (!lelang)
+# =========================================
+
+def _resolve_fish_key(query: str) -> str | None:
+    q = (query or "").strip().casefold()
+    if not q:
+        return None
+    if q in FISH_SPECIES:
+        return q
+    for k, meta in FISH_SPECIES.items():
+        if meta["name"].casefold() == q:
+            return k
+    for k, meta in FISH_SPECIES.items():
+        if q in meta["name"].casefold() or q in k:
+            return k
+    return None
+
+
+def _build_auction_embed(auc_row) -> discord.Embed:
+    meta = FISH_SPECIES.get(auc_row["fish_key"], {"name": auc_row["fish_key"], "emoji": "🐟", "rarity": "common", "price": 0})
+    r_label = FISH_RARITY_LABELS.get(meta["rarity"], (meta["rarity"].title(), 0))[0]
+    ends_dt = datetime.fromisoformat(auc_row["ends_at"])
+    rem_sec = max(0, int((ends_dt - now_utc()).total_seconds()))
+    cur_bid = int(auc_row["current_bid"] or 0)
+    start_p = int(auc_row["start_price"])
+    min_next = max(start_p, int(cur_bid * 1.1)) if cur_bid > 0 else start_p
+    bidder_line = f"<@{auc_row['highest_bidder_id']}> (**{format_cash(cur_bid)}**)" if auc_row["highest_bidder_id"] else "*Belum ada penawar*"
+    status = auc_row["status"]
+
+    if status == "completed":
+        title = f"🔨 LELANG SELESAI • #{auc_row['id']}"
+        color = ECON_COLOR_ACCENT
+        time_line = "✅ **Status:** Selesai & Diselesaikan"
+    else:
+        title = f"🔨 LELANG PASAR GELAP • #{auc_row['id']}"
+        color = discord.Color.from_rgb(249, 115, 22)
+        time_line = f"⏳ **Sisa Waktu:** `{format_time(rem_sec)}`"
+
+    embed = make_econ_embed(
+        title,
+        (
+            f"{UI_DIVIDER}\n"
+            f"🎁 **Barang:** {meta['emoji']} **{meta['name']}** ({r_label})\n"
+            f"💎 **Harga Estimasi Shop:** `{format_cash(int(meta['price']))}`\n"
+            f"👤 **Penjual:** <@{auc_row['seller_id']}>\n"
+            f"{UI_DIVIDER}\n"
+            f"💰 **Harga Awal:** `{format_cash(start_p)}`\n"
+            f"🏆 **Penawar Tertinggi:** {bidder_line}\n"
+            f"📈 **Minimal Bid Berikutnya:** `{format_cash(min_next)}`\n"
+            f"{time_line}\n"
+            f"{UI_DIVIDER}"
+        ),
+        color=color,
+    )
+    embed.set_footer(text="ΛΞTHERBØT • Lelang Otomatis (Refund Instan jika tersalip)")
+    return embed
+
+
+class AuctionCustomBidModal(discord.ui.Modal, title="💰 Pasang Bid Custom"):
+    nominal = discord.ui.TextInput(label="Nominal Bid (AETH Cash)", placeholder="Contoh: 150000", max_length=20, required=True)
+
+    def __init__(self, auction_id: int):
+        super().__init__()
+        self.auction_id = auction_id
+
+    async def on_submit(self, interaction: discord.Interaction):
+        raw = self.nominal.value.strip().replace(",", "").replace(".", "")
+        if not raw.isdigit():
+            return await interaction.response.send_message("❌ Masukkan angka bid yang valid.", ephemeral=True)
+        await _place_auction_bid(interaction, self.auction_id, int(raw))
+
+
+async def _place_auction_bid(interaction: discord.Interaction, auction_id: int, bid_amount: int):
+    now = now_utc()
+    now_iso = now.isoformat()
+    uid = str(interaction.user.id)
+    with get_db_immediate() as db:
+        auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (auction_id,)).fetchone()
+        if not auc or auc["status"] != "active":
+            return await interaction.response.send_message("⚠️ Lelang ini sudah berakhir.", ephemeral=True)
+        if datetime.fromisoformat(auc["ends_at"]) <= now:
+            return await interaction.response.send_message("⌛ Waktu lelang sudah habis!", ephemeral=True)
+        if str(auc["seller_id"]) == uid:
+            return await interaction.response.send_message("⛔ Penjual tidak boleh bid lelangnya sendiri.", ephemeral=True)
+        if str(auc["highest_bidder_id"] or "") == uid:
+            return await interaction.response.send_message("ℹ️ Kamu sudah menjadi penawar tertinggi saat ini!", ephemeral=True)
+
+        cur_bid = int(auc["current_bid"] or 0)
+        start_p = int(auc["start_price"])
+        min_next = max(start_p, int(cur_bid * 1.1)) if cur_bid > 0 else start_p
+        if bid_amount < min_next:
+            return await interaction.response.send_message(
+                f"❌ Bid minimal adalah **{format_cash(min_next)}**.",
+                ephemeral=True,
+            )
+
+        _ensure_econ_account_tx(db, uid, now_iso)
+        cur_w = db.execute(
+            "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+            (bid_amount, now_iso, uid, bid_amount),
+        )
+        if cur_w.rowcount == 0:
+            return await interaction.response.send_message("❌ Saldo Wallet tidak mencukupi untuk bid ini.", ephemeral=True)
+
+        prev_bidder = auc["highest_bidder_id"]
+        if prev_bidder and cur_bid > 0:
+            _ensure_econ_account_tx(db, str(prev_bidder), now_iso)
+            db.execute(
+                "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                (cur_bid, now_iso, str(prev_bidder)),
+            )
+
+        db.execute(
+            "UPDATE fish_auctions SET current_bid = ?, highest_bidder_id = ? WHERE id = ?",
+            (bid_amount, uid, auction_id),
+        )
+        updated_auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (auction_id,)).fetchone()
+
+    emb = _build_auction_embed(updated_auc)
+    await interaction.response.edit_message(embed=emb, view=AuctionView(auction_id))
+    await interaction.followup.send(f"🔨 Bid **{format_cash(bid_amount)}** berhasil dipasang!", ephemeral=True)
+
+
+class AuctionView(discord.ui.View):
+    def __init__(self, auction_id: int):
+        super().__init__(timeout=None)
+        self.auction_id = auction_id
+
+    @discord.ui.button(label="Bid +10%", emoji="🔨", style=discord.ButtonStyle.success)
+    async def quick_bid(self, interaction: discord.Interaction, button: discord.ui.Button):
+        with get_db() as db:
+            auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (self.auction_id,)).fetchone()
+        if not auc or auc["status"] != "active":
+            return await interaction.response.send_message("⚠️ Lelang ini sudah berakhir.", ephemeral=True)
+        cur_bid = int(auc["current_bid"] or 0)
+        start_p = int(auc["start_price"])
+        next_bid = max(start_p, int(cur_bid * 1.1)) if cur_bid > 0 else start_p
+        await _place_auction_bid(interaction, self.auction_id, next_bid)
+
+    @discord.ui.button(label="Custom Bid", emoji="💰", style=discord.ButtonStyle.primary)
+    async def custom_bid(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(AuctionCustomBidModal(self.auction_id))
+
+    @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary)
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        with get_db() as db:
+            auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (self.auction_id,)).fetchone()
+        if not auc:
+            return await interaction.response.send_message("Lelang tidak ditemukan.", ephemeral=True)
+        await interaction.response.edit_message(embed=_build_auction_embed(auc), view=self)
+
+
+@tasks.loop(seconds=20)
+async def process_fish_auctions():
+    now = now_utc()
+    now_iso = now.isoformat()
+    settled = []
+    with get_db_immediate() as db:
+        due = db.execute(
+            "SELECT * FROM fish_auctions WHERE status = 'active' AND ends_at <= ?",
+            (now_iso,),
+        ).fetchall()
+        for auc in due:
+            aid = int(auc["id"])
+            winner_id = auc["highest_bidder_id"]
+            bid_amt = int(auc["current_bid"] or 0)
+            seller_id = str(auc["seller_id"])
+            fkey = auc["fish_key"]
+            gid = auc["guild_id"]
+
+            if winner_id and bid_amt > 0:
+                db.execute(
+                    """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                       VALUES (?, ?, 1, ?)
+                       ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                    (str(winner_id), fkey, now_iso),
+                )
+                _ensure_econ_account_tx(db, seller_id, now_iso)
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (bid_amt, now_iso, seller_id))
+                s_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (seller_id,)).fetchone()
+                _log_econ_tx(db, seller_id, "auction_sell", bid_amt, int(s_acc["wallet"]), int(s_acc["bank"]), f"Hasil lelang #{aid} ({fkey})", guild_id=gid, timestamp=now_iso)
+            else:
+                db.execute(
+                    """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                       VALUES (?, ?, 1, ?)
+                       ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                    (seller_id, fkey, now_iso),
+                )
+            db.execute("UPDATE fish_auctions SET status = 'completed' WHERE id = ?", (aid,))
+            updated = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (aid,)).fetchone()
+            settled.append(updated)
+
+    for auc in settled:
+        try:
+            ch = bot.get_channel(int(auc["channel_id"])) or await bot.fetch_channel(int(auc["channel_id"]))
+            if ch and auc["message_id"]:
+                msg = await ch.fetch_message(int(auc["message_id"]))
+                v = AuctionView(int(auc["id"]))
+                for c in v.children:
+                    c.disabled = True
+                await msg.edit(embed=_build_auction_embed(auc), view=v)
+        except Exception:
+            pass
+
+
+@bot.command(name="lelang", aliases=["auction", "bid"])
+async def lelang_command(ctx, ikan: str = None, harga_awal: str = None, durasi_menit: int = 10):
+    """Buka lelang ikan langka: !lelang <nama/kode_ikan> <harga_awal> [durasi_menit] atau !lelang list"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Lelang hanya bisa dilakukan di dalam server.")
+    if not ikan or ikan.strip().casefold() == "list":
+        with get_db() as db:
+            rows = db.execute(
+                "SELECT * FROM fish_auctions WHERE guild_id = ? AND status = 'active' ORDER BY id DESC LIMIT 10",
+                (str(ctx.guild.id),),
+            ).fetchall()
+        if not rows:
+            return await ctx.send(embed=make_econ_embed("🔨 LELANG PASAR GELAP", "Belum ada lelang aktif. Buat dengan `!lelang <nama_ikan> <harga_awal> [menit]`.", ECON_COLOR_DARK))
+        lines = []
+        for r in rows:
+            meta = FISH_SPECIES.get(r["fish_key"], {"name": r["fish_key"], "emoji": "🐟"})
+            cur_p = int(r["current_bid"] or r["start_price"])
+            lines.append(f"• `#{r['id']}` {meta['emoji']} **{meta['name']}** — Bid: **{format_cash(cur_p)}** (Penjual: <@{r['seller_id']}>)")
+        return await ctx.send(embed=make_econ_embed("🔨 DAFTAR LELANG AKTIF", f"{UI_DIVIDER}\n" + "\n".join(lines) + f"\n{UI_DIVIDER}", ECON_COLOR_PRIMARY))
+
+    if not harga_awal:
+        return await send_econ_error(ctx, "Format: `!lelang <nama/kode_ikan> <harga_awal> [durasi_menit]`")
+
+    fkey = _resolve_fish_key(ikan)
+    if not fkey:
+        return await send_econ_error(ctx, f"Ikan `{ikan}` tidak ditemukan.")
+
+    try:
+        start_p = parse_positive_int(harga_awal)
+    except ValueError as err:
+        return await send_econ_error(ctx, str(err))
+
+    dur_m = max(1, min(1440, int(durasi_menit or 10)))
+    now = now_utc()
+    now_iso = now.isoformat()
+    ends_iso = (now + timedelta(minutes=dur_m)).isoformat()
+    uid = str(ctx.author.id)
+
+    with get_db_immediate() as db:
+        row = db.execute("SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fkey)).fetchone()
+        if not row or int(row["qty"]) < 1:
+            return await send_econ_error(ctx, f"Kamu tidak punya **{FISH_SPECIES[fkey]['name']}** di Tas Ikan.")
+        rem = int(row["qty"]) - 1
+        if rem <= 0:
+            db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fkey))
+        else:
+            db.execute("UPDATE fish_inventory SET qty = ?, updated_at = ? WHERE user_id = ? AND fish_key = ?", (rem, now_iso, uid, fkey))
+        cur = db.execute(
+            """INSERT INTO fish_auctions (guild_id, channel_id, seller_id, fish_key, start_price, current_bid, ends_at, status, created_at)
+               VALUES (?, ?, ?, ?, ?, 0, ?, 'active', ?)""",
+            (str(ctx.guild.id), str(ctx.channel.id), uid, fkey, start_p, ends_iso, now_iso),
+        )
+        aid = cur.lastrowid
+        auc_row = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (aid,)).fetchone()
+
+    msg = await ctx.send(embed=_build_auction_embed(auc_row), view=AuctionView(aid))
+    with get_db_immediate() as db:
+        db.execute("UPDATE fish_auctions SET message_id = ? WHERE id = ?", (str(msg.id), aid))
 
 
 # =========================================
@@ -4893,6 +5279,11 @@ class TradeSessionView(discord.ui.View):
                     await interaction.edit_original_response(embed=self.build_embed(), view=self)
                     return await interaction.followup.send(f"❌ Trade gagal: {msg}", ephemeral=True)
                 self._cleanup()
+                _barter_vol = max(int(self.offers["a"]["cash"]), int(self.offers["b"]["cash"]))
+                asyncio.create_task(check_and_log_suspicious_tx(
+                    bot, self.user_a.id, self.user_b.id, _barter_vol, "barter", interaction.guild,
+                    extra_note=f"Ikan A:{len(self.offers['a']['fish'])} B:{len(self.offers['b']['fish'])}"
+                ))
                 return await interaction.edit_original_response(embed=self.build_embed(completed=True), view=self)
             await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
