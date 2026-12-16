@@ -49,7 +49,7 @@ COMMAND_INTENT_KEYWORDS = {
 # Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "ticketadmin", "suggestadmin",
-    "announceupdate", "globalannounce", "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
+    "announceupdate", "fullfeature", "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
@@ -131,10 +131,21 @@ async def on_command_error(ctx, error):
                 except Exception:
                     pass
             return
+        if str(error) == "STANDARD_MODE_ONLY":
+            now_ts = time.monotonic()
+            cd_key = ("std", ctx.channel.id, ctx.author.id)
+            if now_ts - _MAINTENANCE_WARN_COOLDOWN.get(cd_key, 0.0) >= 2.0:
+                _MAINTENANCE_WARN_COOLDOWN[cd_key] = now_ts
+                try:
+                    g_name = ctx.guild.name if ctx.guild else "Server Ini"
+                    await ctx.send(embed=make_standard_mode_embed(g_name))
+                except Exception:
+                    pass
+            return
         if ctx.command and ctx.command.name.casefold() in {
             "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
             "modstats", "strikes", "modhistory", "resetstrike",
-            "announceupdate", "globalannounce", "resetleaderboard"
+            "announceupdate", "fullfeature", "resetleaderboard"
         }:
             await developer_denied(ctx)
         return
