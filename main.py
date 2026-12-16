@@ -214,6 +214,7 @@ if __name__ == "__main__":
     init_database()
     load_blacklisted_guilds_cache()
     load_blocked_users_cache()
+    load_guild_prefixes_cache()
     register_hidden_short_aliases(bot)
     setup_dev_diagnostics(bot, OWNER_USER_ID)
     setup_spam_block_handlers(bot)
