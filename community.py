@@ -4123,6 +4123,7 @@ STREAK_RELATION_OPTIONS = [
     ("Teman Kandung", "🫂", "Udah kayak saudara sendiri"),
     ("Mantan", "🥀", "Mantan tapi masih jaga api"),
     ("Mantan Kandung", "🪦", "Mantan paling legendaris"),
+    ("Family", "🏡", "Keluarga sehidup semati"),
 ]
 _streak_daily_cache: dict[tuple[int, int, str], bool] = {}
 
@@ -4337,7 +4338,7 @@ async def record_pair_streak_activity(
                     credit_balance(u2_id, m_bonus, f"Streak Milestone {new_cnt} Hari", guild.id)
                     extra_rel = (
                         "\n\n✨ **Fitur Hari ke-3 Terbuka!** Pilih status hubungan kalian di dropdown bawah "
-                        "(Teman, Sahabat, Pacar, Musuh, HTS, Teman Kandung, Mantan, Mantan Kandung)."
+                        "(Teman, Sahabat, Pacar, Musuh, HTS, Teman Kandung, Mantan, Mantan Kandung, Family)."
                         if new_cnt == 3 else ""
                     )
                     emb = make_econ_embed(
@@ -4584,7 +4585,7 @@ async def streak_cmd(ctx, partner: discord.Member = None):
         (
             f"{ctx.author.mention} mengajak {partner.mention} menyalakan **Streak Harian**!\n\n"
             "• **6 Tier Evolusi Api:** 🟡 Uncommon (3) → 🟠 Rare (10) → 🔴 Epic (30) → 🩷 Legendary (100) → 🟣 Mythic (200) → 🔵 Immortal (365+).\n"
-            "• **Hari ke-3:** Terbuka pilihan status hubungan (Teman, Sahabat, Pacar, Musuh, HTS, Teman Kandung, Mantan, Mantan Kandung).\n\n"
+            "• **Hari ke-3:** Terbuka pilihan status hubungan (Teman, Sahabat, Pacar, Musuh, HTS, Teman Kandung, Mantan, Mantan Kandung, Family).\n\n"
             f"{partner.mention}, klik tombol di bawah untuk menerima:"
         ),
         color=ECON_COLOR_ACCENT,
