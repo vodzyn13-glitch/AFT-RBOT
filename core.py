@@ -7710,7 +7710,51 @@ def add_season_xp(user_id: int, amount: int, db=None):
             _run(_db)
 
 
+
+def credit_balance(user_id, amount: int, description: str = "Bonus", guild_id=None) -> int:
+    amt = int(amount)
+    if amt <= 0:
+        return 0
+    uid = str(user_id)
+    gid = str(guild_id) if guild_id is not None else None
+    ts = now_utc().isoformat()
+    with get_db_immediate() as db:
+        _ensure_econ_account_tx(db, uid, ts)
+        row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        new_wallet = int(row["wallet"]) + amt
+        bank_val = int(row["bank"])
+        db.execute(
+            "UPDATE economy_accounts SET wallet = ?, updated_at = ? WHERE user_id = ?",
+            (new_wallet, ts, uid),
+        )
+        _log_econ_tx(db, uid, "credit", amt, new_wallet, bank_val, description, guild_id=gid, timestamp=ts)
+    return new_wallet
+
+
+def debit_balance(user_id, amount: int, description: str = "Pembayaran", guild_id=None) -> tuple[bool, str]:
+    amt = int(amount)
+    if amt <= 0:
+        return True, ""
+    uid = str(user_id)
+    gid = str(guild_id) if guild_id is not None else None
+    ts = now_utc().isoformat()
+    with get_db_immediate() as db:
+        _ensure_econ_account_tx(db, uid, ts)
+        row = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        cur_wallet = int(row["wallet"])
+        bank_val = int(row["bank"])
+        if cur_wallet < amt:
+            return False, f"Saldo wallet kamu saat ini {format_cash(cur_wallet)}."
+        new_wallet = cur_wallet - amt
+        db.execute(
+            "UPDATE economy_accounts SET wallet = ?, updated_at = ? WHERE user_id = ?",
+            (new_wallet, ts, uid),
+        )
+        _log_econ_tx(db, uid, "debit", -amt, new_wallet, bank_val, description, guild_id=gid, timestamp=ts)
+    return True, ""
+
+
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
