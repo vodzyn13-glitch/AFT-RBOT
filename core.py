@@ -722,6 +722,30 @@ def init_database():
             updated_at TEXT NOT NULL
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS user_achievements (
+            user_id TEXT NOT NULL,
+            badge_key TEXT NOT NULL,
+            unlocked_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, badge_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS user_contracts (
+            user_id TEXT NOT NULL,
+            week_key TEXT NOT NULL,
+            contract_key TEXT NOT NULL,
+            progress INTEGER NOT NULL DEFAULT 0,
+            claimed INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, week_key, contract_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS stock_dividend_logs (
+            user_id TEXT PRIMARY KEY,
+            last_paid_date TEXT NOT NULL,
+            last_amount INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""")
+
         db.execute("""CREATE TABLE IF NOT EXISTS member_bios (
             user_id TEXT PRIMARY KEY,
             bio TEXT NOT NULL,
@@ -1648,6 +1672,8 @@ def atomic_settle_game(
                 updated_at = excluded.updated_at""",
             (uid, game_name, win_inc, loss_inc, push_inc, bet, payout, net_win, ts)
         )
+        if outcome == "win":
+            increment_weekly_contract(user_id, "mini_games", 1, db=db)
 
     return wallet_after, bank_after
 
@@ -2612,6 +2638,237 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
                 (sym, new_p, round(score, 3), now_iso)
             )
     return alerts
+
+
+ACHIEVEMENT_DEFS = {
+    "first_million": {
+        "name": "AETH Millionaire",
+        "emoji": "💎",
+        "desc": "Total kekayaan (Wallet + Bank) mencapai 1.000.000 AETH",
+        "reward": 25000,
+    },
+    "wolf_of_aeth": {
+        "name": "Wolf of AETH",
+        "emoji": "📈",
+        "desc": "Nilai portofolio saham mencapai 100.000+ AETH",
+        "reward": 15000,
+    },
+    "mythic_angler": {
+        "name": "Mythic Angler",
+        "emoji": "👑",
+        "desc": "Mencapai Fishing Skill Level 5+",
+        "reward": 20000,
+    },
+    "master_collector": {
+        "name": "Master Angler",
+        "emoji": "🐟",
+        "desc": "Menangkap total 50+ ikan",
+        "reward": 10000,
+    },
+    "voice_legend": {
+        "name": "Voice Legend",
+        "emoji": "🎧",
+        "desc": "Mencapai Level 25+ di server",
+        "reward": 20000,
+    },
+    "couple_goals": {
+        "name": "Couple Goals",
+        "emoji": "💍",
+        "desc": "Menikah dengan saldo Bank Couple 100.000+ AETH",
+        "reward": 15000,
+    },
+}
+
+CONTRACT_DEFS = {
+    "fish_catches": {
+        "name": "Pemancing Andal",
+        "emoji": "🎣",
+        "desc": "Tangkap 10 ikan minggu ini (!fish)",
+        "target": 10,
+        "reward": 12000,
+    },
+    "stock_trades": {
+        "name": "Trader Aktif",
+        "emoji": "📈",
+        "desc": "Lakukan 4 transaksi beli/jual saham minggu ini (!trade)",
+        "target": 4,
+        "reward": 15000,
+    },
+    "mini_games": {
+        "name": "Raja Mini Games",
+        "emoji": "🎰",
+        "desc": "Menang 5 kali di mini games minggu ini",
+        "target": 5,
+        "reward": 18000,
+    },
+    "couple_or_work": {
+        "name": "Pekerja Keras",
+        "emoji": "💼",
+        "desc": "Selesaikan !work sebanyak 8 kali minggu ini",
+        "target": 8,
+        "reward": 12000,
+    },
+}
+
+
+def get_current_week_key() -> str:
+    now_wib = now_utc().astimezone(WIB)
+    iso = now_wib.isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
+def increment_weekly_contract(user_id: int, contract_key: str, amount: int = 1, db=None):
+    if contract_key not in CONTRACT_DEFS or amount <= 0:
+        return
+    uid = str(user_id)
+    wk = get_current_week_key()
+    now_iso = now_utc().isoformat()
+    def _run(conn):
+        conn.execute(
+            """INSERT INTO user_contracts (user_id, week_key, contract_key, progress, claimed, updated_at)
+            VALUES (?, ?, ?, ?, 0, ?)
+            ON CONFLICT(user_id, week_key, contract_key) DO UPDATE SET
+                progress = progress + excluded.progress,
+                updated_at = excluded.updated_at""",
+            (uid, wk, contract_key, int(amount), now_iso)
+        )
+    if db is not None:
+        _run(db)
+    else:
+        with get_db_immediate() as _db:
+            _run(_db)
+
+
+def sync_user_achievements(user_id: int, guild_id: int = None) -> list[dict]:
+    """Cek & buka achievement baru untuk user serta berikan reward AETH Cash."""
+    uid = str(user_id)
+    now_iso = now_utc().isoformat()
+    newly_unlocked = []
+
+    with get_db_immediate() as db:
+        _ensure_econ_account_tx(db, uid, now_iso)
+        existing = {
+            r["badge_key"]
+            for r in db.execute("SELECT badge_key FROM user_achievements WHERE user_id = ?", (uid,)).fetchall()
+        }
+
+        acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        total_cash = int(acc["wallet"]) + int(acc["bank"])
+
+        port_val_row = db.execute(
+            """SELECT COALESCE(SUM(p.shares * m.current_price), 0) AS val
+            FROM stock_portfolios p
+            JOIN stock_market m ON p.symbol = m.symbol
+            WHERE p.user_id = ? AND p.shares > 0""",
+            (uid,)
+        ).fetchone()
+        port_val = int(port_val_row["val"] or 0)
+
+        fish_row = db.execute("SELECT skill_level, total_caught FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+        fish_lvl = int(fish_row["skill_level"]) if fish_row else 1
+        fish_tot = int(fish_row["total_caught"]) if fish_row else 0
+
+        max_voice_sec = 0
+        if guild_id is not None:
+            vrow = db.execute(
+                "SELECT total_seconds FROM voice_totals WHERE user_id = ? AND guild_id = ?",
+                (uid, str(guild_id))
+            ).fetchone()
+            max_voice_sec = int(vrow["total_seconds"]) if vrow else 0
+        else:
+            vrow = db.execute(
+                "SELECT COALESCE(MAX(total_seconds), 0) AS mx FROM voice_totals WHERE user_id = ?",
+                (uid,)
+            ).fetchone()
+            max_voice_sec = int(vrow["mx"] or 0)
+        voice_lvl = calculate_level(max_voice_sec)
+
+        mar_row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+        couple_bal = 0
+        if mar_row:
+            p1, p2 = sorted([uid, str(mar_row["partner_id"])])
+            cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (f"{p1}:{p2}",)).fetchone()
+            couple_bal = int(cb["balance"]) if cb else 0
+
+        checks = {
+            "first_million": total_cash >= 1_000_000,
+            "wolf_of_aeth": port_val >= 100_000,
+            "mythic_angler": fish_lvl >= 5,
+            "master_collector": fish_tot >= 50,
+            "voice_legend": voice_lvl >= 25,
+            "couple_goals": bool(mar_row and couple_bal >= 100_000),
+        }
+
+        for b_key, ok in checks.items():
+            if ok and b_key not in existing:
+                meta = ACHIEVEMENT_DEFS[b_key]
+                rew = int(meta["reward"])
+                db.execute(
+                    "INSERT INTO user_achievements (user_id, badge_key, unlocked_at) VALUES (?, ?, ?)",
+                    (uid, b_key, now_iso)
+                )
+                db.execute(
+                    "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                    (rew, now_iso, uid)
+                )
+                new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "achievement", rew,
+                    int(new_acc["wallet"]), int(new_acc["bank"]),
+                    f"Achievement: {meta['name']}",
+                    guild_id=str(guild_id) if guild_id else None, timestamp=now_iso
+                )
+                newly_unlocked.append({"key": b_key, **meta})
+
+    return newly_unlocked
+
+
+def claim_daily_stock_dividend(user_id: int, guild_id: int = None) -> tuple[bool, int, str]:
+    """Klaim dividen saham harian 1.5% dari total nilai portofolio (min 500, maks 50.000)."""
+    uid = str(user_id)
+    today_str = now_utc().astimezone(WIB).strftime("%Y-%m-%d")
+    now_iso = now_utc().isoformat()
+
+    with get_db_immediate() as db:
+        ensure_stock_market_seeded(db)
+        _ensure_econ_account_tx(db, uid, now_iso)
+        port_row = db.execute(
+            """SELECT COALESCE(SUM(p.shares * m.current_price), 0) AS val
+            FROM stock_portfolios p
+            JOIN stock_market m ON p.symbol = m.symbol
+            WHERE p.user_id = ? AND p.shares > 0""",
+            (uid,)
+        ).fetchone()
+        port_val = int(port_row["val"] or 0)
+        if port_val < 1000:
+            return False, 0, "Nilai portofolio minimal **1.000 AETH** untuk menerima dividen harian."
+
+        log_row = db.execute("SELECT last_paid_date FROM stock_dividend_logs WHERE user_id = ?", (uid,)).fetchone()
+        if log_row and log_row["last_paid_date"] == today_str:
+            return False, 0, "Dividen saham hari ini sudah diklaim. Kembali lagi besok!"
+
+        div_amt = max(500, min(50000, int(round(port_val * 0.015))))
+        db.execute(
+            "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+            (div_amt, now_iso, uid)
+        )
+        db.execute(
+            """INSERT INTO stock_dividend_logs (user_id, last_paid_date, last_amount, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                last_paid_date = excluded.last_paid_date,
+                last_amount = excluded.last_amount,
+                updated_at = excluded.updated_at""",
+            (uid, today_str, div_amt, now_iso)
+        )
+        acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        _log_econ_tx(
+            db, uid, "stock_dividend", div_amt,
+            int(acc["wallet"]), int(acc["bank"]),
+            f"Dividen Saham Harian 1.5% (Portofolio {port_val})",
+            guild_id=str(guild_id) if guild_id else None, timestamp=now_iso
+        )
+    return True, div_amt, f"Dividen harian **+{format_cash(div_amt)}** (1.5% dari portofolio **{format_cash(port_val)}**) masuk ke Wallet!"
 
 
 def get_user_bio(user_id: int) -> str:
@@ -4204,9 +4461,9 @@ async def generate_marriage_gif(
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
-    ("economy", "💎 Economy, Stock & Quest", "Saldo AETH Cash, saham dinamis AETH, quest harian, roda hoki, transfer, dan leaderboard.", [
-        "economy", "balance", "daily", "work", "spin", "stock", "quest",
-        "deposit", "withdraw", "send", "richest",
+    ("economy", "💎 Economy, Stock & Quest", "Saldo AETH Cash, saham dinamis AETH, quest harian, kontrak mingguan, dividen, roda hoki, transfer, dan leaderboard.", [
+        "economy", "balance", "daily", "work", "spin", "stock", "trade", "quest", "contract",
+        "badges", "deposit", "withdraw", "send", "richest",
         "gamestats", "transactions"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mini games seru, mancing ikan langka, trivia & cash drop.", [
@@ -5079,4 +5336,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+        ]
