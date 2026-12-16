@@ -3295,6 +3295,11 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
         weights["epic"] = int(weights.get("epic", 0) * 1.85) + 4
         weights["mythic"] = int(weights.get("mythic", 0) * 2.75) + 4
 
+    if weights.get("legendary", 0) > 0:
+        leg_pct = int(rod["weights"].get("legendary", 1))
+        other_sum = sum(w for k, w in weights.items() if k != "legendary" and w > 0)
+        weights["legendary"] = max(1, round(other_sum * leg_pct / max(1, 100 - leg_pct)))
+
     tiers = [k for k, w in weights.items() if w > 0]
     tier_weights = [weights[k] for k in tiers]
     chosen_rarity = SECURE_RNG.choices(tiers, weights=tier_weights, k=1)[0]
@@ -3502,7 +3507,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 zonk_reason = "Kail ditarik arus kencang, tapi tidak ada ikan yang menyambar!"
             else:
                 catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
-                esc_map = {"rare": 0.10, "epic": 0.18, "mythic": 0.25}
+                esc_map = {"rare": 0.10, "epic": 0.18, "mythic": 0.25, "legendary": 0.30}
                 if catch["rarity"] in esc_map:
                     esc_chance = esc_map[catch["rarity"]] * (0.5 if used_bait else 1.0)
                     if SECURE_RNG.random() < esc_chance:
@@ -3605,7 +3610,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
 
     catch_file = None
-    if catch["rarity"] in ("rare", "epic", "mythic"):
+    if catch["rarity"] in ("rare", "epic", "mythic", "legendary"):
         try:
             from streak_emojis import render_fish_catch_card_png
             card_buf = render_fish_catch_card_png(
