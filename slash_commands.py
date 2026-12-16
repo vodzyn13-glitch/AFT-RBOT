@@ -1079,9 +1079,9 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_museum(interaction: discord.Interaction, member: discord.Member | None = None):
         await _run_prefix_command(interaction, "museum", member)
 
-    @tree.command(name="trade", description="Ajak member lain untuk trade Cash, Ikan, atau Item Shop")
-    @app_commands.describe(member="Member yang ingin diajak trade")
-    async def slash_trade(interaction: discord.Interaction, member: discord.Member):
-        await _run_prefix_command(interaction, "trade", member)
+    @tree.command(name="barter", description="Ajak member lain untuk barter/trade Cash, Ikan, atau Item Shop")
+    @app_commands.describe(member="Member yang ingin diajak barter")
+    async def slash_barter(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "barter", member)
 
     logger.info("Slash commands registered onto bot.tree")
