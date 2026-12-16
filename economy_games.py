@@ -3225,7 +3225,8 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
                 guild_id=gid, timestamp=now_iso
             )
 
-    top_preview = ", ".join(f"{it['emoji']} {it['name']} x{it['qty']}" for it in items[:4])
+    from streak_emojis import get_fish_rarity_emoji
+    top_preview = ", ".join(f"{get_fish_rarity_emoji(it['rarity'], it['emoji'])} {it['name']} x{it['qty']}" for it in items[:4])
     if len(items) > 4:
         top_preview += f" (+{len(items) - 4} jenis lainnya)"
 
@@ -3252,12 +3253,15 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
         prof = _get_or_create_fish_profile(db, uid, now_iso)
         items, total_qty, total_val = get_user_fish_bag_summary(user.id, db=db)
 
-    rod = FISH_RODS.get(prof["rod_key"], FISH_RODS["basic"])
+    from streak_emojis import get_fish_rod_emoji, get_fish_rarity_emoji
+    rod_key = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+    rod = FISH_RODS[rod_key]
+    rod_emo = get_fish_rod_emoji(rod_key, rod["emoji"])
     xp_needed = int(prof["skill_level"]) * 100
 
     if not items:
         desc = (
-            f"Joran: {rod['emoji']} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
+            f"Joran: {rod_emo} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
             "Tas ikan masih kosong. Ketik `!fish` untuk mulai memancing!"
         )
         return make_econ_embed(f"🎒 TAS IKAN • {user.display_name}", desc, color=ECON_COLOR_DARK)
@@ -3265,14 +3269,15 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
     lines = []
     for it in items[:15]:
         rarity_label, _ = FISH_RARITY_LABELS.get(it["rarity"], ("🐟", 0))
+        f_emo = get_fish_rarity_emoji(it["rarity"], it["emoji"])
         lines.append(
-            f"{it['emoji']} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}** ({rarity_label})"
+            f"{f_emo} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}** ({rarity_label})"
         )
 
     embed = make_econ_embed(
         f"🎒 TAS IKAN • {user.display_name}",
         (
-            f"Joran: {rod['emoji']} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
+            f"Joran: {rod_emo} **{rod['name']}** • Skill Lv.**{prof['skill_level']}** (`{prof['xp']}/{xp_needed} XP`)\n\n"
             + "\n".join(lines)
             + "\n\n💡 *Hasil tangkapan hanya bisa dijual ke Shop melalui `!shop sell` atau `!fish sell`.*"
         ),
@@ -3335,16 +3340,19 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             )
             _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
 
+    from streak_emojis import get_fish_rod_emoji, get_fish_rarity_emoji
     rod = FISH_RODS[rod_key]
+    rod_emo = get_fish_rod_emoji(rod_key, rod["emoji"])
+    catch_emo = get_fish_rarity_emoji(catch["rarity"], catch["emoji"])
     rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
     xp_needed = skill_level * 100
     lvl_note = f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else ""
 
     embed = make_econ_embed(
-        f"🎣 TANGKAPAN BARU • {rarity_label}",
+        f"{catch_emo} TANGKAPAN BARU • {rarity_label}",
         (
-            f"**{user.display_name}** melempar kail dengan {rod['emoji']} **{rod['name']}**...\n\n"
-            f"Dapat: {catch['emoji']} **{catch['name']}**!\n"
+            f"**{user.display_name}** melempar kail dengan {rod_emo} **{rod['name']}**...\n\n"
+            f"Dapat: {catch_emo} **{catch['name']}**!\n"
             f"🛍️ Harga Jual di Shop: **{format_cash(catch['price'])}**\n"
             f"✨ Skill XP: **+{catch['xp']} XP** (Lv.**{skill_level}** • `{xp}/{xp_needed}`)"
             f"{lvl_note}\n\n"
@@ -3529,10 +3537,12 @@ async def fish_rod(ctx, target_rod: str = None):
 
     if target_rod is None:
         lines = []
+        from streak_emojis import get_fish_rod_emoji
         for idx, rk in enumerate(FISH_ROD_ORDER):
             r = FISH_RODS[rk]
+            r_emo = get_fish_rod_emoji(rk, r["emoji"])
             status = "✅ **DIMILIKI**" if idx <= cur_idx else f"💰 **{format_cash(r['price'])}**"
-            lines.append(f"{r['emoji']} **{r['name']}** (`{rk}`) — {status}\n   *{r['desc']}*")
+            lines.append(f"{r_emo} **{r['name']}** (`{rk}`) — {status}\n   *{r['desc']}*")
         next_hint = (
             f"\nKetik `!fish rod {FISH_ROD_ORDER[cur_idx + 1]}` untuk upgrade ke tier berikutnya!"
             if cur_idx + 1 < len(FISH_ROD_ORDER)
@@ -3582,8 +3592,10 @@ async def fish_rod(ctx, target_rod: str = None):
                 guild_id=gid, timestamp=now_iso
             )
 
+    from streak_emojis import get_fish_rod_emoji
+    up_emo = get_fish_rod_emoji(rk, rod_info["emoji"])
     embed = make_econ_embed(
-        f"{rod_info['emoji']} UPGRADE JORAN BERHASIL!",
+        f"{up_emo} UPGRADE JORAN BERHASIL!",
         (
             f"**{ctx.author.display_name}** kini menggunakan **{rod_info['name']}**!\n"
             f"💸 Biaya: **-{format_cash(price)}**\n"
