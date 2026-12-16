@@ -541,9 +541,10 @@ async def on_message(message):
         )
         if is_cmd_attempt:
             now_ts = time.monotonic()
-            last_warn = _MAINTENANCE_WARN_COOLDOWN.get(message.channel.id, 0.0)
-            if now_ts - last_warn >= 4.0:
-                _MAINTENANCE_WARN_COOLDOWN[message.channel.id] = now_ts
+            cd_key = (message.channel.id, message.author.id)
+            last_warn = _MAINTENANCE_WARN_COOLDOWN.get(cd_key, 0.0)
+            if now_ts - last_warn >= 2.0:
+                _MAINTENANCE_WARN_COOLDOWN[cd_key] = now_ts
                 try:
                     await message.channel.send(embed=make_maintenance_embed())
                 except TRANSIENT_NET_ERRORS:
