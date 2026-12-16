@@ -3014,6 +3014,57 @@ async def stock_group(ctx):
     await ctx.send(embed=embed, file=file, view=StockMarketView(focus_sym="AETH"))
 
 
+@stock_group.command(name="chart", aliases=["grafik"])
+async def stock_chart(ctx, kode: str = "AETH"):
+    """Lihat grafik pergerakan harga saham real-time: !stock chart <KODE>"""
+    sym = (kode or "AETH").strip().upper()
+    if sym not in STOCK_DEFS:
+        valid = ", ".join(f"`{k}`" for k in STOCK_DEFS)
+        return await send_econ_error(ctx, f"Kode saham tidak ditemukan. Pilihan: {valid}")
+
+    with get_db() as db:
+        ensure_stock_market_seeded(db)
+        srow = db.execute(
+            "SELECT symbol, name, sector, current_price, prev_price FROM stock_market WHERE symbol = ?",
+            (sym,),
+        ).fetchone()
+        hrows = db.execute(
+            "SELECT price FROM stock_history WHERE symbol = ? ORDER BY id DESC LIMIT 24",
+            (sym,),
+        ).fetchall()
+
+    cur_price = int(srow["current_price"])
+    prev_price = int(srow["prev_price"])
+    prices = [int(r["price"]) for r in reversed(hrows)] if hrows else [prev_price, cur_price]
+    buf = await asyncio.to_thread(
+        generate_stock_chart_png,
+        sym,
+        srow["name"],
+        srow["sector"],
+        prices,
+        cur_price,
+        prev_price,
+    )
+    pct = ((cur_price - prev_price) / max(1, prev_price)) * 100.0
+    sign = "+" if pct >= 0 else ""
+    emoji = STOCK_DEFS[sym]["emoji"]
+    emb = make_econ_embed(
+        f"{emoji} GRAFIK SAHAM {sym} • {srow['name']}",
+        (
+            f"📊 Sektor: **{srow['sector']}**\n"
+            f"💵 Harga Saat Ini: **{format_cash(cur_price)}** (`{sign}{pct:.2f}%`)\n"
+            f"📈 Sampel Riwayat: **{len(prices)} sesi terakhir**"
+        ),
+        color=ECON_COLOR_ACCENT if cur_price >= prev_price else ECON_COLOR_DANGER,
+    )
+    if buf is not None:
+        file = discord.File(buf, filename=f"stock_{sym}.png")
+        emb.set_image(url=f"attachment://stock_{sym}.png")
+        await ctx.send(embed=emb, file=file)
+    else:
+        await ctx.send(embed=emb)
+
+
 @stock_group.command(name="buy", aliases=["beli"])
 async def stock_buy(ctx, kode: str = None, jumlah: int = None):
     """Beli lembar saham: !stock buy <KODE> <jumlah>"""
@@ -3642,6 +3693,24 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     (uid, catch["key"], now_iso)
                 )
                 increment_weekly_contract(user.id, "fish_catches", 1, db=db)
+                tourn_pts_gained = 0
+                guild_obj = getattr(target_ctx_or_interaction, "guild", None)
+                if guild_obj is not None:
+                    trow = db.execute(
+                        "SELECT id FROM fishing_tournaments WHERE guild_id = ? AND status = 'active' AND ends_at > ? ORDER BY id DESC LIMIT 1",
+                        (str(guild_obj.id), now_iso),
+                    ).fetchone()
+                    if trow:
+                        pts_map = {"trash": 2, "common": 10, "uncommon": 25, "rare": 60, "epic": 140, "mythic": 350, "legendary": 750}
+                        tourn_pts_gained = int(pts_map.get(catch["rarity"], 10))
+                        db.execute(
+                            """INSERT INTO fishing_tournament_scores (tournament_id, user_id, score, catches)
+                            VALUES (?, ?, ?, 1)
+                            ON CONFLICT(tournament_id, user_id) DO UPDATE SET
+                                score = score + excluded.score,
+                                catches = catches + 1""",
+                            (int(trow["id"]), uid, tourn_pts_gained),
+                        )
                 _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
 
     from streak_emojis import get_fish_rod_emoji, get_fish_species_emoji
@@ -3650,7 +3719,8 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     weather_note = f"\n🌊 Cuaca Laut: **{sea_weather['label']}**" if sea_weather["key"] != "calm" else ""
     bait_note = (f"\n🪱 Umpan aktif: **{FISH_SHOP_ITEMS[used_bait]['name']}** (sisa `{bait_rem}x`)" if used_bait else "") + weather_note
     dur_warn = "\n⚠️ **Joran hampir/sudah rusak!** Ketik `!fish repair` atau klik tombol Repair." if durability <= 5 else ""
-    lvl_note = bait_note + dur_warn + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
+    tourn_note = f"\n🏆 Turnamen Server: **+{tourn_pts_gained} poin!**" if zonk_reason is None and locals().get("tourn_pts_gained", 0) > 0 else ""
+    lvl_note = bait_note + tourn_note + dur_warn + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
 
     if zonk_reason is not None:
         embed = make_econ_embed(
@@ -5359,3 +5429,405 @@ async def barter_command(ctx, member: discord.Member = None):
         color=ECON_COLOR_PRIMARY,
     )
     await ctx.send(content=member.mention, embed=emb, view=TradeRequestView(ctx.guild.id, ctx.author, member))
+
+
+
+# =========================================
+# REPUTATION, WORLD BOSS RAID & TOURNAMENT
+# =========================================
+
+@bot.command(name="rep", aliases=["reputasi"])
+async def rep_command(ctx, member: discord.Member = None, *, catatan: str = None):
+    """Berikan +1 Reputasi harian ke member lain: !rep @member [catatan]"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Perintah ini hanya bisa digunakan di dalam server.")
+    if member is None:
+        return await send_econ_error(ctx, "Tag member yang ingin diberi reputasi! Contoh: `!rep @teman baik banget`")
+    if member.bot or member.id == ctx.author.id:
+        return await send_econ_error(ctx, "Tidak bisa memberikan reputasi kepada diri sendiri atau bot.")
+
+    today_wib = now_utc().astimezone(JAKARTA).strftime("%Y-%m-%d")
+    clean_note = " ".join((catatan or "").split()).strip()[:100]
+    target_id = str(member.id)
+    giver_id = str(ctx.author.id)
+
+    try:
+        with get_db_immediate() as db:
+            db.execute(
+                "INSERT INTO user_reputations (target_user_id, giver_user_id, given_date, note) VALUES (?, ?, ?, ?)",
+                (target_id, giver_id, today_wib, clean_note),
+            )
+            total_rep = int(
+                db.execute("SELECT COUNT(*) FROM user_reputations WHERE target_user_id = ?", (target_id,)).fetchone()[0] or 0
+            )
+    except sqlite3.IntegrityError:
+        return await send_econ_error(
+            ctx,
+            f"Kamu sudah memberikan **+1 Reputasi** ke **{member.display_name}** hari ini. Reset otomatis pukul **00:00 WIB**.",
+        )
+
+    note_line = f"\n💬 Catatan: *\"{clean_note}\"*" if clean_note else ""
+    emb = make_econ_embed(
+        "⭐ REPUTASI DIBERIKAN!",
+        (
+            f"**{ctx.author.display_name}** memberikan **+1 ⭐ Reputasi** kepada {member.mention}!{note_line}\n\n"
+            f"🌟 Total Reputasi **{member.display_name}**: **+{total_rep}**"
+        ),
+        color=ECON_COLOR_GOLD,
+    )
+    await ctx.send(embed=emb)
+
+
+WORLD_BOSS_DEFS = [
+    {"name": "Abyssal Leviathan", "emoji": "🐉", "max_hp": 18000, "min_pool": 90000, "max_pool": 130000, "color": 0x0EA5E9},
+    {"name": "Void Kraken", "emoji": "🐙", "max_hp": 24000, "min_pool": 120000, "max_pool": 170000, "color": 0xA855F7},
+    {"name": "Chronos Megalodon", "emoji": "🦈", "max_hp": 30000, "min_pool": 150000, "max_pool": 220000, "color": 0xF43F5E},
+]
+_ACTIVE_WORLD_BOSSES: dict[int, dict] = {}
+_BOSS_ROD_BONUS = {
+    "basic": 1.0, "carbon": 1.15, "fiberglass": 1.3, "neon": 1.5,
+    "pro": 1.75, "mythic": 2.0, "celestial": 2.3, "quantum": 2.65, "sovereign": 3.0,
+}
+
+
+def _hp_bar(cur: int, mx: int, width: int = 16) -> str:
+    ratio = max(0.0, min(1.0, cur / max(1, mx)))
+    filled = int(round(ratio * width))
+    return f"`[{'█' * filled}{'░' * (width - filled)}]` **{cur:,}/{mx:,} HP** ({ratio * 100:.1f}%)"
+
+
+class BossRaidView(discord.ui.View):
+    def __init__(self, channel_id: int):
+        super().__init__(timeout=600)
+        self.channel_id = channel_id
+
+    def build_embed(self, boss: dict, last_log: str = "") -> discord.Embed:
+        dmg_map: dict[int, int] = boss["damage"]
+        sorted_dmg = sorted(dmg_map.items(), key=lambda x: x[1], reverse=True)
+        top_lines = []
+        for idx, (uid, dmg) in enumerate(sorted_dmg[:5], 1):
+            name = boss["names"].get(uid, f"User #{uid}")
+            top_lines.append(f"`#{idx}` **{discord.utils.escape_markdown(name)}** — `{dmg:,}` DMG")
+        lb_text = "\n".join(top_lines) if top_lines else "*Belum ada serangan — jadilah penyerang pertama!*"
+
+        status_line = "✅ **BOSS TELAH DIKALAHKAN!**" if boss["defeated"] else "⚔️ **SERANGAN SEDANG BERLANGSUNG!**"
+        log_block = f"\n\n📜 **Log Terakhir:**\n{last_log}" if last_log else ""
+        emb = make_econ_embed(
+            f"{boss['emoji']} WORLD BOSS RAID • {boss['name'].upper()}",
+            (
+                f"{status_line}\n"
+                f"❤️ HP Boss: {_hp_bar(boss['hp'], boss['max_hp'])}\n"
+                f"💰 Hadiah Pool: **{format_cash(boss['pool'])}** (+ Bonus Ikan Langka untuk MVP!)\n\n"
+                f"🏆 **Top Damage Contributors:**\n{lb_text}"
+                f"{log_block}"
+            ),
+            color=ECON_COLOR_ACCENT if boss["defeated"] else boss["color"],
+        )
+        emb.set_footer(text="Cooldown Serang: 6d • Ultimate: 20d • Damage ikut level & tier Joran!")
+        return emb
+
+    async def _do_attack(self, interaction: discord.Interaction, is_ult: bool):
+        boss = _ACTIVE_WORLD_BOSSES.get(self.channel_id)
+        if not boss:
+            return await interaction.response.send_message("⛔ Raid boss ini sudah berakhir.", ephemeral=True)
+
+        async with boss["lock"]:
+            if boss["defeated"]:
+                return await interaction.response.send_message("✅ Boss ini sudah dikalahkan!", ephemeral=True)
+
+            uid = interaction.user.id
+            now_m = _time_mod.monotonic()
+            cd_key = "ult_cd" if is_ult else "atk_cd"
+            cd_sec = 20.0 if is_ult else 6.0
+            last_t = boss[cd_key].get(uid, 0.0)
+            if now_m - last_t < cd_sec:
+                rem = max(1, int(cd_sec - (now_m - last_t)))
+                return await interaction.response.send_message(
+                    f"⏳ Tunggu **{rem} detik** sebelum memakai {'Ultimate' if is_ult else 'Serangan'} lagi.",
+                    ephemeral=True,
+                )
+            boss[cd_key][uid] = now_m
+
+            with get_db() as db:
+                frow = db.execute("SELECT rod_key, skill_level FROM fish_profiles WHERE user_id = ?", (str(uid),)).fetchone()
+            rod_key = frow["rod_key"] if frow and frow["rod_key"] in _BOSS_ROD_BONUS else "basic"
+            skill_lvl = int(frow["skill_level"]) if frow else 1
+            mult = _BOSS_ROD_BONUS[rod_key] * (1.0 + min(0.8, (skill_lvl - 1) * 0.04))
+
+            base = SECURE_RNG.randint(700, 1150) if is_ult else SECURE_RNG.randint(280, 480)
+            is_crit = SECURE_RNG.random() < (0.28 if is_ult else 0.14)
+            dmg = int(round(base * mult * (1.65 if is_crit else 1.0)))
+
+            boss["hp"] = max(0, boss["hp"] - dmg)
+            boss["damage"][uid] = boss["damage"].get(uid, 0) + dmg
+            boss["names"][uid] = interaction.user.display_name
+
+            crit_txt = " 💥 **CRITICAL!**" if is_crit else ""
+            act_txt = "🔮 Ultimate" if is_ult else "⚔️ Serangan"
+            last_log = f"**{interaction.user.display_name}** melancarkan {act_txt} sebesar **{dmg:,} DMG**{crit_txt}"
+
+            if boss["hp"] <= 0:
+                boss["defeated"] = True
+                for child in self.children:
+                    child.disabled = True
+                total_dmg = max(1, sum(boss["damage"].values()))
+                now_iso = now_utc().isoformat()
+                gid = str(interaction.guild.id) if interaction.guild else None
+
+                # Award proportional cash + rare fish loot to MVP
+                sorted_dmg = sorted(boss["damage"].items(), key=lambda x: x[1], reverse=True)
+                mvp_id = sorted_dmg[0][0]
+                rare_pool = [f for f in FISH_CATALOG if f["rarity"] in ("rare", "epic", "mythic")]
+                mvp_fish = SECURE_RNG.choice(rare_pool) if rare_pool else None
+
+                reward_lines = []
+                with get_db_immediate() as db:
+                    for p_uid, p_dmg in sorted_dmg:
+                        share = max(1000, int(round(boss["pool"] * (p_dmg / total_dmg))))
+                        _ensure_econ_account_tx(db, str(p_uid), now_iso)
+                        db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (share, now_iso, str(p_uid)))
+                        acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (str(p_uid),)).fetchone()
+                        _log_econ_tx(
+                            db, str(p_uid), "boss_raid", share,
+                            int(acc_r["wallet"]), int(acc_r["bank"]),
+                            f"World Boss {boss['name']}", guild_id=gid, timestamp=now_iso,
+                        )
+                        if len(reward_lines) < 5:
+                            pname = boss["names"].get(p_uid, f"User #{p_uid}")
+                            reward_lines.append(f"• **{discord.utils.escape_markdown(pname)}**: +{format_cash(share)}")
+                    if mvp_fish:
+                        db.execute(
+                            """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                            VALUES (?, ?, 1, ?)
+                            ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                            (str(mvp_id), mvp_fish["key"], now_iso),
+                        )
+
+                mvp_name = boss["names"].get(mvp_id, f"User #{mvp_id}")
+                loot_line = f"\n🎁 **MVP Bonus ({mvp_name})**: {mvp_fish['emoji']} **{mvp_fish['name']}**!" if mvp_fish else ""
+                last_log += "\n\n🎉 **HADIAH DIBAGIKAN:**\n" + "\n".join(reward_lines) + loot_line
+                _ACTIVE_WORLD_BOSSES.pop(self.channel_id, None)
+
+            await interaction.response.edit_message(embed=self.build_embed(boss, last_log=last_log), view=self)
+
+    @discord.ui.button(label="Serang", emoji="⚔️", style=discord.ButtonStyle.danger)
+    async def attack_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._do_attack(interaction, is_ult=False)
+
+    @discord.ui.button(label="Ultimate", emoji="🔮", style=discord.ButtonStyle.primary)
+    async def ult_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._do_attack(interaction, is_ult=True)
+
+    @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary)
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        boss = _ACTIVE_WORLD_BOSSES.get(self.channel_id)
+        if not boss:
+            return await interaction.response.send_message("⛔ Raid boss ini sudah selesai.", ephemeral=True)
+        await interaction.response.edit_message(embed=self.build_embed(boss), view=self)
+
+
+@bot.command(name="boss", aliases=["raid", "worldboss"])
+async def boss_command(ctx):
+    """Panggil atau ikuti World Boss Raid Laut co-op di channel ini: !boss"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "World Boss Raid hanya bisa dimainkan di server.")
+
+    cid = ctx.channel.id
+    boss = _ACTIVE_WORLD_BOSSES.get(cid)
+    if not boss or boss.get("defeated"):
+        tpl = SECURE_RNG.choice(WORLD_BOSS_DEFS)
+        boss = {
+            "name": tpl["name"],
+            "emoji": tpl["emoji"],
+            "max_hp": tpl["max_hp"],
+            "hp": tpl["max_hp"],
+            "pool": SECURE_RNG.randint(tpl["min_pool"], tpl["max_pool"]),
+            "color": tpl["color"],
+            "damage": {},
+            "names": {},
+            "atk_cd": {},
+            "ult_cd": {},
+            "defeated": False,
+            "lock": asyncio.Lock(),
+        }
+        _ACTIVE_WORLD_BOSSES[cid] = boss
+
+    view = BossRaidView(cid)
+    await ctx.send(embed=view.build_embed(boss), view=view)
+
+
+@bot.group(name="turnamen", aliases=["tournament"], invoke_without_command=True)
+async def turnamen_group(ctx):
+    """Lihat klasemen Turnamen Mancing Server atau Hall of Fame juara: !turnamen"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Turnamen hanya tersedia di dalam server.")
+    gid = str(ctx.guild.id)
+    now_iso = now_utc().isoformat()
+
+    with get_db() as db:
+        trow = db.execute(
+            "SELECT * FROM fishing_tournaments WHERE guild_id = ? AND status = 'active' AND ends_at > ? ORDER BY id DESC LIMIT 1",
+            (gid, now_iso),
+        ).fetchone()
+        if trow:
+            scores = db.execute(
+                "SELECT user_id, score, catches FROM fishing_tournament_scores WHERE tournament_id = ? ORDER BY score DESC, catches DESC LIMIT 10",
+                (int(trow["id"]),),
+            ).fetchall()
+            ends_dt = datetime.fromisoformat(trow["ends_at"])
+            rem_sec = max(1, int((ends_dt - now_utc()).total_seconds()))
+            lines = []
+            for idx, r in enumerate(scores, 1):
+                uid = int(r["user_id"])
+                m = ctx.guild.get_member(uid) or bot.get_user(uid)
+                uname = discord.utils.escape_markdown(m.display_name) if m else f"User #{uid}"
+                lines.append(f"`#{idx}` **{uname}** — **{int(r['score']):,} poin** ({int(r['catches'])} ikan)")
+            lb = "\n".join(lines) if lines else "*Belum ada peserta yang menangkap ikan — ketik `!fish` sekarang!*"
+            emb = make_econ_embed(
+                "🏆 TURNAMEN MANCING SERVER • LIVE",
+                (
+                    f"💰 Prize Pool: **{format_cash(int(trow['prize_pool']))}**\n"
+                    f"⏳ Sisa Waktu: **{format_time(rem_sec)}**\n\n"
+                    f"📊 **Klasemen Sementara:**\n{lb}\n\n"
+                    f"💡 *Setiap tangkapan dari `!fish` otomatis menambah poin sesuai rarity ikan!*"
+                ),
+                color=ECON_COLOR_GOLD,
+            )
+            return await ctx.send(embed=emb)
+
+        hof = db.execute("SELECT user_id, wins FROM user_tournament_wins ORDER BY wins DESC LIMIT 10").fetchall()
+
+    hof_lines = []
+    for idx, r in enumerate(hof, 1):
+        uid = int(r["user_id"])
+        m = ctx.guild.get_member(uid) or bot.get_user(uid)
+        uname = discord.utils.escape_markdown(m.display_name) if m else f"User #{uid}"
+        hof_lines.append(f"`#{idx}` **{uname}** — 🏆 **{int(r['wins'])}x Juara**")
+    hof_txt = "\n".join(hof_lines) if hof_lines else "*Belum ada juara turnamen.*"
+    emb = make_econ_embed(
+        "🎣 TURNAMEN MANCING SERVER",
+        (
+            "Saat ini belum ada turnamen mancing yang berlangsung.\n"
+            "Admin dapat memulai dengan `!turnamen start [menit] [hadiah]`.\n\n"
+            f"🏅 **Hall of Fame Juara Turnamen:**\n{hof_txt}"
+        ),
+        color=ECON_COLOR_PRIMARY,
+    )
+    await ctx.send(embed=emb)
+
+
+@turnamen_group.command(name="start", aliases=["mulai"])
+async def turnamen_start(ctx, durasi_menit: int = 15, hadiah: int = 50000):
+    """[Admin/Dev] Mulai Turnamen Mancing Server: !turnamen start [menit] [hadiah]"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Turnamen hanya bisa dimulai di dalam server.")
+    is_admin = ctx.author.guild_permissions.manage_guild or str(ctx.author.id) == OWNER_USER_ID
+    if not is_admin:
+        return await send_econ_error(ctx, "⛔ Hanya **Admin Server** atau **Developer** yang bisa memulai turnamen.")
+    if durasi_menit < 5 or durasi_menit > 180:
+        return await send_econ_error(ctx, "Durasi turnamen harus antara `5` sampai `180` menit.")
+    if hadiah < 5000 or hadiah > 5000000:
+        return await send_econ_error(ctx, "Prize pool harus antara `5.000` sampai `5.000.000` AETH Cash.")
+
+    gid = str(ctx.guild.id)
+    now = now_utc()
+    now_iso = now.isoformat()
+    ends_iso = (now + timedelta(minutes=durasi_menit)).isoformat()
+
+    with get_db_immediate() as db:
+        existing = db.execute(
+            "SELECT id FROM fishing_tournaments WHERE guild_id = ? AND status = 'active' AND ends_at > ?",
+            (gid, now_iso),
+        ).fetchone()
+        if existing:
+            return await send_econ_error(ctx, "Masih ada turnamen mancing yang sedang aktif di server ini! Ketik `!turnamen` untuk cek klasemen.")
+        db.execute(
+            """INSERT INTO fishing_tournaments (guild_id, channel_id, message_id, prize_pool, ends_at, status, created_at)
+            VALUES (?, ?, '', ?, ?, 'active', ?)""",
+            (gid, str(ctx.channel.id), hadiah, ends_iso, now_iso),
+        )
+
+    emb = make_econ_embed(
+        "🚨 TURNAMEN MANCING SERVER DIMULAI!",
+        (
+            f"🎣 Adu cepat & rarity tangkapan ikan selama **{durasi_menit} menit**!\n"
+            f"💰 Total Prize Pool: **{format_cash(hadiah)}** (Juara 1: 60%, Juara 2: 25%, Juara 3: 15%)\n\n"
+            "📌 **Poin Rarity:**\n"
+            "Common `10` • Uncommon `25` • Rare `60` • Epic `140` • Mythic `350` • Legendary `750`\n\n"
+            "Ketik `!fish` atau `/fish cast` sekarang untuk mengumpulkan poin!"
+        ),
+        color=ECON_COLOR_GOLD,
+    )
+    await ctx.send(embed=emb)
+
+
+@tasks.loop(seconds=20)
+async def process_fishing_tournaments():
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        due = db.execute(
+            "SELECT * FROM fishing_tournaments WHERE status = 'active' AND ends_at <= ?",
+            (now_iso,),
+        ).fetchall()
+        if not due:
+            return
+
+        settled = []
+        for t in due:
+            tid = int(t["id"])
+            pool = int(t["prize_pool"])
+            scores = db.execute(
+                "SELECT user_id, score, catches FROM fishing_tournament_scores WHERE tournament_id = ? ORDER BY score DESC, catches DESC LIMIT 3",
+                (tid,),
+            ).fetchall()
+            splits = [0.60, 0.25, 0.15] if len(scores) >= 3 else ([0.70, 0.30] if len(scores) == 2 else [1.0])
+            winners_info = []
+            winner_uid = str(scores[0]["user_id"]) if scores else ""
+
+            for idx, r in enumerate(scores):
+                uid = str(r["user_id"])
+                reward = int(round(pool * splits[idx]))
+                _ensure_econ_account_tx(db, uid, now_iso)
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (reward, now_iso, uid))
+                acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "fishing_tournament", reward,
+                    int(acc_r["wallet"]), int(acc_r["bank"]),
+                    f"Juara #{idx + 1} Turnamen Mancing #{tid}",
+                    guild_id=t["guild_id"], timestamp=now_iso,
+                )
+                if idx == 0:
+                    db.execute(
+                        """INSERT INTO user_tournament_wins (user_id, wins) VALUES (?, 1)
+                        ON CONFLICT(user_id) DO UPDATE SET wins = wins + 1""",
+                        (uid,),
+                    )
+                winners_info.append((idx + 1, int(uid), int(r["score"]), int(r["catches"]), reward))
+
+            db.execute("UPDATE fishing_tournaments SET status = 'finished', winner_id = ? WHERE id = ?", (winner_uid, tid))
+            settled.append((t["channel_id"], pool, winners_info))
+
+    for ch_id, pool, winners_info in settled:
+        try:
+            ch = bot.get_channel(int(ch_id))
+            if ch is None:
+                continue
+            if not winners_info:
+                emb = make_econ_embed(
+                    "🏁 TURNAMEN MANCING SELESAI",
+                    "Turnamen berakhir tanpa ada peserta yang menangkap ikan.",
+                    color=ECON_COLOR_DARK,
+                )
+            else:
+                lines = [
+                    f"`#{rank}` <@{uid}> — **{score:,} poin** ({catches} ikan) • **+{format_cash(rew)}**"
+                    for rank, uid, score, catches, rew in winners_info
+                ]
+                emb = make_econ_embed(
+                    "🏆 HASIL AKHIR TURNAMEN MANCING!",
+                    "Selamat kepada para pemenang Turnamen Mancing Server!\n\n" + "\n".join(lines),
+                    color=ECON_COLOR_GOLD,
+                )
+            await ch.send(embed=emb)
+        except Exception:
+            pass
