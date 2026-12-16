@@ -483,9 +483,11 @@ async def on_ready():
         process_stock_market.start()
 
     try:
-        from economy_games import process_fish_auctions
+        from economy_games import process_fish_auctions, process_fishing_tournaments
         if not process_fish_auctions.is_running():
             process_fish_auctions.start()
+        if not process_fishing_tournaments.is_running():
+            process_fishing_tournaments.start()
     except Exception:
         pass
 
