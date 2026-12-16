@@ -183,6 +183,38 @@ def setup_slash_commands(bot_instance: commands.Bot):
             except discord.HTTPException:
                 pass
             return False
+        if is_user_blocked(interaction.user.id):
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(
+                        embed=make_user_blocked_embed(get_user_block_info(interaction.user.id)),
+                        view=SpamAppealLauncherView(),
+                        ephemeral=True,
+                    )
+            except discord.HTTPException:
+                pass
+            return False
+        spam_rem = get_user_spam_lock_remaining(interaction.user.id)
+        if spam_rem > 0:
+            just_blocked, attempts, rem = record_spam_lock_force_attempt(interaction.user, interaction.guild)
+            try:
+                if just_blocked:
+                    asyncio.create_task(notify_dev_user_blocked(bot_instance, interaction.user, interaction.guild, is_appeal=False))
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(
+                            embed=make_user_blocked_embed(get_user_block_info(interaction.user.id), just_blocked=True),
+                            view=SpamAppealLauncherView(),
+                            ephemeral=True,
+                        )
+                else:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(
+                            embed=make_spam_lock_embed(rem, strikes_hit=False, force_attempts=attempts),
+                            ephemeral=True,
+                        )
+            except discord.HTTPException:
+                pass
+            return False
         if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
             info = get_server_blacklist_info(interaction.guild_id)
             try:
