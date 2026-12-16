@@ -2712,7 +2712,7 @@ CONTRACT_DEFS = {
 
 
 def get_current_week_key() -> str:
-    now_wib = now_utc().astimezone(WIB)
+    now_wib = now_utc().astimezone(JAKARTA)
     iso = now_wib.isocalendar()
     return f"{iso.year}-W{iso.week:02d}"
 
@@ -2768,20 +2768,16 @@ def sync_user_achievements(user_id: int, guild_id: int = None) -> list[dict]:
         fish_lvl = int(fish_row["skill_level"]) if fish_row else 1
         fish_tot = int(fish_row["total_caught"]) if fish_row else 0
 
-        max_voice_sec = 0
-        if guild_id is not None:
-            vrow = db.execute(
-                "SELECT total_seconds FROM voice_totals WHERE user_id = ? AND guild_id = ?",
-                (uid, str(guild_id))
-            ).fetchone()
-            max_voice_sec = int(vrow["total_seconds"]) if vrow else 0
+        mrow = db.execute(
+            "SELECT level, voice_seconds FROM members WHERE user_id = ?",
+            (uid,)
+        ).fetchone()
+        if mrow:
+            lvl_col = int(mrow["level"]) if mrow["level"] is not None else 1
+            lvl_calc = calculate_level(int(mrow["voice_seconds"] or 0))
+            voice_lvl = max(lvl_col, lvl_calc)
         else:
-            vrow = db.execute(
-                "SELECT COALESCE(MAX(total_seconds), 0) AS mx FROM voice_totals WHERE user_id = ?",
-                (uid,)
-            ).fetchone()
-            max_voice_sec = int(vrow["mx"] or 0)
-        voice_lvl = calculate_level(max_voice_sec)
+            voice_lvl = 1
 
         mar_row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
         couple_bal = 0
@@ -2826,7 +2822,7 @@ def sync_user_achievements(user_id: int, guild_id: int = None) -> list[dict]:
 def claim_daily_stock_dividend(user_id: int, guild_id: int = None) -> tuple[bool, int, str]:
     """Klaim dividen saham harian 1.5% dari total nilai portofolio (min 500, maks 50.000)."""
     uid = str(user_id)
-    today_str = now_utc().astimezone(WIB).strftime("%Y-%m-%d")
+    today_str = now_utc().astimezone(JAKARTA).strftime("%Y-%m-%d")
     now_iso = now_utc().isoformat()
 
     with get_db_immediate() as db:
