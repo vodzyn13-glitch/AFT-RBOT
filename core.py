@@ -5,6 +5,7 @@ import json
 import difflib
 import re
 import random
+import time
 import asyncio
 import sqlite3
 import logging
@@ -790,6 +791,19 @@ def init_database():
             blacklisted_at TEXT NOT NULL
         )""")
 
+        # Blocked Users (Anti-Spam 5x Force Block + Appeal)
+        db.execute("""CREATE TABLE IF NOT EXISTS blocked_users (
+            user_id TEXT PRIMARY KEY,
+            username TEXT NOT NULL DEFAULT '',
+            display_name TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            guild_id TEXT NOT NULL DEFAULT '',
+            guild_name TEXT NOT NULL DEFAULT '',
+            blocked_at TEXT NOT NULL,
+            appeal_message TEXT NOT NULL DEFAULT '',
+            appealed_at TEXT NOT NULL DEFAULT ''
+        )""")
+
         # Global Bot Settings (Maintenance Mode, etc.)
         db.execute("""CREATE TABLE IF NOT EXISTS bot_global_settings (
             key TEXT PRIMARY KEY,
@@ -1121,6 +1135,7 @@ def load_blacklisted_guilds_cache():
         _MAINTENANCE_MODE_CACHE = bool(m_row and str(m_row["value"]) == "1")
         load_guild_brand_cache()
         load_guild_feature_cache()
+        load_blocked_users_cache()
     except Exception:
         _BLACKLISTED_GUILDS_CACHE = {}
 
@@ -1160,11 +1175,501 @@ def make_blacklist_warning_embed(info: dict | None = None) -> discord.Embed:
     return embed
 
 
+SPAM_LOCK_THRESHOLD = 20
+SPAM_LOCK_DURATION_SECONDS = 300  # 5 menit
+SPAM_FORCE_BLOCK_THRESHOLD = 5
+_USER_SPAM_STRIKES: dict[int, int] = {}
+_USER_SPAM_LAST_TOUCH: dict[int, float] = {}
+_USER_SPAM_LOCK_UNTIL: dict[int, float] = {}
+_USER_SPAM_FORCE_ATTEMPTS: dict[int, int] = {}
+_USER_SPAM_FORCE_LAST: dict[int, float] = {}
+_BLOCKED_USERS_CACHE: dict[int, dict] = {}
+
+
+def load_blocked_users_cache():
+    global _BLOCKED_USERS_CACHE
+    try:
+        with get_db() as db:
+            rows = db.execute(
+                "SELECT user_id, username, display_name, reason, guild_id, guild_name, blocked_at, appeal_message, appealed_at FROM blocked_users"
+            ).fetchall()
+        _BLOCKED_USERS_CACHE = {
+            int(r["user_id"]): {
+                "user_id": str(r["user_id"]),
+                "username": r["username"] or "",
+                "display_name": r["display_name"] or "",
+                "reason": r["reason"] or "",
+                "guild_id": r["guild_id"] or "",
+                "guild_name": r["guild_name"] or "",
+                "blocked_at": r["blocked_at"] or "",
+                "appeal_message": r["appeal_message"] or "",
+                "appealed_at": r["appealed_at"] or "",
+            }
+            for r in rows if str(r["user_id"]).isdigit()
+        }
+    except Exception:
+        _BLOCKED_USERS_CACHE = {}
+
+
+def is_user_blocked(user_id: int) -> bool:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return False
+    if uid == int(OWNER_USER_ID):
+        return False
+    return uid in _BLOCKED_USERS_CACHE
+
+
+def get_user_block_info(user_id: int) -> dict | None:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    return _BLOCKED_USERS_CACHE.get(uid)
+
+
+def block_user_spam(
+    user_id: int,
+    username: str = "",
+    display_name: str = "",
+    reason: str = "Memaksa perintah 5x saat menjalani hukuman Anti-Spam.",
+    guild_id: str | int = "",
+    guild_name: str = "",
+) -> dict:
+    uid = int(user_id)
+    now_iso = datetime.now(JAKARTA).isoformat()
+    _USER_SPAM_LOCK_UNTIL.pop(uid, None)
+    _USER_SPAM_FORCE_ATTEMPTS.pop(uid, None)
+    _USER_SPAM_FORCE_LAST.pop(uid, None)
+    _USER_SPAM_STRIKES.pop(uid, None)
+    info = {
+        "user_id": str(uid),
+        "username": str(username or ""),
+        "display_name": str(display_name or ""),
+        "reason": str(reason or "Memaksa perintah 5x saat menjalani hukuman Anti-Spam."),
+        "guild_id": str(guild_id or ""),
+        "guild_name": str(guild_name or ""),
+        "blocked_at": now_iso,
+        "appeal_message": "",
+        "appealed_at": "",
+    }
+    try:
+        with get_db() as db:
+            db.execute(
+                """INSERT OR REPLACE INTO blocked_users
+                   (user_id, username, display_name, reason, guild_id, guild_name, blocked_at, appeal_message, appealed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, '', '')""",
+                (
+                    info["user_id"],
+                    info["username"],
+                    info["display_name"],
+                    info["reason"],
+                    info["guild_id"],
+                    info["guild_name"],
+                    info["blocked_at"],
+                ),
+            )
+    except Exception:
+        logger.exception("Gagal menyimpan blocked_users untuk %s", uid)
+    _BLOCKED_USERS_CACHE[uid] = info
+    return info
+
+
+def unblock_user_spam(user_id: int) -> bool:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return False
+    existed = uid in _BLOCKED_USERS_CACHE
+    _BLOCKED_USERS_CACHE.pop(uid, None)
+    _USER_SPAM_LOCK_UNTIL.pop(uid, None)
+    _USER_SPAM_FORCE_ATTEMPTS.pop(uid, None)
+    _USER_SPAM_FORCE_LAST.pop(uid, None)
+    _USER_SPAM_STRIKES.pop(uid, None)
+    try:
+        with get_db() as db:
+            cur = db.execute("DELETE FROM blocked_users WHERE user_id = ?", (str(uid),))
+            existed = existed or (cur.rowcount > 0)
+    except Exception:
+        logger.exception("Gagal menghapus blocked_users untuk %s", uid)
+    return existed
+
+
+def save_user_appeal(user_id: int, username: str, display_name: str, message: str, guild_name: str = "") -> dict | None:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    now_iso = datetime.now(JAKARTA).isoformat()
+    try:
+        with get_db() as db:
+            db.execute(
+                """UPDATE blocked_users
+                   SET username = ?, display_name = ?, appeal_message = ?, appealed_at = ?,
+                       guild_name = CASE WHEN ? != '' THEN ? ELSE guild_name END
+                   WHERE user_id = ?""",
+                (str(username or ""), str(display_name or ""), str(message or ""), now_iso, str(guild_name or ""), str(guild_name or ""), str(uid)),
+            )
+    except Exception:
+        logger.exception("Gagal menyimpan appeal user %s", uid)
+    info = _BLOCKED_USERS_CACHE.get(uid)
+    if info is not None:
+        info["username"] = str(username or info.get("username", ""))
+        info["display_name"] = str(display_name or info.get("display_name", ""))
+        info["appeal_message"] = str(message or "")
+        info["appealed_at"] = now_iso
+        if guild_name:
+            info["guild_name"] = str(guild_name)
+    return info
+
+
+def get_user_spam_lock_remaining(user_id: int) -> int:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return 0
+    if uid == int(OWNER_USER_ID):
+        return 0
+    until = _USER_SPAM_LOCK_UNTIL.get(uid, 0.0)
+    now_m = time.monotonic()
+    if now_m < until:
+        return max(1, int(until - now_m))
+    if uid in _USER_SPAM_LOCK_UNTIL:
+        _USER_SPAM_LOCK_UNTIL.pop(uid, None)
+        _USER_SPAM_FORCE_ATTEMPTS.pop(uid, None)
+        _USER_SPAM_FORCE_LAST.pop(uid, None)
+    return 0
+
+
+def record_user_spam_touch(user_id: int) -> tuple[bool, int, int]:
+    """Catat sentuhan spam saat cooldown. Return (just_locked, strikes, lock_seconds)."""
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return False, 0, 0
+    if uid == int(OWNER_USER_ID):
+        return False, 0, 0
+    now_m = time.monotonic()
+    if (now_m - _USER_SPAM_LAST_TOUCH.get(uid, 0.0)) > 120.0:
+        _USER_SPAM_STRIKES[uid] = 0
+    _USER_SPAM_LAST_TOUCH[uid] = now_m
+    strikes = _USER_SPAM_STRIKES.get(uid, 0) + 1
+    if strikes >= SPAM_LOCK_THRESHOLD:
+        _USER_SPAM_STRIKES[uid] = 0
+        _USER_SPAM_LOCK_UNTIL[uid] = now_m + SPAM_LOCK_DURATION_SECONDS
+        _USER_SPAM_FORCE_ATTEMPTS[uid] = 0
+        return True, SPAM_LOCK_THRESHOLD, SPAM_LOCK_DURATION_SECONDS
+    _USER_SPAM_STRIKES[uid] = strikes
+    return False, strikes, 0
+
+
+def record_spam_lock_force_attempt(user, guild=None) -> tuple[bool, int, int]:
+    """Catat percobaan paksa saat sedang dihukum 5 menit. Return (just_blocked, attempts, remaining_lock_seconds)."""
+    try:
+        uid = int(getattr(user, "id", user))
+    except (TypeError, ValueError):
+        return False, 0, 0
+    if uid == int(OWNER_USER_ID):
+        return False, 0, 0
+    rem = get_user_spam_lock_remaining(uid)
+    if rem <= 0:
+        return False, 0, 0
+    now_m = time.monotonic()
+    if (now_m - _USER_SPAM_FORCE_LAST.get(uid, 0.0)) < 0.8:
+        attempts = _USER_SPAM_FORCE_ATTEMPTS.get(uid, 1)
+        return False, attempts, rem
+    _USER_SPAM_FORCE_LAST[uid] = now_m
+    attempts = _USER_SPAM_FORCE_ATTEMPTS.get(uid, 0) + 1
+    if attempts >= SPAM_FORCE_BLOCK_THRESHOLD:
+        uname = getattr(user, "name", str(uid))
+        dname = getattr(user, "display_name", uname)
+        gid = getattr(guild, "id", "") if guild else ""
+        gname = getattr(guild, "name", "") if guild else ""
+        block_user_spam(
+            uid,
+            username=uname,
+            display_name=dname,
+            reason=f"Memaksa perintah {SPAM_FORCE_BLOCK_THRESHOLD}x saat menjalani hukuman Anti-Spam.",
+            guild_id=gid,
+            guild_name=gname,
+        )
+        return True, SPAM_FORCE_BLOCK_THRESHOLD, 0
+    _USER_SPAM_FORCE_ATTEMPTS[uid] = attempts
+    return False, attempts, rem
+
+
+def make_spam_lock_embed(remaining_seconds: int, strikes_hit: bool = False, force_attempts: int = 0) -> discord.Embed:
+    if strikes_hit:
+        desc = (
+            f"⚠️ **Peringatan Sistem!** Kamu terus mengklik saat masih cooldown hingga **{SPAM_LOCK_THRESHOLD}x**.\n"
+            f"🔒 Aksesmu ke seluruh perintah dan tombol bot dikunci sementara selama **5 menit** (`{format_time(remaining_seconds)}`).\n\n"
+            f"⛔ Jangan memaksa perintah selama dihukum! Jika memaksa hingga **{SPAM_FORCE_BLOCK_THRESHOLD}x** sebelum waktu habis, aksesmu akan **DIBLOKIR**."
+        )
+    else:
+        warn_line = ""
+        if force_attempts > 0:
+            sisa = max(0, SPAM_FORCE_BLOCK_THRESHOLD - force_attempts)
+            warn_line = (
+                f"\n\n⚠️ **Percobaan paksa saat dihukum:** `{force_attempts}/{SPAM_FORCE_BLOCK_THRESHOLD}` "
+                f"(Sisa **{sisa}x** lagi sebelum **DIBLOKIR**!)"
+            )
+        desc = (
+            "⛔ Kamu telah terkena hukuman **Anti-Spam** karena memaksa klik/perintah saat masih cooldown.\n\n"
+            f"⏳ Tunggu waktu cooldown hukuman selesai: **{format_time(remaining_seconds)}** lagi sebelum bisa memakai perintah bot lagi."
+            f"{warn_line}"
+        )
+    embed = discord.Embed(
+        title="🔒 AKSES DIKUNCI SEMENTARA (ANTI-SPAM)",
+        description=desc,
+        color=discord.Color.from_rgb(220, 38, 38),
+    )
+    embed.set_footer(text="ΛΞTHERBØT • Sistem Anti-Spam Otomatis (5 Menit)")
+    return embed
+
+
+def make_user_blocked_embed(info: dict | None = None, just_blocked: bool = False) -> discord.Embed:
+    reason = (info or {}).get("reason") or f"Memaksa perintah {SPAM_FORCE_BLOCK_THRESHOLD}x saat masih menjalani hukuman Anti-Spam."
+    if just_blocked:
+        intro = (
+            f"🚨 **AKUN DIBLOKIR OTOMATIS!** Kamu sudah memaksa perintah hingga **{SPAM_FORCE_BLOCK_THRESHOLD}x** saat masih dihukum.\n"
+            "Notifikasi blokiran telah dikirim ke **DM Developer**.\n\n"
+        )
+    else:
+        intro = "⛔ Akunmu saat ini **DIBLOKIR** dari seluruh akses perintah dan tombol **ΛΞTHERBØT**.\n\n"
+    desc = (
+        f"{intro}"
+        f"**Alasan:** {reason}\n"
+        f"{UI_DIVIDER}\n"
+        "📩 Ingin membuka blokiran? Klik tombol **Ajukan Banding** di bawah untuk mengirim pesan permohonan ke **DM Developer**."
+    )
+    embed = discord.Embed(
+        title="🚫 AKSES DIBLOKIR • AJUKAN BANDING",
+        description=desc,
+        color=discord.Color.from_rgb(185, 28, 28),
+    )
+    embed.set_footer(text="ΛΞTHERBØT Security • Buka blokiran hanya melalui persetujuan Developer")
+    return embed
+
+
+class DevUnblockUserView(discord.ui.View):
+    def __init__(self, target_user_id: int | str):
+        super().__init__(timeout=None)
+        uid_str = str(target_user_id)
+        self.add_item(
+            discord.ui.Button(
+                label="Buka Blokiran User",
+                emoji="🔓",
+                style=discord.ButtonStyle.success,
+                custom_id=f"aether_dev_unblock:{uid_str}",
+            )
+        )
+        self.add_item(
+            discord.ui.Button(
+                label="Tolak Banding",
+                emoji="❌",
+                style=discord.ButtonStyle.danger,
+                custom_id=f"aether_dev_reject:{uid_str}",
+            )
+        )
+
+
+async def notify_dev_user_blocked(
+    bot_client,
+    user,
+    guild=None,
+    appeal_message: str = "",
+    is_appeal: bool = False,
+) -> bool:
+    try:
+        dev_id = int(OWNER_USER_ID)
+        dev_user = bot_client.get_user(dev_id) or await bot_client.fetch_user(dev_id)
+        if dev_user is None:
+            return False
+        uid = getattr(user, "id", 0)
+        uname = getattr(user, "name", str(uid))
+        dname = getattr(user, "display_name", uname)
+        gname = getattr(guild, "name", "") if guild else (get_user_block_info(uid) or {}).get("guild_name") or "DM / Tidak diketahui"
+        if is_appeal:
+            title = "📩 AJUAN BANDING BLOKIRAN USER"
+            color = discord.Color.from_rgb(245, 158, 11)
+            msg_body = appeal_message.strip() or "(Tidak ada pesan tambahan)"
+        else:
+            title = "🚨 USER TERBLOKIR OTOMATIS (ANTI-SPAM)"
+            color = discord.Color.from_rgb(220, 38, 38)
+            msg_body = (
+                appeal_message.strip()
+                or f"User memaksa perintah {SPAM_FORCE_BLOCK_THRESHOLD}x saat hukuman 5 menit belum selesai. User diarahkan untuk mengajukan banding."
+            )
+        embed = discord.Embed(
+            title=title,
+            description=(
+                f"{UI_DIVIDER}\n"
+                f"👤 **Nama User:** {dname} (<@{uid}>)\n"
+                f"🔖 **Username (USN):** `@{uname}`\n"
+                f"🆔 **User ID:** `{uid}`\n"
+                f"🌐 **Server:** {gname}\n"
+                f"{UI_DIVIDER}\n"
+                f"💬 **Pesan:**\n> {msg_body}\n"
+                f"{UI_DIVIDER}\n"
+                "Klik tombol di bawah untuk **membuka blokiran** atau menolak banding user ini."
+            ),
+            color=color,
+        )
+        embed.set_footer(text=f"ΛΞTHERBØT • {datetime.now(JAKARTA).strftime('%d/%m/%Y %H:%M WIB')}")
+        await dev_user.send(embed=embed, view=DevUnblockUserView(uid))
+        return True
+    except Exception:
+        logger.exception("Gagal mengirim DM notif blokiran ke Developer")
+        return False
+
+
+class SpamAppealModal(discord.ui.Modal, title="📩 Ajukan Banding Buka Blokiran"):
+    pesan = discord.ui.TextInput(
+        label="Pesan / Alasan Banding ke Developer",
+        style=discord.TextStyle.paragraph,
+        placeholder="Contoh: Maaf bang tadi kepencet terus, janji gak spam lagi. Tolong buka blokirannya ya.",
+        max_length=500,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        uid = interaction.user.id
+        if not is_user_blocked(uid):
+            return await interaction.response.send_message("✅ Akunmu sudah tidak dalam status blokir.", ephemeral=True)
+        gname = interaction.guild.name if interaction.guild else ""
+        save_user_appeal(
+            uid,
+            username=interaction.user.name,
+            display_name=interaction.user.display_name,
+            message=self.pesan.value,
+            guild_name=gname,
+        )
+        sent = await notify_dev_user_blocked(
+            interaction.client,
+            interaction.user,
+            interaction.guild,
+            appeal_message=self.pesan.value,
+            is_appeal=True,
+        )
+        if sent:
+            await interaction.response.send_message(
+                "📩 **Ajuan banding berhasil dikirim ke DM Developer!** Tunggu Developer meninjau dan membuka blokiranmu.",
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message(
+                "⚠️ Ajuan banding tersimpan, namun DM Developer sedang tidak bisa dijangkau. Coba hubungi Developer langsung.",
+                ephemeral=True,
+            )
+
+
+class SpamAppealLauncherView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Ajukan Banding",
+        emoji="📩",
+        style=discord.ButtonStyle.primary,
+        custom_id="aether_spam_appeal_open",
+    )
+    async def open_appeal(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not is_user_blocked(interaction.user.id):
+            return await interaction.response.send_message("✅ Akunmu sudah tidak diblokir! Silakan pakai bot lagi.", ephemeral=True)
+        await interaction.response.send_modal(SpamAppealModal())
+
+
+def setup_spam_block_handlers(bot_instance: commands.Bot):
+    if getattr(bot_instance, "_aether_spam_block_handlers_ready", False):
+        return
+    bot_instance._aether_spam_block_handlers_ready = True
+    try:
+        bot_instance.add_view(SpamAppealLauncherView())
+    except Exception:
+        pass
+
+    @bot_instance.listen("on_interaction")
+    async def _on_dev_unblock_interaction(interaction: discord.Interaction):
+        data = getattr(interaction, "data", None) or {}
+        cid = str(data.get("custom_id") or "")
+        if not (cid.startswith("aether_dev_unblock:") or cid.startswith("aether_dev_reject:")):
+            return
+        if interaction.user.id != int(OWNER_USER_ID):
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("⛔ Hanya Developer yang bisa memproses tombol ini.", ephemeral=True)
+            except discord.HTTPException:
+                pass
+            return
+        try:
+            target_uid = int(cid.split(":", 1)[1])
+        except (ValueError, IndexError):
+            return
+
+        if cid.startswith("aether_dev_unblock:"):
+            was_blocked = unblock_user_spam(target_uid)
+            status_text = (
+                f"✅ **BLOKIRAN DIBUKA!** User <@{target_uid}> (`{target_uid}`) kini bisa memakai bot kembali."
+                if was_blocked
+                else f"ℹ️ User <@{target_uid}> (`{target_uid}`) memang sudah tidak dalam daftar blokir."
+            )
+            new_color = discord.Color.from_rgb(34, 197, 94)
+            new_title = "✅ BLOKIRAN USER DIBUKA OLEH DEVELOPER"
+            dm_notice = (
+                "✅ **Kabar Baik!** Ajuan bandingmu diterima dan blokiran akunmu di **ΛΞTHERBØT** telah dibuka oleh Developer.\n"
+                "Sekarang kamu bisa menggunakan bot kembali. Harap patuhi cooldown agar tidak terkena hukuman lagi ya!"
+            )
+        else:
+            status_text = f"❌ **BANDING DITOLAK.** User <@{target_uid}> (`{target_uid}`) tetap dalam status blokir."
+            new_color = discord.Color.from_rgb(127, 29, 29)
+            new_title = "❌ BANDING DITOLAK DEVELOPER"
+            dm_notice = (
+                "❌ **Ajuan Banding Ditolak.** Blokiran akunmu di **ΛΞTHERBØT** belum dibuka oleh Developer."
+            )
+
+        disabled_view = DevUnblockUserView(target_uid)
+        for child in disabled_view.children:
+            child.disabled = True
+
+        try:
+            orig_embed = interaction.message.embeds[0] if interaction.message and interaction.message.embeds else None
+            if orig_embed is not None:
+                updated_embed = discord.Embed(
+                    title=new_title,
+                    description=f"{orig_embed.description or ''}\n\n{status_text}",
+                    color=new_color,
+                )
+            else:
+                updated_embed = discord.Embed(title=new_title, description=status_text, color=new_color)
+            if not interaction.response.is_done():
+                await interaction.response.edit_message(embed=updated_embed, view=disabled_view)
+        except discord.HTTPException:
+            pass
+
+        try:
+            target_user = bot_instance.get_user(target_uid) or await bot_instance.fetch_user(target_uid)
+            if target_user is not None:
+                await target_user.send(dm_notice)
+        except Exception:
+            pass
+
+
+def _is_appeal_or_dev_unblock_interaction(self_obj, interaction: discord.Interaction) -> bool:
+    if isinstance(self_obj, (SpamAppealLauncherView, SpamAppealModal, DevUnblockUserView)):
+        return True
+    data = getattr(interaction, "data", None) or {}
+    cid = str(data.get("custom_id") or "")
+    return cid == "aether_spam_appeal_open" or cid.startswith("aether_dev_unblock:") or cid.startswith("aether_dev_reject:")
+
+
 def _install_ui_blacklist_guard():
     if not getattr(discord.ui.View._scheduled_task, "_aetherbot_bl_wrapped", False):
         _orig_view_task = discord.ui.View._scheduled_task
 
         async def _guarded_view_task(self, item, interaction: discord.Interaction, *args, **kwargs):
+            if _is_appeal_or_dev_unblock_interaction(self, interaction):
+                return await _orig_view_task(self, item, interaction, *args, **kwargs)
             if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
                 info = get_server_blacklist_info(interaction.guild_id)
                 try:
@@ -1177,6 +1682,39 @@ def _install_ui_blacklist_guard():
                 try:
                     if not interaction.response.is_done():
                         await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return
+            if is_user_blocked(interaction.user.id):
+                binfo = get_user_block_info(interaction.user.id)
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(
+                            embed=make_user_blocked_embed(binfo),
+                            view=SpamAppealLauncherView(),
+                            ephemeral=True,
+                        )
+                except discord.HTTPException:
+                    pass
+                return
+            spam_rem = get_user_spam_lock_remaining(interaction.user.id)
+            if spam_rem > 0:
+                just_blocked, attempts, rem = record_spam_lock_force_attempt(interaction.user, interaction.guild)
+                try:
+                    if just_blocked:
+                        asyncio.create_task(notify_dev_user_blocked(interaction.client, interaction.user, interaction.guild, is_appeal=False))
+                        if not interaction.response.is_done():
+                            await interaction.response.send_message(
+                                embed=make_user_blocked_embed(get_user_block_info(interaction.user.id), just_blocked=True),
+                                view=SpamAppealLauncherView(),
+                                ephemeral=True,
+                            )
+                    else:
+                        if not interaction.response.is_done():
+                            await interaction.response.send_message(
+                                embed=make_spam_lock_embed(rem, strikes_hit=False, force_attempts=attempts),
+                                ephemeral=True,
+                            )
                 except discord.HTTPException:
                     pass
                 return
@@ -1189,6 +1727,8 @@ def _install_ui_blacklist_guard():
         _orig_modal_task = discord.ui.Modal._scheduled_task
 
         async def _guarded_modal_task(self, interaction: discord.Interaction, *args, **kwargs):
+            if _is_appeal_or_dev_unblock_interaction(self, interaction):
+                return await _orig_modal_task(self, interaction, *args, **kwargs)
             if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
                 info = get_server_blacklist_info(interaction.guild_id)
                 try:
@@ -1201,6 +1741,39 @@ def _install_ui_blacklist_guard():
                 try:
                     if not interaction.response.is_done():
                         await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
+                except discord.HTTPException:
+                    pass
+                return
+            if is_user_blocked(interaction.user.id):
+                binfo = get_user_block_info(interaction.user.id)
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(
+                            embed=make_user_blocked_embed(binfo),
+                            view=SpamAppealLauncherView(),
+                            ephemeral=True,
+                        )
+                except discord.HTTPException:
+                    pass
+                return
+            spam_rem = get_user_spam_lock_remaining(interaction.user.id)
+            if spam_rem > 0:
+                just_blocked, attempts, rem = record_spam_lock_force_attempt(interaction.user, interaction.guild)
+                try:
+                    if just_blocked:
+                        asyncio.create_task(notify_dev_user_blocked(interaction.client, interaction.user, interaction.guild, is_appeal=False))
+                        if not interaction.response.is_done():
+                            await interaction.response.send_message(
+                                embed=make_user_blocked_embed(get_user_block_info(interaction.user.id), just_blocked=True),
+                                view=SpamAppealLauncherView(),
+                                ephemeral=True,
+                            )
+                    else:
+                        if not interaction.response.is_done():
+                            await interaction.response.send_message(
+                                embed=make_spam_lock_embed(rem, strikes_hit=False, force_attempts=attempts),
+                                ephemeral=True,
+                            )
                 except discord.HTTPException:
                     pass
                 return
@@ -2534,7 +3107,7 @@ STOCK_UPDATE_INTERVAL_MINUTES = 10
 STOCK_ALERT_THRESHOLD_PCT = 6.0
 STOCK_ALERT_COOLDOWN_HOURS = 2
 
-FISH_COOLDOWN_SECONDS = 10   # 10 detik
+FISH_COOLDOWN_SECONDS = 15   # 15 detik
 FISH_DAILY_CAST_LIMIT = 60  # Maksimal 60x lempar per hari (reset 00:00 WIB)
 FISH_BAG_CAPACITY = 30      # Kapasitas maksimal tas ikan
 FISH_SELL_TAX_RATE = 0.10   # Pajak pasar 10% (bebas pajak jika pakai Lisensi Kolektor)
@@ -3537,8 +4110,9 @@ class _ShopRingSelect(discord.ui.Select):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish", "fish_prices"]
-SHOP_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish", "fish_rods", "fish_bag", "fish_prices"]
+UI_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+SHOP_DIVIDER = UI_DIVIDER
 
 
 class _ShopPageNavButton(discord.ui.Button):
@@ -3562,12 +4136,12 @@ class _ShopPageNavButton(discord.ui.Button):
 
 
 class _ShopCategoryButton(discord.ui.Button):
-    def __init__(self, cat_key: str, label: str, emoji: str, active: bool):
+    def __init__(self, cat_key: str, label: str, emoji: str, active: bool, row: int = 4):
         super().__init__(
             label=label,
             emoji=emoji,
             style=discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary,
-            row=4,
+            row=row,
         )
         self.cat_key = cat_key
 
@@ -3603,17 +4177,21 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopRingSelect(row=0))
         elif self.category == "fish":
             self.add_item(_ShopFishItemSelect(row=0))
-            self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=1, common_only=False))
-            self.add_item(_ShopSellFishButton("Jual Trash & Common", row=1, common_only=True))
-            self.add_item(_ShopFishRodSelect(row=2))
+        elif self.category == "fish_rods":
+            self.add_item(_ShopFishRodSelect(row=0))
+        elif self.category == "fish_bag":
+            self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=0, common_only=False))
+            self.add_item(_ShopSellFishButton("Jual Trash & Common", row=0, common_only=True))
 
-        for ck, lbl, em in [
-            ("boosters", "Booster", "⚡"),
-            ("rings", "Cincin", "💍"),
-            ("fish", "Fish Market", "🎣"),
-            ("fish_prices", "Daftar Ikan", "🐟"),
+        for ck, lbl, em, r_idx in [
+            ("boosters", "Booster", "⚡", 3),
+            ("rings", "Cincin", "💍", 3),
+            ("fish", "Umpan & Buff", "🪱", 3),
+            ("fish_rods", "Joran", "🎣", 4),
+            ("fish_bag", "Tas Ikan", "🎒", 4),
+            ("fish_prices", "Harga Ikan", "🐟", 4),
         ]:
-            self.add_item(_ShopCategoryButton(ck, lbl, em, active=(ck == self.category)))
+            self.add_item(_ShopCategoryButton(ck, lbl, em, active=(ck == self.category), row=r_idx))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -3662,13 +4240,15 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     cat_meta = {
         "boosters": ("⚡ AETH SHOP • BOOSTER & ITEM", ECON_COLOR_ACCENT, "Booster & Item"),
         "rings": ("💍 AETH SHOP • KOLEKSI CINCIN", ECON_COLOR_GOLD, "Cincin Pernikahan"),
-        "fish": ("🎣 AETH SHOP • FISH MARKET", discord.Color.from_rgb(56, 189, 248), "Fish Market"),
-        "fish_prices": ("🐟 AETH SHOP • DAFTAR HARGA IKAN", discord.Color.from_rgb(14, 165, 233), "Daftar Harga Ikan"),
+        "fish": ("🪱 FISH SHOP • UMPAN & BOOSTER", discord.Color.from_rgb(56, 189, 248), "Umpan & Buff"),
+        "fish_rods": ("🎣 FISH SHOP • TOKO JORAN", discord.Color.from_rgb(37, 99, 235), "Joran Pancing"),
+        "fish_bag": ("🎒 TAS IKAN & PENJUALAN", discord.Color.from_rgb(16, 185, 129), "Tas Ikan"),
+        "fish_prices": ("🐟 FISH SHOP • DAFTAR HARGA IKAN", discord.Color.from_rgb(14, 165, 233), "Daftar Harga Ikan"),
     }
     title_str, embed_color, tab_label = cat_meta[category]
 
     header_strip = (
-        f"💳 **Wallet:** `{format_cash(wallet_val)}` │ 🏦 **Bank:** `{format_cash(bank_val)}` │ 🎒 **Tas Ikan:** `{fish_qty}`\n"
+        f"💳 **Wallet:** `{format_cash(wallet_val)}` │ 🏦 **Bank:** `{format_cash(bank_val)}` │ 🎒 **Tas Ikan:** `{fish_qty}/{FISH_BAG_CAPACITY}`\n"
         f"{SHOP_DIVIDER}\n"
     )
 
@@ -3677,7 +4257,11 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     elif category == "rings":
         desc = header_strip + "Bonus permanen berdua (`!marry @user <kode>` / `!upgradering <kode>`)."
     elif category == "fish":
-        desc = header_strip + "Beli umpan/booster mancing atau jual hasil tangkapanmu (`!shop sell`)."
+        desc = header_strip + "Pilih umpan, XP booster, atau lisensi kolektor di dropdown bawah."
+    elif category == "fish_rods":
+        desc = header_strip + "Upgrade joran pancingmu untuk membuka ikan Rare, Epic, Mythic & Legendary!"
+    elif category == "fish_bag":
+        desc = header_strip + "Cek isi tas ikan dan jual hasil tangkapanmu langsung lewat tombol di bawah."
     else:
         desc = header_strip + "Daftar harga jual dasar 34 spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
 
@@ -3740,40 +4324,66 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             for m in sorted(FISH_SHOP_ITEMS.values(), key=lambda x: x["price"])
         ]
         if buff_lines:
-            embed.add_field(name="🟢 Buff Mancing Aktif", value="\n".join(buff_lines), inline=False)
+            embed.add_field(name=f"🟢 Buff Mancing Aktif\n{SHOP_DIVIDER}", value="\n".join(buff_lines), inline=False)
         embed.add_field(
             name=f"🪱 Perlengkapan & Booster Mancing\n{SHOP_DIVIDER}",
-            value="\n".join(shop_fish_lines),
-            inline=False,
-        )
-        from streak_emojis import get_fish_rod_emoji
-        sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
-        rod_lines = [
-            f"{get_fish_rod_emoji(rk, FISH_RODS[rk]['emoji'])} **{FISH_RODS[rk]['name']}** — **{format_cash(FISH_RODS[rk]['price'])}** (Dur `{FISH_RODS[rk]['max_durability']}`)"
-            for rk in sorted_rods
-        ]
-        embed.add_field(
-            name=f"🎣 Daftar Joran Pancing\n{SHOP_DIVIDER}",
-            value="\n".join(rod_lines),
+            value="\n\n".join(shop_fish_lines),
             inline=False,
         )
 
+    elif category == "fish_rods":
+        from streak_emojis import get_fish_rod_emoji
+        with get_db() as db:
+            prof = db.execute("SELECT rod_key, durability, skill_level FROM fish_profiles WHERE user_id = ?", (str(member.id),)).fetchone()
+        cur_rk = prof["rod_key"] if (prof and prof["rod_key"] in FISH_RODS) else "basic"
+        cur_rod = FISH_RODS[cur_rk]
+        cur_dur = int(prof["durability"]) if (prof and prof["durability"] is not None) else int(cur_rod["max_durability"])
+        embed.add_field(
+            name=f"🎣 Joran Kamu Saat Ini\n{SHOP_DIVIDER}",
+            value=(
+                f"{get_fish_rod_emoji(cur_rk, cur_rod['emoji'])} **{cur_rod['name']}** • "
+                f"Durability: **{cur_dur}/{cur_rod['max_durability']}** • "
+                f"Repair: **{format_cash(cur_rod['repair_cost'])}**"
+            ),
+            inline=False,
+        )
+        sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
+        rod_lines = []
+        for idx, rk in enumerate(sorted_rods, 1):
+            r_meta = FISH_RODS[rk]
+            r_emo = get_fish_rod_emoji(rk, r_meta["emoji"])
+            owned_tag = " ✅ *(Dipakai)*" if rk == cur_rk else ""
+            sep = f"\n{SHOP_DIVIDER}" if idx < len(sorted_rods) else ""
+            rod_lines.append(
+                f"{r_emo} **{r_meta['name']}** — **{format_cash(r_meta['price'])}**{owned_tag}\n"
+                f"╰ Dur `{r_meta['max_durability']}` • Repair `{format_cash(r_meta['repair_cost'])}` • *{r_meta['desc']}*{sep}"
+            )
+        embed.add_field(
+            name=f"🛒 Katalog Upgrade Joran\n{SHOP_DIVIDER}",
+            value="\n".join(rod_lines)[:1024],
+            inline=False,
+        )
+
+    elif category == "fish_bag":
         if fish_qty > 0:
             from streak_emojis import get_fish_species_emoji
             bag_lines = [
                 f"• {get_fish_species_emoji(it['key'], it['rarity'], it['emoji'])} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}**"
-                for it in fish_items[:8]
+                for it in fish_items[:15]
             ]
-            if len(fish_items) > 8:
-                bag_lines.append(f"*...+{len(fish_items) - 8} jenis lainnya*")
-            bag_lines.append(f"\n💰 **Total Jual:** **{format_cash(fish_val)}** (`{fish_qty} item`)")
+            if len(fish_items) > 15:
+                bag_lines.append(f"*...+{len(fish_items) - 15} jenis lainnya*")
             bag_val_str = "\n".join(bag_lines)
         else:
-            bag_val_str = "Tas ikan kosong. Ketik `!fish` untuk memancing!"
+            bag_val_str = "Tas ikan kosong. Ketik `!fish` untuk mulai memancing!"
 
         embed.add_field(
-            name=f"🎒 Isi Tas Ikan Kamu ({fish_qty}/{FISH_BAG_CAPACITY})",
-            value=bag_val_str + f"\n🏛️ *Pajak jual Fish Market 10% (bebas pajak +15% jika pakai Lisensi Kolektor).*",
+            name=f"🎒 Isi Tas Ikan ({fish_qty}/{FISH_BAG_CAPACITY})\n{SHOP_DIVIDER}",
+            value=(
+                f"{bag_val_str}\n{SHOP_DIVIDER}\n"
+                f"💰 **Estimasi Total Jual:** **{format_cash(fish_val)}** (`{fish_qty} item`)\n"
+                f"🏛️ *Pajak jual Fish Market 10% (bebas pajak +15% jika pakai Lisensi Kolektor).*"
+            )[:1024],
             inline=False,
         )
 
@@ -5137,7 +5747,8 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str, pag
         title=f"✦ {label}",
         description=(
             f"{desc}\n"
-            f"`Slide {cat_idx + 1}/{total_cats}` {slide_dots} • `Halaman {page + 1}/{total_pages}` • **{total_cmds} Command**"
+            f"`Slide {cat_idx + 1}/{total_cats}` {slide_dots} • `Halaman {page + 1}/{total_pages}` • **{total_cmds} Command**\n"
+            f"{UI_DIVIDER}"
         ),
         color=purple,
         timestamp=now_utc()
@@ -5158,9 +5769,12 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str, pag
         else:
             lines.append(f"**`!{command.name}`** — {doc}")
 
+    field_body = "\n\n".join(lines) if lines else "Belum ada perintah tersedia di kategori ini."
+    if lines:
+        field_body += f"\n{UI_DIVIDER}\n💡 *Klik tombol di bawah untuk menjalankan, atau ketik `!help <command>`.*"
     embed.add_field(
-        name=f"📋 Daftar Perintah (Hal. {page + 1}/{total_pages})",
-        value="\n\n".join(lines) if lines else "Belum ada perintah tersedia di kategori ini.",
+        name=f"📋 Daftar Perintah (Hal. {page + 1}/{total_pages})\n{UI_DIVIDER}",
+        value=field_body[:1024],
         inline=False
     )
     embed.set_footer(
@@ -5780,9 +6394,10 @@ class AetherHelp(commands.HelpCommand):
             await self.get_destination().send(embed=embed, view=view)
 
     async def send_command_help(self, command):
+        raw_doc = command.help or command.short_doc or "Tidak ada deskripsi."
         embed = discord.Embed(
             title=f"✦ COMMAND • !{command.qualified_name}",
-            description=command.help or command.short_doc or "Tidak ada deskripsi.",
+            description=f"{raw_doc}\n{UI_DIVIDER}",
             color=self.PURPLE
         )
         if command.aliases:
@@ -5932,6 +6547,11 @@ bot = AetherBot(
 async def global_server_blacklist_check(ctx):
     if is_maintenance_mode() and ctx.author.id != int(OWNER_USER_ID):
         raise commands.CheckFailure("MAINTENANCE_MODE")
+    if is_user_blocked(ctx.author.id):
+        raise commands.CheckFailure("USER_BLOCKED")
+    spam_rem = get_user_spam_lock_remaining(ctx.author.id)
+    if spam_rem > 0:
+        raise commands.CheckFailure(f"SPAM_LOCKED:{spam_rem}")
     if ctx.guild is None:
         return True
     if is_server_blacklisted(ctx.guild.id):
