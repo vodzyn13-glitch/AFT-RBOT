@@ -1,6 +1,9 @@
+import aiohttp
 from core import *
 from community import *
 from economy_games import *
+
+TRANSIENT_NET_ERRORS = (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 
 # =========================================
 # ANNOUNCEMENTS & VOICE LOGGER
@@ -50,7 +53,7 @@ async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocke
                 allowed_mentions=discord.AllowedMentions(users=True)
             )
 
-    except discord.HTTPException as error:
+    except TRANSIENT_NET_ERRORS as error:
         logger.warning("Level announcement error: %s", error)
 
 
@@ -106,7 +109,7 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
             allowed_mentions=discord.AllowedMentions.none()
         )
 
-    except discord.HTTPException as error:
+    except TRANSIENT_NET_ERRORS as error:
         logger.warning("Voice logger error: %s", error)
 
 
@@ -205,7 +208,7 @@ async def check_levels():
                         try:
                             await member.add_roles(role, reason=f"ΛΞTHERBØT Level {new_level} Reward")
                             unlocked_roles.append(role)
-                        except discord.HTTPException:
+                        except TRANSIENT_NET_ERRORS:
                             pass
 
             await announce_level_up(
@@ -524,7 +527,7 @@ async def on_message(message):
                 _BLACKLIST_WARN_COOLDOWN[message.channel.id] = now_ts
                 try:
                     await message.channel.send(embed=make_blacklist_warning_embed(get_server_blacklist_info(message.guild.id)))
-                except discord.HTTPException:
+                except TRANSIENT_NET_ERRORS:
                     pass
         return
 
@@ -543,7 +546,7 @@ async def on_message(message):
                 _MAINTENANCE_WARN_COOLDOWN[message.channel.id] = now_ts
                 try:
                     await message.channel.send(embed=make_maintenance_embed())
-                except discord.HTTPException:
+                except TRANSIENT_NET_ERRORS:
                     pass
             return
 
