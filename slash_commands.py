@@ -1007,6 +1007,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
         app_commands.Choice(name="Mythic Leviathan Rod (450K)", value="mythic"),
         app_commands.Choice(name="Celestial Abyss Rod (1M)", value="celestial"),
         app_commands.Choice(name="Quantum Aether Rod (2.5M)", value="quantum"),
+        app_commands.Choice(name="Aether Sovereign Rod (5M)", value="sovereign"),
     ])
     async def slash_fish_rod(interaction: discord.Interaction, kode_joran: str | None = None):
         await _run_prefix_command(interaction, "fish rod", kode_joran)
