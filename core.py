@@ -2908,7 +2908,8 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     if category in ("all", "fish"):
         fish_items, fish_qty, fish_val = get_user_fish_bag_summary(member.id)
         if fish_qty > 0:
-            preview = "\n".join(f"• {it['emoji']} {it['name']} `x{it['qty']}` — **{format_cash(it['val'])}**" for it in fish_items[:8])
+            from streak_emojis import get_fish_rarity_emoji
+            preview = "\n".join(f"• {get_fish_rarity_emoji(it['rarity'], it['emoji'])} {it['name']} `x{it['qty']}` — **{format_cash(it['val'])}**" for it in fish_items[:8])
             fish_line = f"{preview}\n\nTotal: **{fish_qty} item** senilai **{format_cash(fish_val)}** • Klik **Jual Ikan ke Shop** atau `!shop sell`."
         else:
             fish_line = "Tas ikan kosong. Ketik `!fish` untuk memancing lalu jual hasilnya ke sini (`!shop sell`)."
@@ -5078,4 +5079,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-    ]
+]
