@@ -3249,7 +3249,7 @@ def _get_or_create_fish_profile(db, uid: str, now_iso: str) -> dict:
     return dict(row)
 
 
-def _roll_fish_catch(rod_key: str, skill_level: int) -> dict:
+def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> dict:
     rod = FISH_RODS.get(rod_key, FISH_RODS["basic"])
     weights = dict(rod["weights"])
     luck_bonus = min(15, max(0, skill_level - 1))
@@ -3262,6 +3262,18 @@ def _roll_fish_catch(rod_key: str, skill_level: int) -> dict:
             weights["rare"] += max(1, luck_bonus // 3)
         if weights.get("mythic", 0) > 0 and skill_level >= 5:
             weights["mythic"] += 1
+
+    if bait_key == "bait_neon":
+        if weights.get("trash", 0) > 0:
+            weights["trash"] = max(1, int(weights["trash"] * 0.25))
+        weights["uncommon"] = int(weights.get("uncommon", 0) * 1.35) + 4
+        weights["rare"] = int(weights.get("rare", 0) * 1.35) + 2
+    elif bait_key == "bait_mythic":
+        if weights.get("trash", 0) > 0:
+            weights["trash"] = 1
+        weights["rare"] = int(weights.get("rare", 0) * 1.60) + 5
+        weights["epic"] = int(weights.get("epic", 0) * 2.00) + 4
+        weights["mythic"] = int(weights.get("mythic", 0) * 2.40) + 3
 
     tiers = [k for k, w in weights.items() if w > 0]
     tier_weights = [weights[k] for k in tiers]
@@ -3280,14 +3292,19 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
     gid = str(guild.id) if guild else None
     now_iso = now_utc().isoformat()
 
+    bonus_val = 0
     async with get_user_lock(user.id):
         with get_db_immediate() as db:
-            items, total_qty, total_val = get_user_fish_bag_summary(user.id, db=db)
-            if total_qty <= 0 or total_val <= 0:
+            items, total_qty, base_val = get_user_fish_bag_summary(user.id, db=db)
+            if total_qty <= 0 or base_val <= 0:
                 msg = "🎣 Tas ikan kamu masih kosong! Ketik `!fish` dulu untuk memancing."
                 if is_inter:
                     return await target_ctx_or_interaction.response.send_message(msg, ephemeral=True)
                 return await send_econ_error(target_ctx_or_interaction, msg)
+
+            fbuffs = get_user_fish_buffs(user.id, db=db)
+            bonus_val = int(round(base_val * 0.15)) if fbuffs["sell_bonus_active"] else 0
+            total_val = base_val + bonus_val
 
             _ensure_econ_account_tx(db, uid, now_iso)
             db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
@@ -3313,7 +3330,7 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
         (
             f"**{user.display_name}** menjual **{total_qty} item** hasil pancing ke **AETH Cash Shop**!\n\n"
             f"📦 Ringkasan: {top_preview}\n"
-            f"💰 Total Pendapatan: **+{format_cash(total_val)}**"
+            f"💰 Total Pendapatan: **+{format_cash(total_val)}**{' *(Bonus Lisensi +15%: +' + format_cash(bonus_val) + ')*' if bonus_val > 0 else ''}"
         ),
         color=ECON_COLOR_ACCENT,
     )
@@ -3351,6 +3368,8 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
         lines.append(
             f"{f_emo} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}** ({rarity_label})"
         )
+    if len(items) > 15:
+        lines.append(f"*...+{len(items) - 15} jenis tangkapan lainnya*")
 
     embed = make_econ_embed(
         f"🎒 TAS IKAN • {user.display_name}",
@@ -3395,8 +3414,20 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             xp = int(prof["xp"])
             total_caught = int(prof["total_caught"])
 
-            catch = _roll_fish_catch(rod_key, skill_level)
-            xp += int(catch["xp"])
+            fbuffs = get_user_fish_buffs(user.id, db=db)
+            used_bait = fbuffs["bait_key"]
+            bait_rem = fbuffs["bait_uses"]
+            xp_mult = 2 if fbuffs["xp_boost_active"] else 1
+
+            catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
+            gained_xp = int(catch["xp"]) * xp_mult
+            xp += gained_xp
+            if used_bait:
+                bait_rem = max(0, bait_rem - 1)
+                if bait_rem == 0:
+                    db.execute("UPDATE fish_shop_buffs SET bait_key = NULL, bait_uses = 0, updated_at = ? WHERE user_id = ?", (now_iso, uid))
+                else:
+                    db.execute("UPDATE fish_shop_buffs SET bait_uses = ?, updated_at = ? WHERE user_id = ?", (bait_rem, now_iso, uid))
             total_caught += 1
             leveled_up = False
             while xp >= skill_level * 100:
@@ -3425,7 +3456,8 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     catch_emo = get_fish_species_emoji(catch["key"], catch["rarity"], catch["emoji"])
     rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
     xp_needed = skill_level * 100
-    lvl_note = f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else ""
+    bait_note = f"\n🪱 Umpan aktif: **{FISH_SHOP_ITEMS[used_bait]['name']}** (sisa `{bait_rem}x`)" if used_bait else ""
+    lvl_note = bait_note + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
 
     embed = make_econ_embed(
         f"{catch_emo} TANGKAPAN BARU • {rarity_label}",
@@ -3433,7 +3465,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             f"**{user.display_name}** melempar kail dengan {rod_emo} **{rod['name']}**...\n\n"
             f"Dapat: {catch_emo} **{catch['name']}**!\n"
             f"🛍️ Harga Jual di Shop: **{format_cash(catch['price'])}**\n"
-            f"✨ Skill XP: **+{catch['xp']} XP** (Lv.**{skill_level}** • `{xp}/{xp_needed}`)"
+            f"✨ Skill XP: **+{gained_xp} XP**{' *(2x Booster!)*' if xp_mult > 1 else ''} (Lv.**{skill_level}** • `{xp}/{xp_needed}`)"
             f"{lvl_note}\n\n"
             f"💡 *Jual tangkapanmu ke Shop lewat tombol di bawah atau `!shop sell`.*"
         ),
@@ -3648,7 +3680,7 @@ async def fish_rod(ctx, target_rod: str = None):
     rk = target_rod.strip().casefold()
     if rk in {"next", "upgrade", "up"}:
         if cur_idx + 1 >= len(FISH_ROD_ORDER):
-            return await send_econ_error(ctx, "Kamu sudah memiliki joran tier tertinggi (**Mythic Leviathan Rod**)!")
+            return await send_econ_error(ctx, f"Kamu sudah memiliki joran tier tertinggi (**{FISH_RODS[FISH_ROD_ORDER[-1]]['name']}**)!")
         rk = FISH_ROD_ORDER[cur_idx + 1]
 
     if rk not in FISH_RODS:
