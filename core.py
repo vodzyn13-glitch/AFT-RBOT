@@ -7652,10 +7652,6 @@ async def global_server_blacklist_check(ctx):
     return True
 
 
-__all__ = [
-    _k for _k in list(globals().keys())
-    if not _k.startswith("__")
-]
 
 
 
@@ -7712,3 +7708,9 @@ def add_season_xp(user_id: int, amount: int, db=None):
     else:
         with get_db_immediate() as _db:
             _run(_db)
+
+
+__all__ = [
+    _k for _k in list(globals().keys())
+    if not _k.startswith("__")
+        ]
