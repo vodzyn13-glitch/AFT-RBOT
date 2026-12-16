@@ -3228,9 +3228,9 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
 
     elif category == "fish":
         if fish_qty > 0:
-            from streak_emojis import get_fish_rarity_emoji
+            from streak_emojis import get_fish_species_emoji
             bag_lines = [
-                f"• {get_fish_rarity_emoji(it['rarity'], it['emoji'])} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}**"
+                f"• {get_fish_species_emoji(it['key'], it['rarity'], it['emoji'])} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}**"
                 for it in fish_items[:8]
             ]
             if len(fish_items) > 8:
@@ -3242,11 +3242,11 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
 
         embed.add_field(name="🎒 Isi Tas Ikan Kamu", value=bag_val_str, inline=False)
 
-        from streak_emojis import get_fish_rarity_emoji
+        from streak_emojis import get_fish_species_emoji
         by_rarity: dict[str, list[str]] = {}
         for fk, sp in FISH_SPECIES.items():
             rar = sp["rarity"]
-            emo = get_fish_rarity_emoji(rar, sp["emoji"])
+            emo = get_fish_species_emoji(fk, rar, sp["emoji"])
             by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{format_cash(sp['price'])}`)")
 
         rarity_order = ["mythic", "epic", "rare", "uncommon", "common", "trash"]
@@ -5406,4 +5406,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-    ]
+]
