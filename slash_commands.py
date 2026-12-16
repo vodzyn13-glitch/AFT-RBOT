@@ -230,7 +230,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
                 try:
                     if not interaction.response.is_done():
                         g_name = interaction.guild.name if interaction.guild else "Server Ini"
-                        await interaction.response.send_message(embed=make_standard_mode_embed(g_name), ephemeral=True)
+                        await interaction.response.send_message(embed=make_standard_mode_embed(g_name, root_name), ephemeral=True)
                 except discord.HTTPException:
                     pass
                 return False
