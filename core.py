@@ -760,6 +760,15 @@ def init_database():
             PRIMARY KEY (user_id, fish_key)
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS fish_shop_buffs (
+            user_id TEXT PRIMARY KEY,
+            bait_key TEXT,
+            bait_uses INTEGER DEFAULT 0,
+            xp_boost_until TEXT,
+            sell_bonus_until TEXT,
+            updated_at TEXT
+        )""")
+
         # Server Blacklist table
         db.execute("""CREATE TABLE IF NOT EXISTS blacklisted_servers (
             guild_id TEXT PRIMARY KEY,
@@ -2432,26 +2441,40 @@ FISH_RODS = {
     "carbon": {
         "name": "Carbon Rod",
         "emoji": "🎣",
-        "price": 15000,
-        "desc": "Joran ringan. Membuka peluang ikan Rare & Epic.",
+        "price": 35000,
+        "desc": "Joran karbon ringan. Membuka peluang ikan Rare & Epic.",
         "weights": {"trash": 20, "common": 45, "uncommon": 25, "rare": 9, "epic": 1, "mythic": 0},
     },
     "pro": {
         "name": "Pro Cyber Rod",
         "emoji": "⚡",
-        "price": 60000,
+        "price": 125000,
         "desc": "Joran bertenaga tinggi. Bisa menangkap ikan Mythic langka!",
         "weights": {"trash": 5, "common": 25, "uncommon": 35, "rare": 22, "epic": 10, "mythic": 3},
     },
     "mythic": {
         "name": "Mythic Leviathan Rod",
         "emoji": "👑",
-        "price": 250000,
-        "desc": "Joran legendaris. Bebas sampah & peluang Mythic maksimal!",
+        "price": 450000,
+        "desc": "Joran legendaris. Bebas sampah & peluang Mythic jauh lebih tinggi!",
         "weights": {"trash": 0, "common": 15, "uncommon": 30, "rare": 30, "epic": 17, "mythic": 8},
     },
+    "celestial": {
+        "name": "Celestial Abyss Rod",
+        "emoji": "🌌",
+        "price": 1000000,
+        "desc": "Joran kosmik laut dalam. Peluang Epic & Mythic mengalir deras!",
+        "weights": {"trash": 0, "common": 8, "uncommon": 24, "rare": 32, "epic": 23, "mythic": 13},
+    },
+    "quantum": {
+        "name": "Quantum Aether Rod",
+        "emoji": "🔱",
+        "price": 2500000,
+        "desc": "Joran puncak teknologi Aether! Peluang Mythic tertinggi di lautan.",
+        "weights": {"trash": 0, "common": 4, "uncommon": 16, "rare": 32, "epic": 28, "mythic": 20},
+    },
 }
-FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic"]
+FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic", "celestial", "quantum"]
 
 FISH_RARITY_LABELS = {
     "trash": ("🪨 Sampah", 0x64748B),
@@ -2463,20 +2486,40 @@ FISH_RARITY_LABELS = {
 }
 
 FISH_SPECIES = {
+    # Trash
     "old_boot": {"name": "Sepatu Bot Lama", "emoji": "🥾", "rarity": "trash", "price": 120, "xp": 5},
     "rusty_can": {"name": "Kaleng Karatan", "emoji": "🥫", "rarity": "trash", "price": 150, "xp": 5},
     "seaweed": {"name": "Rumput Laut Neon", "emoji": "🌿", "rarity": "trash", "price": 200, "xp": 6},
+    # Common (5)
     "cyber_catfish": {"name": "Lele Siber", "emoji": "🐟", "rarity": "common", "price": 350, "xp": 12},
+    "silver_shrimp": {"name": "Udang Perak", "emoji": "🦐", "rarity": "common", "price": 420, "xp": 13},
     "neon_koi": {"name": "Koi Neon", "emoji": "🐠", "rarity": "common", "price": 500, "xp": 15},
+    "pearl_clam": {"name": "Kerang Mutiara", "emoji": "🦪", "rarity": "common", "price": 600, "xp": 16},
     "crystal_crab": {"name": "Kepiting Kristal", "emoji": "🦀", "rarity": "common", "price": 700, "xp": 18},
+    # Uncommon (5)
     "purple_puffer": {"name": "Buntal Ungu", "emoji": "🐡", "rarity": "uncommon", "price": 1200, "xp": 25},
+    "electric_eel": {"name": "Belut Listrik", "emoji": "⚡", "rarity": "uncommon", "price": 1500, "xp": 28},
+    "coral_seahorse": {"name": "Kuda Laut Koral", "emoji": "🐴", "rarity": "uncommon", "price": 1650, "xp": 29},
     "plasma_squid": {"name": "Cumi Plasma", "emoji": "🦑", "rarity": "uncommon", "price": 1800, "xp": 30},
+    "blue_lobster": {"name": "Lobster Biru", "emoji": "🦞", "rarity": "uncommon", "price": 2100, "xp": 34},
+    # Rare (5)
     "cyber_shark": {"name": "Hiu Siber", "emoji": "🦈", "rarity": "rare", "price": 4500, "xp": 55},
+    "emerald_turtle": {"name": "Penyu Zamrud", "emoji": "🐢", "rarity": "rare", "price": 4900, "xp": 58},
+    "prism_dolphin": {"name": "Lumba-lumba Prisma", "emoji": "🐬", "rarity": "rare", "price": 5200, "xp": 60},
+    "thunder_ray": {"name": "Pari Halilintar", "emoji": "🐟", "rarity": "rare", "price": 5800, "xp": 65},
     "amethyst_octo": {"name": "Gurita Amethyst", "emoji": "🐙", "rarity": "rare", "price": 6500, "xp": 70},
+    # Epic (5)
     "star_whale": {"name": "Paus Bintang", "emoji": "🐋", "rarity": "epic", "price": 15000, "xp": 120},
+    "lava_angler": {"name": "Anglerfish Magma", "emoji": "🏮", "rarity": "epic", "price": 18500, "xp": 135},
+    "frost_narwhal": {"name": "Narwhal Es", "emoji": "🦄", "rarity": "epic", "price": 21000, "xp": 145},
     "sea_dragon": {"name": "Naga Laut Mini", "emoji": "🐉", "rarity": "epic", "price": 25000, "xp": 160},
+    "crimson_hydra": {"name": "Hydra Samudra", "emoji": "🐍", "rarity": "epic", "price": 28000, "xp": 175},
+    # Mythic (5)
     "poseidon_crown": {"name": "Mahkota Poseidon", "emoji": "👑", "rarity": "mythic", "price": 75000, "xp": 350},
+    "abyss_leviathan": {"name": "Leviathan Abyss", "emoji": "🌊", "rarity": "mythic", "price": 95000, "xp": 420},
     "void_pearl": {"name": "Mutiara Void", "emoji": "💎", "rarity": "mythic", "price": 120000, "xp": 500},
+    "golden_kraken": {"name": "Kraken Emas", "emoji": "🐙", "rarity": "mythic", "price": 145000, "xp": 580},
+    "celestial_phoenix_fish": {"name": "Koi Phoenix Kosmik", "emoji": "🔥", "rarity": "mythic", "price": 180000, "xp": 650},
 }
 
 
@@ -2918,6 +2961,160 @@ def get_user_fish_bag_summary(user_id: int, db=None) -> tuple[list[dict], int, i
     return items, total_qty, total_val
 
 
+FISH_SHOP_ITEMS = {
+    "bait_neon": {
+        "name": "Umpan Neon (15x Lempar)",
+        "emoji": "🪱",
+        "price": 2500,
+        "uses": 15,
+        "type": "bait",
+        "desc": "Kurangi sampah 75% & naikkan peluang Uncommon/Rare selama 15x lempar.",
+    },
+    "bait_mythic": {
+        "name": "Umpan Mythic (10x Lempar)",
+        "emoji": "🌟",
+        "price": 12000,
+        "uses": 10,
+        "type": "bait",
+        "desc": "Dongkrak peluang Rare (+60%), Epic (+100%) & Mythic (+140%)!",
+    },
+    "fish_xp_boost": {
+        "name": "Fish XP Booster 2x (24 Jam)",
+        "emoji": "✨",
+        "price": 6000,
+        "hours": 24,
+        "type": "xp",
+        "desc": "Gandakan (2x) semua Fishing Skill XP dari !fish selama 24 jam.",
+    },
+    "fish_sell_license": {
+        "name": "Lisensi Kolektor +15% (24 Jam)",
+        "emoji": "📜",
+        "price": 8000,
+        "hours": 24,
+        "type": "sell",
+        "desc": "Bonus +15% harga jual semua hasil pancing di Fish Market selama 24 jam.",
+    },
+}
+
+
+def get_user_fish_buffs(user_id: int, db=None) -> dict:
+    uid = str(user_id)
+    now = now_utc()
+    def _q(conn):
+        return conn.execute("SELECT * FROM fish_shop_buffs WHERE user_id = ?", (uid,)).fetchone()
+    row = _q(db) if db is not None else None
+    if row is None and db is None:
+        with get_db() as _db:
+            row = _q(_db)
+
+    bait_key = None
+    bait_uses = 0
+    xp_active = False
+    xp_until = None
+    sell_active = False
+    sell_until = None
+
+    if row:
+        if row["bait_key"] in ("bait_neon", "bait_mythic") and int(row["bait_uses"] or 0) > 0:
+            bait_key = row["bait_key"]
+            bait_uses = int(row["bait_uses"] or 0)
+        if row["xp_boost_until"]:
+            try:
+                dt = datetime.fromisoformat(row["xp_boost_until"])
+                if dt > now:
+                    xp_active = True
+                    xp_until = dt
+            except Exception:
+                pass
+        if row["sell_bonus_until"]:
+            try:
+                dt = datetime.fromisoformat(row["sell_bonus_until"])
+                if dt > now:
+                    sell_active = True
+                    sell_until = dt
+            except Exception:
+                pass
+
+    return {
+        "bait_key": bait_key,
+        "bait_uses": bait_uses,
+        "xp_boost_active": xp_active,
+        "xp_boost_until": xp_until,
+        "sell_bonus_active": sell_active,
+        "sell_bonus_until": sell_until,
+    }
+
+
+def buy_fish_shop_item(user_id: int, item_key: str, guild_id: int = None) -> tuple[bool, str]:
+    meta = FISH_SHOP_ITEMS.get(item_key)
+    if not meta:
+        return False, "Item Fish Market tidak ditemukan."
+    uid = str(user_id)
+    gid = str(guild_id) if guild_id else None
+    price = int(meta["price"])
+    now = now_utc()
+    now_iso = now.isoformat()
+
+    with get_db_immediate() as db:
+        _ensure_econ_account_tx(db, uid, now_iso)
+        acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        wallet = int(acc["wallet"])
+        if wallet < price:
+            return False, f"Saldo Wallet tidak cukup! Butuh **{format_cash(price)}** (Wallet: **{format_cash(wallet)}**)."
+
+        db.execute("INSERT OR IGNORE INTO fish_shop_buffs (user_id, updated_at) VALUES (?, ?)", (uid, now_iso))
+        cur = db.execute("SELECT * FROM fish_shop_buffs WHERE user_id = ?", (uid,)).fetchone()
+
+        if meta["type"] == "bait":
+            add_uses = int(meta["uses"])
+            cur_uses = int(cur["bait_uses"] or 0) if cur and cur["bait_key"] == item_key else 0
+            new_uses = cur_uses + add_uses
+            db.execute(
+                "UPDATE fish_shop_buffs SET bait_key = ?, bait_uses = ?, updated_at = ? WHERE user_id = ?",
+                (item_key, new_uses, now_iso, uid)
+            )
+            detail = f"{meta['emoji']} **{meta['name']}** aktif! Total sisa umpan: **{new_uses}x lempar**."
+        elif meta["type"] == "xp":
+            base_dt = now
+            if cur and cur["xp_boost_until"]:
+                try:
+                    prev_dt = datetime.fromisoformat(cur["xp_boost_until"])
+                    if prev_dt > now:
+                        base_dt = prev_dt
+                except Exception:
+                    pass
+            new_until = (base_dt + timedelta(hours=int(meta["hours"]))).isoformat()
+            db.execute(
+                "UPDATE fish_shop_buffs SET xp_boost_until = ?, updated_at = ? WHERE user_id = ?",
+                (new_until, now_iso, uid)
+            )
+            detail = f"{meta['emoji']} **Fish XP Booster 2x** aktif selama +24 jam!"
+        else:
+            base_dt = now
+            if cur and cur["sell_bonus_until"]:
+                try:
+                    prev_dt = datetime.fromisoformat(cur["sell_bonus_until"])
+                    if prev_dt > now:
+                        base_dt = prev_dt
+                except Exception:
+                    pass
+            new_until = (base_dt + timedelta(hours=int(meta["hours"]))).isoformat()
+            db.execute(
+                "UPDATE fish_shop_buffs SET sell_bonus_until = ?, updated_at = ? WHERE user_id = ?",
+                (new_until, now_iso, uid)
+            )
+            detail = f"{meta['emoji']} **Lisensi Kolektor (+15% Harga Jual)** aktif selama +24 jam!"
+
+        db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (price, now_iso, uid))
+        new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        _log_econ_tx(
+            db, uid, "fish_shop_buy", -price,
+            int(new_acc["wallet"]), int(new_acc["bank"]),
+            f"Beli {meta['name']}", guild_id=gid, timestamp=now_iso
+        )
+    return True, f"{detail}\n💸 Biaya: **-{format_cash(price)}** │ 💳 Wallet: **{format_cash(int(new_acc['wallet']))}**"
+
+
 class _ShopItemSelect(discord.ui.Select):
     def __init__(self, row: int = 0):
         options = [
@@ -2951,25 +3148,77 @@ class _ShopDurationSelect(discord.ui.Select):
         await interaction.response.defer()
 
 
-class _ShopSellFishButton(discord.ui.Button):
-    def __init__(self, label_text: str = "Jual Semua Ikan", row: int = 3):
-        super().__init__(label=label_text[:80], style=discord.ButtonStyle.success, emoji="🎣", row=row)
+class _ShopFishItemSelect(discord.ui.Select):
+    def __init__(self, row: int = 0):
+        options = [
+            discord.SelectOption(
+                label=f"{meta['name']} ({format_cash(meta['price'])})",
+                value=k,
+                emoji=meta["emoji"],
+                description=meta["desc"][:95],
+            )
+            for k, meta in FISH_SHOP_ITEMS.items()
+        ]
+        super().__init__(placeholder="🪱 Beli Umpan / Fish Booster / Lisensi...", options=options, row=row)
 
     async def callback(self, interaction: discord.Interaction):
+        item_key = self.values[0]
+        gid = interaction.guild.id if interaction.guild else None
+        async with get_user_lock(interaction.user.id):
+            ok, msg = buy_fish_shop_item(interaction.user.id, item_key, guild_id=gid)
+        if not ok:
+            return await interaction.response.send_message(msg, ephemeral=True)
         view: ShopCatalogView = self.view
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
+        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.followup.send(
+            embed=make_econ_embed("🎣 PEMBELIAN FISH MARKET BERHASIL", msg, color=ECON_COLOR_ACCENT),
+            ephemeral=True,
+        )
+
+
+class _ShopSellFishButton(discord.ui.Button):
+    def __init__(self, label_text: str = "Jual Semua Ikan", row: int = 1, common_only: bool = False):
+        super().__init__(
+            label=label_text[:80],
+            style=discord.ButtonStyle.secondary if common_only else discord.ButtonStyle.success,
+            emoji="🧹" if common_only else "💰",
+            row=row,
+        )
+        self.common_only = common_only
+
+    async def callback(self, interaction: discord.Interaction):
         now_iso = now_utc().isoformat()
         uid = str(interaction.user.id)
         gid = str(interaction.guild.id) if interaction.guild else None
         async with get_user_lock(interaction.user.id):
             with get_db_immediate() as db:
-                items, total_qty, total_val = get_user_fish_bag_summary(interaction.user.id, db=db)
-                if total_qty <= 0 or total_val <= 0:
-                    return await interaction.response.send_message(
-                        "🎣 Tas ikan kamu kosong! Ketik `!fish` dulu untuk memancing.",
-                        ephemeral=True
+                items, _, _ = get_user_fish_bag_summary(interaction.user.id, db=db)
+                if self.common_only:
+                    target_items = [it for it in items if it["rarity"] in ("trash", "common")]
+                else:
+                    target_items = items
+                total_qty = sum(int(it["qty"]) for it in target_items)
+                base_val = sum(int(it["val"]) for it in target_items)
+                if total_qty <= 0 or base_val <= 0:
+                    msg = (
+                        "🧹 Tidak ada ikan **Trash / Common** di tasmu."
+                        if self.common_only
+                        else "🎣 Tas ikan kamu kosong! Ketik `!fish` dulu untuk memancing."
                     )
+                    return await interaction.response.send_message(msg, ephemeral=True)
+
+                buffs = get_user_fish_buffs(interaction.user.id, db=db)
+                bonus_val = int(round(base_val * 0.15)) if buffs["sell_bonus_active"] else 0
+                total_val = base_val + bonus_val
+
                 _ensure_econ_account_tx(db, uid, now_iso)
-                db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
+                if self.common_only:
+                    for it in target_items:
+                        db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, it["key"]))
+                else:
+                    db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
+
                 db.execute(
                     "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
                     (total_val, now_iso, uid)
@@ -2978,13 +3227,18 @@ class _ShopSellFishButton(discord.ui.Button):
                 _log_econ_tx(
                     db, uid, "fish_sell", total_val,
                     int(acc["wallet"]), int(acc["bank"]),
-                    f"Jual {total_qty} hasil pancing ke Shop",
+                    f"Jual {total_qty} hasil pancing ke Shop" + (" (Trash/Common)" if self.common_only else ""),
                     guild_id=gid, timestamp=now_iso
                 )
-        await interaction.response.send_message(
+
+        bonus_note = f" *(termasuk bonus Lisensi +15%: +{format_cash(bonus_val)})*" if bonus_val > 0 else ""
+        view: ShopCatalogView = self.view
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
+        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.followup.send(
             embed=make_econ_embed(
                 "🎣 HASIL PANCING TERJUAL KE SHOP!",
-                f"**{total_qty} item** hasil tangkapan terjual seharga **+{format_cash(total_val)}**!\n💳 Wallet sekarang: **{format_cash(int(acc['wallet']))}**",
+                f"**{total_qty} item** hasil tangkapan terjual seharga **+{format_cash(total_val)}**{bonus_note}!\n💳 Wallet sekarang: **{format_cash(int(acc['wallet']))}**",
                 color=ECON_COLOR_ACCENT,
             ),
             ephemeral=True,
@@ -3116,7 +3370,9 @@ class ShopCatalogView(discord.ui.View):
         elif self.category == "rings":
             self.add_item(_ShopRingSelect(row=0))
         elif self.category == "fish":
-            self.add_item(_ShopSellFishButton("💰 Jual Semua Ikan di Tas", row=0))
+            self.add_item(_ShopFishItemSelect(row=0))
+            self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=1, common_only=False))
+            self.add_item(_ShopSellFishButton("Jual Trash & Common", row=1, common_only=True))
 
         self.add_item(_ShopPageNavButton(-1))
         for ck, lbl, em in [
@@ -3227,6 +3483,30 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             )
 
     elif category == "fish":
+        fbuffs = get_user_fish_buffs(member.id)
+        buff_lines = []
+        if fbuffs["bait_key"]:
+            bm = FISH_SHOP_ITEMS[fbuffs["bait_key"]]
+            buff_lines.append(f"{bm['emoji']} **{bm['name']}** — sisa `{fbuffs['bait_uses']}x` lempar")
+        if fbuffs["xp_boost_active"] and fbuffs["xp_boost_until"]:
+            rem_xp = int((fbuffs["xp_boost_until"] - now_utc()).total_seconds())
+            buff_lines.append(f"✨ **Fish XP Booster 2x** — sisa `{format_time(max(0, rem_xp))}`")
+        if fbuffs["sell_bonus_active"] and fbuffs["sell_bonus_until"]:
+            rem_sl = int((fbuffs["sell_bonus_until"] - now_utc()).total_seconds())
+            buff_lines.append(f"📜 **Lisensi Kolektor (+15%)** — sisa `{format_time(max(0, rem_sl))}`")
+
+        shop_fish_lines = [
+            f"{m['emoji']} **{m['name']}** — **{format_cash(m['price'])}**\n╰ *{m['desc']}*"
+            for m in FISH_SHOP_ITEMS.values()
+        ]
+        if buff_lines:
+            embed.add_field(name="🟢 Buff Mancing Aktif", value="\n".join(buff_lines), inline=False)
+        embed.add_field(
+            name=f"🪱 Perlengkapan & Booster Mancing\n{SHOP_DIVIDER}",
+            value="\n".join(shop_fish_lines),
+            inline=False,
+        )
+
         if fish_qty > 0:
             from streak_emojis import get_fish_species_emoji
             bag_lines = [
@@ -3249,17 +3529,24 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             emo = get_fish_species_emoji(fk, rar, sp["emoji"])
             by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{format_cash(sp['price'])}`)")
 
-        rarity_order = ["mythic", "epic", "rare", "uncommon", "common", "trash"]
-        catalog_lines = []
-        for rar in rarity_order:
-            if rar in by_rarity:
-                r_lbl = FISH_RARITY_LABELS.get(rar, (rar.title(), None))[0]
-                catalog_lines.append(f"**{r_lbl}**\n╰ " + " • ".join(by_rarity[rar]))
-        embed.add_field(
-            name=f"📊 Daftar Harga Ikan\n{SHOP_DIVIDER}",
-            value="\n".join(catalog_lines),
-            inline=False,
-        )
+        rarity_groups = [
+            ("📊 Daftar Harga Ikan (Mythic & Epic)", ["mythic", "epic"]),
+            ("📊 Daftar Harga Ikan (Rare & Uncommon)", ["rare", "uncommon"]),
+            ("📊 Daftar Harga Ikan (Common & Sampah)", ["common", "trash"]),
+        ]
+        for idx_g, (g_title, g_rars) in enumerate(rarity_groups):
+            g_lines = []
+            for rar in g_rars:
+                if rar in by_rarity:
+                    r_lbl = FISH_RARITY_LABELS.get(rar, (rar.title(), None))[0]
+                    g_lines.append(f"**{r_lbl}**\n╰ " + " • ".join(by_rarity[rar]))
+            if g_lines:
+                f_name = f"{g_title}\n{SHOP_DIVIDER}" if idx_g == 0 else g_title
+                embed.add_field(
+                    name=f_name,
+                    value="\n".join(g_lines)[:1024],
+                    inline=False,
+                )
 
     embed.set_footer(text=f"ΛΞTHERBØT • Halaman {page_num}/{total_pages} ({tab_label}) • Gunakan ◀️ / ▶️ atau tombol kategori")
     return embed
@@ -5406,4 +5693,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+        ]
