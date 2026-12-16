@@ -185,9 +185,10 @@ def _build_leaderboard_embed(
     scope: str = "server",
 ) -> discord.Embed:
     medals = ["🥇", "🥈", "🥉"]
-    is_server = (scope == "server" and guild is not None)
-    scope_tag = "SERVER" if is_server else "GLOBAL"
-    scope_icon = "🏠" if is_server else "🌐"
+    dev_uid = int(OWNER_USER_ID)
+    is_server = (guild is not None)
+    scope_tag = "SERVER"
+    scope_icon = "🏠"
 
     if tab == "cash":
         with get_db() as db:
@@ -205,6 +206,8 @@ def _build_leaderboard_embed(
         ranking = []
         for row in rows:
             uid = int(row["user_id"])
+            if uid == dev_uid:
+                continue
             if is_server and guild.get_member(uid) is None:
                 continue
             ranking.append((uid, int(row["wallet"]), int(row["bank"]), int(row["total"])))
@@ -247,6 +250,8 @@ def _build_leaderboard_embed(
         for row in rows:
             u1, u2 = int(row["user_id"]), int(row["partner_id"])
             pair = tuple(sorted((u1, u2)))
+            if dev_uid in pair:
+                continue
             if pair in seen_pairs:
                 continue
             seen_pairs.add(pair)
@@ -289,6 +294,8 @@ def _build_leaderboard_embed(
     ranking = []
     for row in rows:
         uid = int(row["user_id"])
+        if uid == dev_uid:
+            continue
         if is_server:
             member = guild.get_member(uid)
             if member is None or member.bot:
@@ -348,10 +355,11 @@ async def _build_leaderboard_payload(
 ) -> tuple[discord.Embed, discord.File | None]:
     """Bangun embed + file GIF Podium 3D untuk tab Voice, AETH Cash, RPG, dan Couple."""
     from streak_emojis import build_universal_podium_file, _compact_num
-    embed = _build_leaderboard_embed(guild, author, tab, scope)
-    is_server = (scope == "server" and guild is not None)
-    scope_tag = "SERVER" if is_server else "GLOBAL"
-    subtitle = f"LEADERBOARD • {guild.name[:20] if is_server else 'GLOBAL NETWORK'}"
+    dev_uid = int(OWNER_USER_ID)
+    embed = _build_leaderboard_embed(guild, author, tab, "server")
+    is_server = (guild is not None)
+    scope_tag = "SERVER"
+    subtitle = f"LEADERBOARD • {guild.name[:20] if is_server else 'SERVER'}"
     fname = f"leaderboard_{tab}.gif"
 
     items: list[dict] = []
@@ -373,6 +381,8 @@ async def _build_leaderboard_payload(
         ranking = []
         for row in rows:
             uid = int(row["user_id"])
+            if uid == dev_uid:
+                continue
             if is_server and guild.get_member(uid) is None:
                 continue
             ranking.append((uid, int(row["wallet"]), int(row["bank"]), int(row["total"])))
@@ -401,6 +411,8 @@ async def _build_leaderboard_payload(
         for row in rows:
             u1, u2 = int(row["user_id"]), int(row["partner_id"])
             pair = tuple(sorted((u1, u2)))
+            if dev_uid in pair:
+                continue
             if pair in seen_pairs:
                 continue
             seen_pairs.add(pair)
@@ -435,6 +447,8 @@ async def _build_leaderboard_payload(
         ranking = []
         for row in rows:
             uid = int(row["user_id"])
+            if uid == dev_uid:
+                continue
             if is_server:
                 mem = guild.get_member(uid)
                 if mem is None or mem.bot:
@@ -535,17 +549,15 @@ class LeaderboardView(discord.ui.View):
         for key, label, emoji in tabs:
             self.add_item(LeaderboardTabButton(key, label, emoji, active_tab, active_scope, guild))
 
-        if guild is not None:
-            self.add_item(LeaderboardScopeButton("server", "Server", "🏠", active_tab, active_scope, guild))
-        self.add_item(LeaderboardScopeButton("global", "Global", "🌐", active_tab, active_scope, guild))
 
 
 @bot.command(name="leaderboard", aliases=["lb", "top"])
 async def leaderboard(ctx):
-    """Tampilkan leaderboard interaktif Server & Global (Voice, AETH Cash, Couple) dengan Podium 3D."""
-    default_scope = "server" if ctx.guild is not None else "global"
-    embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "voice", default_scope)
-    view = LeaderboardView(ctx.guild, "voice", default_scope)
+    """Tampilkan leaderboard interaktif Server (Voice, AETH Cash, Couple) dengan Podium 3D."""
+    if ctx.guild is None:
+        return await ctx.send("Perintah `!leaderboard` hanya dapat digunakan di dalam server.")
+    embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "voice", "server")
+    view = LeaderboardView(ctx.guild, "voice", "server")
     if podium_file:
         return await ctx.send(embed=embed, file=podium_file, view=view)
     await ctx.send(embed=embed, view=view)
@@ -4685,12 +4697,13 @@ async def streak_top(ctx):
     from streak_emojis import sync_streak_application_emojis, build_streak_podium_file
     await sync_streak_application_emojis(bot)
     with get_db() as db:
-        rows = db.execute(
+        raw_rows = db.execute(
             """SELECT * FROM pair_streaks
             WHERE guild_id = ? AND status = 'active' AND streak_count > 0
-            ORDER BY streak_count DESC, best_streak DESC LIMIT 10""",
+            ORDER BY streak_count DESC, best_streak DESC LIMIT 25""",
             (str(ctx.guild.id),),
         ).fetchall()
+    rows = [r for r in raw_rows if str(OWNER_USER_ID) not in (str(r["user1_id"]), str(r["user2_id"]))][:10]
 
     if not rows:
         return await ctx.send(embed=make_econ_embed("🏆 TOP STREAK SERVER", "Belum ada streak aktif di server ini.", ECON_COLOR_DARK))
