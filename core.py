@@ -22,6 +22,8 @@ from dotenv import load_dotenv
 # ΛΞTHERBØT CONFIGURATION
 # =========================================
 
+import time as _time_mod
+BOT_START_TIME = _time_mod.monotonic()
 load_dotenv()
 
 TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
@@ -837,6 +839,42 @@ def init_database():
             qty INTEGER NOT NULL DEFAULT 1,
             added_at TEXT NOT NULL,
             PRIMARY KEY (user_id, fish_key)
+        )""")
+
+        # Apresiasi / Like Museum
+        db.execute("""CREATE TABLE IF NOT EXISTS user_museum_likes (
+            target_user_id TEXT NOT NULL,
+            liker_user_id TEXT NOT NULL,
+            liked_date TEXT NOT NULL,
+            PRIMARY KEY (target_user_id, liker_user_id, liked_date)
+        )""")
+
+        # Sistem Lelang Ikan (!lelang)
+        db.execute("""CREATE TABLE IF NOT EXISTS fish_auctions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            message_id TEXT,
+            seller_id TEXT NOT NULL,
+            fish_key TEXT NOT NULL,
+            start_price INTEGER NOT NULL,
+            current_bid INTEGER NOT NULL DEFAULT 0,
+            highest_bidder_id TEXT,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL
+        )""")
+
+        # Silent Anti-Cheat Audit Log
+        db.execute("""CREATE TABLE IF NOT EXISTS suspicious_tx_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            target_id TEXT,
+            event_type TEXT NOT NULL,
+            amount INTEGER NOT NULL DEFAULT 0,
+            details TEXT NOT NULL,
+            guild_id TEXT,
+            created_at TEXT NOT NULL
         )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
@@ -1874,7 +1912,7 @@ STANDARD_ALLOWED_COMMANDS = {
     "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
     "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
     "buildserver", "autodetect", "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist",
-    "modstats", "strikes", "modhistory", "resetstrike", "announceupdate", "updatechannel", "setprefix",
+    "modstats", "strikes", "modhistory", "resetstrike", "announceupdate", "updatechannel", "setprefix", "status", "audit",
     # Developer Controls
     "dev", "devsettings", "devcheck", "dmcontrol", "maintenance", "fullfeature",
     "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots", "syncfire",
@@ -5806,7 +5844,7 @@ HELP_CATEGORIES = [
         "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "museum", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+        "fish", "museum", "topmuseum", "lelang", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
@@ -5814,12 +5852,12 @@ HELP_CATEGORIES = [
     ]),
     ("server", "👋 Utilitas Server, Voice & Komunitas", "Welcome/goodbye, intro member, temp voice, self-role, AFK, ulang tahun, polling & saran.", [
         "welcome", "goodbye", "intro", "tempvoice", "rolepanel",
-        "afk", "birthday", "poll", "pollclose", "suggest", "serverstats"
+        "afk", "birthday", "poll", "pollclose", "suggest", "serverstats", "status"
     ]),
     ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server, styling channel, pengumuman server, moderasi & konfigurasi admin.", [
         "buildserver", "stylechannels", "announceupdate", "updatechannel", "econadmin",
         "ticketadmin", "suggestadmin", "levelreward", "rolepanel", "tempvoice",
-        "setprefix", "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
+        "setprefix", "audit", "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
     ]),
 ]
 
@@ -6691,6 +6729,331 @@ async def setprefix_command(ctx, prefix_baru: str = None):
             f"{UI_DIVIDER}"
         ),
         color=discord.Color.from_rgb(34, 197, 94),
+    )
+    await ctx.send(embed=embed)
+
+
+
+
+# =========================================
+# CUACA & EVENT LAUT REAL-TIME
+# =========================================
+
+SEA_WEATHER_MODES = {
+    "calm": {
+        "key": "calm",
+        "label": "🌤️ Laut Tenang",
+        "desc": "Kondisi laut normal & stabil.",
+        "mythic_mult": 1.0,
+        "sell_mult": 1.0,
+        "xp_mult": 1.0,
+    },
+    "aether_tide": {
+        "key": "aether_tide",
+        "label": "🌊 Aether Tide",
+        "desc": "Peluang **Mythic & Legendary +50%**!",
+        "mythic_mult": 1.5,
+        "sell_mult": 1.1,
+        "xp_mult": 1.2,
+    },
+    "blood_moon": {
+        "key": "blood_moon",
+        "label": "🩸 Blood Moon",
+        "desc": "Nilai jual ikan **+35%** & peluang **Epic/Mythic +25%**!",
+        "mythic_mult": 1.25,
+        "sell_mult": 1.35,
+        "xp_mult": 1.15,
+    },
+    "storm_surge": {
+        "key": "storm_surge",
+        "label": "⛈️ Storm Surge",
+        "desc": "**XP Mancing +60%** & peluang langka **+15%**!",
+        "mythic_mult": 1.15,
+        "sell_mult": 1.1,
+        "xp_mult": 1.6,
+    },
+}
+_SEA_WEATHER_CYCLE = ["calm", "aether_tide", "calm", "blood_moon", "calm", "storm_surge"]
+
+
+def get_current_sea_weather() -> dict:
+    now_jkt = datetime.now(JAKARTA)
+    slot_idx = (now_jkt.hour // 2 + now_jkt.timetuple().tm_yday) % len(_SEA_WEATHER_CYCLE)
+    w_key = _SEA_WEATHER_CYCLE[slot_idx]
+    rem_sec = ((2 - (now_jkt.hour % 2)) * 3600) - (now_jkt.minute * 60 + now_jkt.second)
+    meta = dict(SEA_WEATHER_MODES[w_key])
+    meta["remaining_seconds"] = max(60, rem_sec)
+    return meta
+
+
+# =========================================
+# SILENT ANTI-CHEAT & AUDIT LOG TRANSAKSI
+# =========================================
+
+async def check_and_log_suspicious_tx(
+    bot_client,
+    sender_id: int | str,
+    receiver_id: int | str,
+    amount: int,
+    tx_type: str = "transfer",
+    guild=None,
+    extra_note: str = "",
+):
+    """Deteksi transaksi mencurigakan secara DIAM-DIAM (tanpa peringatan ke user, hanya log + DM Dev)."""
+    try:
+        sid = int(sender_id)
+        rid = int(receiver_id)
+        if sid == int(OWNER_USER_ID) or rid == int(OWNER_USER_ID):
+            return
+        amt = int(amount or 0)
+        now = now_utc()
+        now_iso = now.isoformat()
+        cutoff_1h = (now - timedelta(hours=1)).isoformat()
+        gid_str = str(getattr(guild, "id", "") or "")
+        gname = getattr(guild, "name", "") if guild else "Server"
+
+        reasons = []
+        with get_db() as db:
+            mem_row = db.execute("SELECT level, voice_seconds FROM members WHERE user_id = ?", (str(sid),)).fetchone()
+            sender_lvl = max(int(mem_row["level"] or 1), calculate_level(int(mem_row["voice_seconds"] or 0))) if mem_row else 1
+
+            recent_row = db.execute(
+                """SELECT COUNT(*) AS cnt, COALESCE(SUM(ABS(amount)), 0) AS vol
+                   FROM economy_transactions
+                   WHERE user_id = ? AND created_at >= ? AND tx_type IN ('send', 'transfer', 'trade')""",
+                (str(sid), cutoff_1h),
+            ).fetchone()
+            recent_cnt = int(recent_row["cnt"] or 0)
+            recent_vol = int(recent_row["vol"] or 0)
+
+        if amt >= 500_000:
+            reasons.append(f"Nominal tunggal besar ({format_cash(amt)})")
+        if recent_vol >= 1_000_000 or recent_cnt >= 6:
+            reasons.append(f"Aktivitas 1 jam tinggi ({recent_cnt}x / {format_cash(recent_vol)})")
+        if sender_lvl <= 2 and amt >= 250_000:
+            reasons.append(f"Akun level rendah (Lv.{sender_lvl}) kirim {format_cash(amt)}")
+        if extra_note:
+            reasons.append(extra_note)
+
+        if not reasons:
+            return
+
+        detail_str = " • ".join(reasons)
+        with get_db_immediate() as db:
+            db.execute(
+                """INSERT INTO suspicious_tx_logs (user_id, target_id, event_type, amount, details, guild_id, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (str(sid), str(rid), tx_type, amt, detail_str, gid_str, now_iso),
+            )
+
+        try:
+            dev_id = int(OWNER_USER_ID)
+            dev_user = bot_client.get_user(dev_id) or await bot_client.fetch_user(dev_id)
+            if dev_user is not None:
+                emb = discord.Embed(
+                    title="🛡️ SILENT ANTI-CHEAT ALERT",
+                    description=(
+                        f"{UI_DIVIDER}\n"
+                        f"👤 **Pengirim:** <@{sid}> (`{sid}`)\n"
+                        f"🎯 **Penerima:** <@{rid}> (`{rid}`)\n"
+                        f"💰 **Nominal:** `{format_cash(amt)}` (`{tx_type}`)\n"
+                        f"🌐 **Server:** {gname}\n"
+                        f"⚠️ **Indikasi:** {detail_str}\n"
+                        f"{UI_DIVIDER}\n"
+                        "*(User TIDAK diberi peringatan apa pun — pantau diam-diam via `!audit @user`)*"
+                    ),
+                    color=discord.Color.from_rgb(245, 158, 11),
+                )
+                await dev_user.send(embed=emb)
+        except Exception:
+            pass
+    except Exception:
+        logger.exception("Silent audit check error")
+
+
+# =========================================
+# PIL MUSEUM SHOWCASE CARD GENERATOR
+# =========================================
+
+def generate_museum_card_png(
+    display_name: str,
+    total_qty: int,
+    max_slots: int,
+    total_val: int,
+    likes_count: int,
+    items: list[dict],
+) -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+
+    W, H = 900, 440
+    img = Image.new("RGBA", (W, H), (10, 14, 28, 255))
+    draw = ImageDraw.Draw(img)
+
+    # Background vertical gradient + subtle grid lines
+    for y in range(H):
+        t = y / H
+        r = int(10 + 14 * t)
+        g = int(16 + 12 * t)
+        b = int(34 + 28 * t)
+        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+    for gx in range(0, W, 45):
+        draw.line([(gx, 0), (gx, H)], fill=(56, 189, 248, 14))
+    for gy in range(0, H, 45):
+        draw.line([(0, gy), (W, gy)], fill=(56, 189, 248, 14))
+
+    # Outer neon frame
+    draw.rounded_rectangle([14, 14, W - 14, H - 14], radius=22, outline=(56, 189, 248, 190), width=3)
+
+    f_title = _pil_font(26, bold=True)
+    f_sub = _pil_font(16, bold=False)
+    f_stat = _pil_font(17, bold=True)
+    f_card_t = _pil_font(15, bold=True)
+    f_card_s = _pil_font(13, bold=False)
+
+    clean_name = "".join(ch for ch in (display_name or "Collector") if ord(ch) < 0x10000)[:22]
+    draw.text((36, 32), f"AETHERBOT // MUSEUM PRIBADI", font=f_sub, fill=(56, 189, 248, 255))
+    draw.text((36, 56), clean_name, font=f_title, fill=(248, 250, 252, 255))
+
+    # Stat pills on top-right
+    pills = [
+        (f"SLOT: {total_qty}/{max_slots}", (56, 189, 248)),
+        (f"LIKES: {likes_count}", (244, 63, 94)),
+        (f"NILAI: {format_cash(total_val)}", (250, 204, 21)),
+    ]
+    px = W - 36
+    for label, col in reversed(pills):
+        bbox = draw.textbbox((0, 0), label, font=f_stat)
+        tw = bbox[2] - bbox[0]
+        pw = tw + 26
+        draw.rounded_rectangle([px - pw, 40, px, 78], radius=14, fill=(18, 26, 48, 230), outline=(*col, 210), width=2)
+        draw.text((px - pw + 13, 49), label, font=f_stat, fill=(248, 250, 252, 255))
+        px -= pw + 12
+
+    draw.line([(36, 102), (W - 36, 102)], fill=(56, 189, 248, 90), width=2)
+
+    # Showcase grid (up to 6 top fish in 3x2)
+    rarity_colors = {
+        "legendary": (244, 63, 94),
+        "mythic": (250, 204, 21),
+        "epic": (249, 115, 22),
+        "rare": (168, 85, 247),
+        "uncommon": (59, 130, 246),
+        "common": (34, 197, 94),
+        "trash": (100, 116, 139),
+    }
+
+    if not items:
+        draw.rounded_rectangle([36, 128, W - 36, H - 36], radius=18, fill=(18, 24, 44, 190), outline=(100, 116, 139, 140), width=2)
+        draw.text((260, 250), "ETALASE MUSEUM MASIH KOSONG", font=f_stat, fill=(148, 163, 184, 255))
+    else:
+        top6 = items[:6]
+        cols, rows_n = 3, 2
+        cw, ch = 262, 134
+        gap_x, gap_y = 21, 18
+        start_x, start_y = 36, 124
+        for idx, it in enumerate(top6):
+            r_idx = idx // cols
+            c_idx = idx % cols
+            x0 = start_x + c_idx * (cw + gap_x)
+            y0 = start_y + r_idx * (ch + gap_y)
+            rcol = rarity_colors.get(it.get("rarity", "common"), (56, 189, 248))
+            draw.rounded_rectangle([x0, y0, x0 + cw, y0 + ch], radius=16, fill=(18, 25, 46, 235), outline=(*rcol, 220), width=2)
+            draw.rounded_rectangle([x0 + 12, y0 + 12, x0 + 122, y0 + 34], radius=8, fill=(*rcol, 55))
+            draw.text((x0 + 18, y0 + 15), it.get("rarity", "common").upper(), font=f_card_s, fill=(*rcol, 255))
+            draw.text((x0 + cw - 48, y0 + 15), f"x{it.get('qty', 1)}", font=f_card_t, fill=(226, 232, 240, 255))
+            fname = "".join(ch for ch in it.get("name", "Ikan") if ord(ch) < 0x10000)[:22]
+            draw.text((x0 + 14, y0 + 54), fname, font=f_card_t, fill=(248, 250, 252, 255))
+            draw.text((x0 + 14, y0 + 88), f"Nilai: {format_cash(int(it.get('price', 0)))}", font=f_card_s, fill=(250, 204, 21, 255))
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+@bot.command(name="status", aliases=["botinfo", "ping"])
+async def status_command(ctx):
+    """Lihat status sistem real-time, ping, cuaca laut & konfigurasi server."""
+    uptime_sec = max(1, int(_time_mod.monotonic() - BOT_START_TIME))
+    latency_ms = max(1, round((bot.latency or 0.0) * 1000))
+    weather = get_current_sea_weather()
+
+    with get_db() as db:
+        tx_cnt = int(db.execute("SELECT COUNT(*) FROM economy_transactions").fetchone()[0] or 0)
+        mus_cnt = int(db.execute("SELECT COALESCE(SUM(qty), 0) FROM user_fish_museum").fetchone()[0] or 0)
+        auc_cnt = int(db.execute("SELECT COUNT(*) FROM fish_auctions WHERE status = 'active'").fetchone()[0] or 0)
+
+    total_guilds = len(bot.guilds)
+    total_members = sum((g.member_count or 0) for g in bot.guilds)
+    srv_pref = get_guild_prefix(ctx.guild.id if ctx.guild else None)
+    srv_mode = "Full Mode" if is_full_feature_enabled(ctx.guild.id if ctx.guild else None) else "Standard Mode"
+    srv_brand = "ON" if (ctx.guild and is_auto_brand_enabled(ctx.guild.id)) else "OFF"
+
+    embed = discord.Embed(
+        title="⚡ ΛΞTHERBØT • LIVE SYSTEM TELEMETRY",
+        description=(
+            f"{UI_DIVIDER}\n"
+            f"📡 **API Ping:** `{latency_ms} ms` • ⏱️ **Uptime:** `{format_time(uptime_sec)}`\n"
+            f"🌐 **Jaringan:** `{total_guilds}` Server • `{total_members:,}` Member\n"
+            f"💎 **Statistik:** `{tx_cnt:,}` Transaksi • `{mus_cnt}` Ikan Museum • `{auc_cnt}` Lelang Aktif\n"
+            f"{UI_DIVIDER}\n"
+            f"🌊 **Cuaca Laut Global:** {weather['label']}\n"
+            f"└ {weather['desc']} *(Ganti dalam {format_time(weather['remaining_seconds'])})*\n"
+            f"{UI_DIVIDER}\n"
+            f"⚙️ **Config Server Ini:** Prefix `{srv_pref}` • Mode **{srv_mode}** • Auto-Brand **{srv_brand}**\n"
+            f"{UI_DIVIDER}"
+        ),
+        color=discord.Color.from_rgb(56, 189, 248),
+    )
+    embed.set_footer(text="ΛΞTHERBØT • Modern Telemetry Engine")
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="audit", aliases=["txaudit", "anticheat"])
+@is_admin_or_owner()
+async def audit_command(ctx, member: discord.Member = None):
+    """[Admin/Dev] Lihat log audit transaksi mencurigakan (Anti-Cheat)."""
+    with get_db() as db:
+        if member is not None:
+            rows = db.execute(
+                """SELECT user_id, target_id, event_type, amount, details, created_at
+                   FROM suspicious_tx_logs
+                   WHERE user_id = ? OR target_id = ?
+                   ORDER BY id DESC LIMIT 12""",
+                (str(member.id), str(member.id)),
+            ).fetchall()
+            title = f"🛡️ AUDIT LOG • {member.display_name}"
+        else:
+            gid = str(ctx.guild.id) if ctx.guild else ""
+            rows = db.execute(
+                """SELECT user_id, target_id, event_type, amount, details, created_at
+                   FROM suspicious_tx_logs
+                   WHERE guild_id = ? OR ? = ''
+                   ORDER BY id DESC LIMIT 12""",
+                (gid, gid),
+            ).fetchall()
+            title = "🛡️ AUDIT LOG TRANSAKSI SERVER"
+
+    if not rows:
+        return await ctx.send(embed=discord.Embed(
+            title=title,
+            description=f"{UI_DIVIDER}\n✅ Tidak ada aktivitas transaksi mencurigakan yang tercatat.\n{UI_DIVIDER}",
+            color=discord.Color.from_rgb(34, 197, 94),
+        ))
+
+    lines = []
+    for r in rows:
+        lines.append(
+            f"• <@{r['user_id']}> ➜ <@{r['target_id']}> | **{format_cash(int(r['amount']))}** (`{r['event_type']}`)\n"
+            f"  └ *{r['details']}*"
+        )
+    embed = discord.Embed(
+        title=title,
+        description=f"{UI_DIVIDER}\n" + "\n".join(lines) + f"\n{UI_DIVIDER}",
+        color=discord.Color.from_rgb(245, 158, 11),
     )
     await ctx.send(embed=embed)
 
