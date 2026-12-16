@@ -3050,6 +3050,30 @@ class _ShopRingSelect(discord.ui.Select):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish"]
+SHOP_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+
+class _ShopPageNavButton(discord.ui.Button):
+    def __init__(self, direction: int, disabled: bool = False):
+        super().__init__(
+            emoji="◀️" if direction < 0 else "▶️",
+            style=discord.ButtonStyle.secondary,
+            disabled=disabled,
+            row=4,
+        )
+        self.direction = direction
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ShopCatalogView = self.view
+        cur_idx = SHOP_CATEGORY_ORDER.index(view.category) if view.category in SHOP_CATEGORY_ORDER else 0
+        next_idx = (cur_idx + self.direction) % len(SHOP_CATEGORY_ORDER)
+        view.category = SHOP_CATEGORY_ORDER[next_idx]
+        view._rebuild_components()
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
+        await interaction.response.edit_message(embed=embed, view=view)
+
+
 class _ShopCategoryButton(discord.ui.Button):
     def __init__(self, cat_key: str, label: str, emoji: str, active: bool):
         super().__init__(
@@ -3069,11 +3093,11 @@ class _ShopCategoryButton(discord.ui.Button):
 
 
 class ShopCatalogView(discord.ui.View):
-    def __init__(self, author_id: int, guild_id: int, category: str = "all"):
+    def __init__(self, author_id: int, guild_id: int, category: str = "boosters"):
         super().__init__(timeout=180)
         self.author_id = author_id
         self.guild_id = guild_id
-        self.category = category
+        self.category = category if category in SHOP_CATEGORY_ORDER else "boosters"
         self.selected_item = next(iter(SHOP_ITEMS), None)
         self.selected_duration = 1
         self._rebuild_components()
@@ -3084,13 +3108,7 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopRingSelect(row=0))
             return
 
-        if self.category == "all":
-            self.add_item(_ShopItemSelect(row=0))
-            self.add_item(_ShopDurationSelect(row=1))
-            self.add_item(_ShopRingSelect(row=2))
-            self.add_item(_ShopBuyButton(row=3))
-            self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=3))
-        elif self.category == "boosters":
+        if self.category == "boosters":
             self.add_item(_ShopItemSelect(row=0))
             self.add_item(_ShopDurationSelect(row=1))
             self.add_item(_ShopBuyButton(row=2))
@@ -3099,13 +3117,14 @@ class ShopCatalogView(discord.ui.View):
         elif self.category == "fish":
             self.add_item(_ShopSellFishButton("💰 Jual Semua Ikan di Tas", row=0))
 
+        self.add_item(_ShopPageNavButton(-1))
         for ck, lbl, em in [
-            ("all", "Overview", "🛍️"),
-            ("boosters", "Booster & Item", "⚡"),
+            ("boosters", "Booster", "⚡"),
             ("rings", "Cincin", "💍"),
             ("fish", "Fish Market", "🎣"),
         ]:
             self.add_item(_ShopCategoryButton(ck, lbl, em, active=(ck == self.category)))
+        self.add_item(_ShopPageNavButton(1))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -3117,7 +3136,10 @@ class ShopCatalogView(discord.ui.View):
         return True
 
 
-def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, category: str = "all") -> discord.Embed:
+def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, category: str = "boosters") -> discord.Embed:
+    if category not in SHOP_CATEGORY_ORDER:
+        category = "boosters"
+
     acc = get_econ_account(member.id)
     wallet_val = int(acc.get("wallet", 0))
     bank_val = int(acc.get("bank", 0))
@@ -3128,8 +3150,9 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         embed = make_econ_embed(
             "💍 ΛΞTHERBØT • AETH RING SHOP",
             (
-                f"💳 **Wallet:** {format_cash(wallet_val)} • 🏦 **Bank:** {format_cash(bank_val)}\n"
-                f"Pilih cincin di dropdown bawah untuk detail lengkap, lalu gunakan `!marry @pasangan <kode>` atau `!upgradering <kode>`."
+                f"💳 **Wallet:** `{format_cash(wallet_val)}` │ 🏦 **Bank:** `{format_cash(bank_val)}`\n"
+                f"{SHOP_DIVIDER}\n"
+                f"Pilih cincin di dropdown bawah atau pakai `!marry @pasangan <kode>` / `!upgradering <kode>`."
             ),
             color=ECON_COLOR_GOLD
         )
@@ -3141,114 +3164,65 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
                 value=f"💎 **Harga:** {format_cash(r['price'])} • `{r['shape']}`\n✨ **Efek:** {_format_ring_effects(r)}",
                 inline=False
             )
-        embed.set_footer(text="ΛΞTHERBØT • Gunakan !rings untuk katalog visual & !marry @user untuk melamar")
+        embed.set_footer(text="ΛΞTHERBØT • Gunakan !rings untuk katalog visual")
         return embed
 
+    page_num = SHOP_CATEGORY_ORDER.index(category) + 1
+    total_pages = len(SHOP_CATEGORY_ORDER)
+
     cat_meta = {
-        "all": ("✦ ΛΞTHERBØT • AETH CASH SHOP", ECON_COLOR_PRIMARY, "Overview"),
-        "boosters": ("⚡ AETH SHOP • BOOSTER & ITEM EKSKLUSIF", ECON_COLOR_ACCENT, "Booster & Item"),
-        "rings": ("💍 AETH SHOP • KOLEKSI CINCIN PERNIKAHAN", ECON_COLOR_GOLD, "Cincin"),
-        "fish": ("🎣 AETH SHOP • FISH MARKET & COUNTER", discord.Color.from_rgb(56, 189, 248), "Fish Market"),
+        "boosters": ("⚡ AETH SHOP • BOOSTER & ITEM", ECON_COLOR_ACCENT, "Booster & Item"),
+        "rings": ("💍 AETH SHOP • KOLEKSI CINCIN", ECON_COLOR_GOLD, "Cincin Pernikahan"),
+        "fish": ("🎣 AETH SHOP • FISH MARKET", discord.Color.from_rgb(56, 189, 248), "Fish Market"),
     }
-    title_str, embed_color, tab_label = cat_meta.get(category, cat_meta["all"])
+    title_str, embed_color, tab_label = cat_meta[category]
 
     header_strip = (
-        f"╭ 💳 **Wallet:** `{format_cash(wallet_val)}` │ 🏦 **Bank:** `{format_cash(bank_val)}`\n"
-        f"╰ 🎒 **Tas Ikan:** `{fish_qty} item` (`{format_cash(fish_val)}`) │ 📍 **{guild_name}**\n"
+        f"💳 **Wallet:** `{format_cash(wallet_val)}` │ 🏦 **Bank:** `{format_cash(bank_val)}` │ 🎒 **Tas Ikan:** `{fish_qty}`\n"
+        f"{SHOP_DIVIDER}\n"
     )
 
-    if category == "all":
-        desc = (
-            header_strip + "\n"
-            "Pilih tab kategori di bawah untuk tampilan detail per etalase, atau langsung beli lewat dropdown."
-        )
-    elif category == "boosters":
-        desc = (
-            header_strip + "\n"
-            "Pilih item & masa aktif di dropdown bawah lalu klik **🛒 Beli / Perpanjang Item**, "
-            "atau ketik `!buy <kode> <hari> [teks/warna]`."
-        )
+    if category == "boosters":
+        desc = header_strip + "Pilih item & durasi di dropdown bawah, atau ketik `!buy <kode> <hari>`."
     elif category == "rings":
-        desc = (
-            header_strip + "\n"
-            "Cincin memberikan bonus permanen untuk pasangan (`!marry @user <kode>` atau `!upgradering <kode>`)."
-        )
+        desc = header_strip + "Bonus permanen berdua (`!marry @user <kode>` / `!upgradering <kode>`)."
     else:
-        desc = (
-            header_strip + "\n"
-            "Jual hasil pancingmu ke counter Shop dengan klik **🎣 Jual Semua Ikan di Tas** atau `!shop sell`."
-        )
+        desc = header_strip + "Jual hasil pancingmu langsung ke counter Shop (`!shop sell`)."
 
     embed = make_econ_embed(title_str, desc, color=embed_color)
     try:
         if member.display_avatar:
-            embed.set_author(name=f"{member.display_name} • {tab_label}", icon_url=member.display_avatar.url)
+            embed.set_author(name=f"{member.display_name} • {guild_name}", icon_url=member.display_avatar.url)
     except Exception:
         pass
 
-    if category == "all":
-        booster_lines = []
-        for key, meta in SHOP_ITEMS.items():
-            enabled = is_shop_item_enabled(guild.id, key)
-            st = "🟢" if enabled else "🔴"
-            if meta.get("consumable"):
-                p_str = f"**{format_cash(get_shop_price(guild.id, key, 1))}** *(1x pakai)*"
-            else:
-                p_str = f"mulai **{format_cash(get_shop_price(guild.id, key, 1))}**/hr"
-            booster_lines.append(f"{st} {meta['emoji']} **{meta['name']}** (`{key}`) — {p_str}")
-        embed.add_field(
-            name="⚡ Etalase Booster & Item",
-            value="\n".join(booster_lines) + "\n*Klik tab **⚡ Booster & Item** untuk daftar harga durasi lengkap.*",
-            inline=False,
-        )
-
-        ring_lines = []
-        for k in MARRIAGE_RING_ORDER:
-            r = MARRIAGE_RINGS[k]
-            r_em = get_ring_display_emoji(k)
-            ring_lines.append(f"{r_em} **{r['name']}** (`{k}`) — **{format_cash(r['price'])}**")
-        embed.add_field(
-            name="💍 Etalase Cincin Pernikahan",
-            value="\n".join(ring_lines) + "\n*Klik tab **💍 Cincin** untuk melihat bonus tiap tier.*",
-            inline=False,
-        )
-
-        if fish_qty > 0:
-            fish_summary = f"📦 Ada **{fish_qty} ikan** di tasmu senilai **{format_cash(fish_val)}** siap dijual!"
-        else:
-            fish_summary = "Tas ikan masih kosong. Ketik `!fish` untuk mulai memancing!"
-        embed.add_field(
-            name="🎣 Fish Market Counter",
-            value=fish_summary + "\n*Klik tab **🎣 Fish Market** untuk lihat daftar harga ikan.*",
-            inline=False,
-        )
-
-    elif category == "boosters":
-        for key, meta in SHOP_ITEMS.items():
+    if category == "boosters":
+        total_items = len(SHOP_ITEMS)
+        for idx, (key, meta) in enumerate(SHOP_ITEMS.items(), 1):
             enabled = is_shop_item_enabled(guild.id, key)
             badge = "🟢 AKTIF" if enabled else "🔴 NONAKTIF"
             if meta.get("consumable"):
-                price_block = f"🏷️ **Harga:** **{format_cash(get_shop_price(guild.id, key, 1))}** *(Sekali Pakai)*"
+                p_txt = f"🏷️ **{format_cash(get_shop_price(guild.id, key, 1))}** *(1x pakai)*"
             else:
                 d_parts = [f"`{d}h`: **{format_cash(get_shop_price(guild.id, key, d))}**" for d in SHOP_DURATIONS]
-                price_block = "🏷️ " + " │ ".join(d_parts)
+                p_txt = "🏷️ " + " │ ".join(d_parts)
+            sep = f"\n{SHOP_DIVIDER}" if idx < total_items else ""
             embed.add_field(
                 name=f"{meta['emoji']} {meta['name']} (`{key}`) • {badge}",
-                value=f"*{meta['description']}*\n{price_block}",
-                inline=False
+                value=f"*{meta['description']}*\n{p_txt}{sep}",
+                inline=False,
             )
 
     elif category == "rings":
+        total_rings = len(MARRIAGE_RING_ORDER)
         for idx, k in enumerate(MARRIAGE_RING_ORDER, 1):
             r = MARRIAGE_RINGS[k]
             r_em = get_ring_display_emoji(k)
+            sep = f"\n{SHOP_DIVIDER}" if idx < total_rings else ""
             embed.add_field(
                 name=f"Tier {idx} • {r_em} {r['name']} (`{k}`) — {format_cash(r['price'])}",
-                value=(
-                    f"╭ `{r['shape']}`\n"
-                    f"╰ ✨ **Bonus Berdua:** {_format_ring_effects(r)}"
-                ),
-                inline=False
+                value=f"`{r['shape']}` • {_format_ring_effects(r)}{sep}",
+                inline=False,
             )
 
     elif category == "fish":
@@ -3256,14 +3230,14 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             from streak_emojis import get_fish_rarity_emoji
             bag_lines = [
                 f"• {get_fish_rarity_emoji(it['rarity'], it['emoji'])} **{it['name']}** `x{it['qty']}` — **{format_cash(it['val'])}**"
-                for it in fish_items[:10]
+                for it in fish_items[:8]
             ]
-            if len(fish_items) > 10:
-                bag_lines.append(f"*...dan {len(fish_items) - 10} jenis lainnya*")
-            bag_lines.append(f"\n💰 **Total Estimasi Jual:** **{format_cash(fish_val)}** (`{fish_qty} item`)")
+            if len(fish_items) > 8:
+                bag_lines.append(f"*...+{len(fish_items) - 8} jenis lainnya*")
+            bag_lines.append(f"\n💰 **Total Jual:** **{format_cash(fish_val)}** (`{fish_qty} item`)")
             bag_val_str = "\n".join(bag_lines)
         else:
-            bag_val_str = "Tas ikanmu kosong. Ketik `!fish` untuk memancing lalu jual hasilnya di sini!"
+            bag_val_str = "Tas ikan kosong. Ketik `!fish` untuk memancing!"
 
         embed.add_field(name="🎒 Isi Tas Ikan Kamu", value=bag_val_str, inline=False)
 
@@ -3272,21 +3246,21 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         for fk, sp in FISH_SPECIES.items():
             rar = sp["rarity"]
             emo = get_fish_rarity_emoji(rar, sp["emoji"])
-            by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (**{format_cash(sp['price'])}**)")
+            by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{format_cash(sp['price'])}`)")
 
         rarity_order = ["mythic", "epic", "rare", "uncommon", "common", "trash"]
         catalog_lines = []
         for rar in rarity_order:
             if rar in by_rarity:
                 r_lbl = FISH_RARITY_LABELS.get(rar, (rar.title(), None))[0]
-                catalog_lines.append(f"**{r_lbl}:** " + " • ".join(by_rarity[rar]))
+                catalog_lines.append(f"**{r_lbl}**\n╰ " + " • ".join(by_rarity[rar]))
         embed.add_field(
-            name="📊 Daftar Harga Ikan di Shop",
+            name=f"📊 Daftar Harga Ikan\n{SHOP_DIVIDER}",
             value="\n".join(catalog_lines),
             inline=False,
         )
 
-    embed.set_footer(text=f"ΛΞTHERBØT • Tab Aktif: {tab_label} • Gunakan tombol kategori di bawah untuk berpindah")
+    embed.set_footer(text=f"ΛΞTHERBØT • Halaman {page_num}/{total_pages} ({tab_label}) • Gunakan ◀️ / ▶️ atau tombol kategori")
     return embed
 
 
@@ -5431,4 +5405,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
