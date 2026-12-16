@@ -581,9 +581,11 @@ class DevConsoleView(discord.ui.View):
             description=(
                 f"Selamat datang, **{OWNER_USERNAME}**.\n"
                 f"Akses Developer terverifikasi (`OWNER_USER_ID` only — aktif di **DM & Server**).\n\n"
+                f"{UI_DIVIDER}\n"
                 f"• **Total Server:** `{len(bot.guilds)}` • **Server Blacklist:** `{bl_count}`\n"
                 f"• **Maintenance Mode:** {m_txt}\n"
-                f"• **Ping:** `{round(bot.latency * 1000)} ms`"
+                f"• **Ping:** `{round(bot.latency * 1000)} ms`\n"
+                f"{UI_DIVIDER}"
             ),
             color=discord.Color.dark_purple(),
             timestamp=now_utc()
@@ -2308,8 +2310,10 @@ class DevSettingsView(discord.ui.View):
 
         desc = (
             f"Pilih server dari dropdown di atas, lalu klik tombol di bawah untuk **ON / OFF** fitur secara langsung dari DM.\n\n"
+            f"{UI_DIVIDER}\n"
             f"**Server Terpilih:** {self.guild.name} (`{self.guild.id}`)\n"
-            f"**Total Member:** `{self.guild.member_count or 0}` • **Total Server Bot:** `{len(bot.guilds)}`\n\n"
+            f"**Total Member:** `{self.guild.member_count or 0}` • **Total Server Bot:** `{len(bot.guilds)}`\n"
+            f"{UI_DIVIDER}\n"
             f"• ✨ **Mode Fitur Server:** {'🟢 **ON (Full Feature)**' if ff_on else '🟡 **OFF (Standard Mode Only)**'}\n"
             f"• 🛡️ **Auto Detect (Anti-Spam/Link/Toxic):** {'🟢 **ON**' if ad_on else '⚫ **OFF**'}\n"
             f"• 🏷️ **Auto Nama Server (Nickname & Pesan):** {'🟢 **ON**' if br_on else '⚫ **OFF**'}\n"
