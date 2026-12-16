@@ -7215,9 +7215,24 @@ def generate_museum_card_png(
             "megalodon gerhana": "eclipse_megalodon",
             "koi abadi semesta": "eternal_world_koi",
             "phoenix inti aether": "aether_core_phoenix",
+            "hiu siber": "cyber_shark",
+            "penyu zamrud": "emerald_turtle",
+            "lumba-lumba prisma": "prism_dolphin",
+            "pari halilintar": "thunder_ray",
+            "gurita amethyst": "amethyst_octo",
+            "paus bintang": "star_whale",
+            "anglerfish magma": "lava_angler",
+            "narwhal es": "frost_narwhal",
+            "naga laut mini": "sea_dragon",
+            "hydra samudra": "crimson_hydra",
         }
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        art_dir = os.path.join(base_dir, "assets", "legend_fish")
+        art_dirs = [
+            base_dir,
+            os.path.join(base_dir, "assets", "legend_fish"),
+            os.path.join(base_dir, "assets", "rare_fish"),
+            os.path.join(base_dir, "assets", "epic_fish"),
+        ]
 
         for idx, it in enumerate(top6):
             r_idx = idx // cols
@@ -7229,9 +7244,11 @@ def generate_museum_card_png(
             art_key = it.get("key") or name_to_art_key.get((it.get("name") or "").strip().lower(), "")
             art_path = ""
             if art_key:
-                flat_p = os.path.join(base_dir, f"{art_key}.png")
-                sub_p = os.path.join(art_dir, f"{art_key}.png")
-                art_path = flat_p if os.path.isfile(flat_p) else sub_p
+                for d_path in art_dirs:
+                    cand = os.path.join(d_path, f"{art_key}.png")
+                    if os.path.isfile(cand):
+                        art_path = cand
+                        break
             if art_path and os.path.isfile(art_path):
                 try:
                     art_im = Image.open(art_path).convert("RGBA").resize((cw, ch), Image.Resampling.LANCZOS)
