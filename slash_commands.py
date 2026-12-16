@@ -902,6 +902,14 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_stock_portfolio(interaction: discord.Interaction, member: discord.Member | None = None):
         await _run_prefix_command(interaction, "stock portfolio", member)
 
+    @stock_group.command(name="top", description="Lihat peringkat Top Traders pemilik saham terbesar")
+    async def slash_stock_top(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "stock top")
+
+    @stock_group.command(name="dividend", description="Klaim dividen saham harian 1.5% dari portofolio")
+    async def slash_stock_dividend(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "stock dividend")
+
     @stock_group.command(name="channel", description="[Admin] Atur channel broadcast FOMO saham")
     @app_commands.describe(channel="Channel pengumuman atau kosongkan untuk cek status")
     async def slash_stock_channel(interaction: discord.Interaction, channel: discord.TextChannel | None = None):
@@ -941,7 +949,24 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_trade_portfolio(interaction: discord.Interaction, member: discord.Member | None = None):
         await _run_prefix_command(interaction, "trade portfolio", member)
 
+    @trade_group.command(name="top", description="Lihat peringkat Top Traders pemilik saham terbesar")
+    async def slash_trade_top(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "trade top")
+
+    @trade_group.command(name="dividend", description="Klaim dividen saham harian 1.5% dari portofolio")
+    async def slash_trade_dividend(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "trade dividend")
+
     tree.add_command(trade_group)
+
+    @tree.command(name="badges", description="Lihat daftar Achievement & Badges milikmu atau member lain")
+    @app_commands.describe(member="Member yang ingin dicek (opsional)")
+    async def slash_badges(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "badges", member)
+
+    @tree.command(name="contract", description="Lihat & klaim misi kontrak mingguan (Weekly Hunting Contracts)")
+    async def slash_contract(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "contract")
 
     fish_group = app_commands.Group(name="fish", description="Memancing ikan dengan sistem Skill, Tiering Rod & Rarity")
 
