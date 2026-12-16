@@ -2417,6 +2417,7 @@ STOCK_DEFS = {
 
 STOCK_UPDATE_INTERVAL_MINUTES = 10
 STOCK_ALERT_THRESHOLD_PCT = 6.0
+STOCK_ALERT_COOLDOWN_HOURS = 3
 
 FISH_COOLDOWN_SECONDS = 10   # 10 detik
 
@@ -2607,7 +2608,7 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
             can_alert = True
             if r["last_alert_at"]:
                 last_at = datetime.fromisoformat(r["last_alert_at"])
-                if (now - last_at) < timedelta(minutes=45):
+                if (now - last_at) < timedelta(hours=STOCK_ALERT_COOLDOWN_HOURS):
                     can_alert = False
 
             new_alert_p = last_alert_p
@@ -5405,4 +5406,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+    ]
