@@ -203,6 +203,8 @@ FISH_ROD_EMOJI_SPECS = {
     "carbon": {"emoji_name": "aether_rod_carbon", "fallback": "🎣"},
     "pro": {"emoji_name": "aether_rod_pro", "fallback": "⚡"},
     "mythic": {"emoji_name": "aether_rod_mythic", "fallback": "👑"},
+    "celestial": {"emoji_name": "aether_rod_celestial", "fallback": "🌌"},
+    "quantum": {"emoji_name": "aether_rod_quantum", "fallback": "🔱"},
 }
 
 FISH_TIER_EMOJI_SPECS = {
@@ -215,20 +217,40 @@ FISH_TIER_EMOJI_SPECS = {
 }
 
 FISH_SPECIES_EMOJI_SPECS = {
+    # Trash
     "old_boot": {"emoji_name": "aether_sp_old_boot", "fallback": "🥾"},
     "rusty_can": {"emoji_name": "aether_sp_rusty_can", "fallback": "🥫"},
     "seaweed": {"emoji_name": "aether_sp_seaweed", "fallback": "🌿"},
+    # Common
     "cyber_catfish": {"emoji_name": "aether_sp_catfish", "fallback": "🐟"},
+    "silver_shrimp": {"emoji_name": "aether_sp_shrimp", "fallback": "🦐"},
     "neon_koi": {"emoji_name": "aether_sp_koi", "fallback": "🐠"},
+    "pearl_clam": {"emoji_name": "aether_sp_clam", "fallback": "🦪"},
     "crystal_crab": {"emoji_name": "aether_sp_crab", "fallback": "🦀"},
+    # Uncommon
     "purple_puffer": {"emoji_name": "aether_sp_puffer", "fallback": "🐡"},
+    "electric_eel": {"emoji_name": "aether_sp_eel", "fallback": "⚡"},
+    "coral_seahorse": {"emoji_name": "aether_sp_seahorse", "fallback": "🐴"},
     "plasma_squid": {"emoji_name": "aether_sp_squid", "fallback": "🦑"},
+    "blue_lobster": {"emoji_name": "aether_sp_lobster", "fallback": "🦞"},
+    # Rare
     "cyber_shark": {"emoji_name": "aether_sp_shark", "fallback": "🦈"},
+    "emerald_turtle": {"emoji_name": "aether_sp_turtle", "fallback": "🐢"},
+    "prism_dolphin": {"emoji_name": "aether_sp_dolphin", "fallback": "🐬"},
+    "thunder_ray": {"emoji_name": "aether_sp_ray", "fallback": "🐟"},
     "amethyst_octo": {"emoji_name": "aether_sp_octo", "fallback": "🐙"},
+    # Epic
     "star_whale": {"emoji_name": "aether_sp_whale", "fallback": "🐋"},
+    "lava_angler": {"emoji_name": "aether_sp_angler", "fallback": "🏮"},
+    "frost_narwhal": {"emoji_name": "aether_sp_narwhal", "fallback": "🦄"},
     "sea_dragon": {"emoji_name": "aether_sp_dragon", "fallback": "🐉"},
+    "crimson_hydra": {"emoji_name": "aether_sp_hydra", "fallback": "🐍"},
+    # Mythic
     "poseidon_crown": {"emoji_name": "aether_sp_crown", "fallback": "👑"},
+    "abyss_leviathan": {"emoji_name": "aether_sp_leviathan", "fallback": "🌊"},
     "void_pearl": {"emoji_name": "aether_sp_pearl", "fallback": "💎"},
+    "golden_kraken": {"emoji_name": "aether_sp_kraken", "fallback": "🐙"},
+    "celestial_phoenix_fish": {"emoji_name": "aether_sp_phoenix_koi", "fallback": "🔥"},
 }
 
 STREAK_EMOJI_CACHE: dict[str, str] = {}
@@ -2501,6 +2523,8 @@ def render_fish_rod_emoji_gif(rod_key: str = "basic", size: int = 64) -> bytes:
         "carbon": ((51, 65, 85, 255), (56, 189, 248, 255), (186, 230, 253, 255)),
         "pro": ((109, 40, 217, 255), (34, 211, 238, 255), (224, 242, 254, 255)),
         "mythic": ((217, 119, 6, 255), (250, 204, 21, 255), (255, 255, 255, 255)),
+        "celestial": ((79, 70, 229, 255), (192, 132, 252, 255), (244, 114, 182, 255)),
+        "quantum": ((14, 116, 144, 255), (34, 211, 238, 255), (250, 204, 21, 255)),
     }
     shaft_c, accent_c, spark_c = palettes.get(rod_key, palettes["basic"])
 
@@ -2522,14 +2546,16 @@ def render_fish_rod_emoji_gif(rod_key: str = "basic", size: int = 64) -> bytes:
         d.arc((hx - 5, hy, hx + 5, hy + 10), start=0, end=200, fill=spark_c, width=2)
 
         # Tier energy aura
-        if rod_key in ("pro", "mythic"):
+        if rod_key in ("pro", "mythic", "celestial", "quantum"):
             sx = 44 + int(4 * math.cos(f_idx))
             sy = 12 + int(4 * math.sin(f_idx))
             d.line([(sx - 5, sy), (sx + 5, sy)], fill=spark_c, width=2)
             d.line([(sx, sy - 5), (sx, sy + 5)], fill=spark_c, width=2)
-        if rod_key == "mythic":
-            # Crown/star glow
-            d.ellipse((39, 7, 49, 17), outline=(250, 204, 21, 220), width=2)
+        if rod_key in ("mythic", "celestial", "quantum"):
+            ring_c = (250, 204, 21, 220) if rod_key == "mythic" else ((192, 132, 252, 230) if rod_key == "celestial" else (34, 211, 238, 240))
+            d.ellipse((39, 7, 49, 17), outline=ring_c, width=2)
+        if rod_key == "quantum":
+            d.ellipse((35, 3, 53, 21), outline=(250, 204, 21, 200), width=1)
 
         frames.append(img.convert("P", palette=Image.Palette.ADAPTIVE))
 
@@ -2751,6 +2777,137 @@ def render_fish_species_emoji_gif(species_key: str = "cyber_catfish", size: int 
             d.ellipse((hx - 9, hy - 9, hx + 9, hy + 9), fill=(5, 150, 105, 255), outline=(250, 204, 21, 255), width=2)
             d.polygon([(hx - 2, hy - 8), (hx + 4, hy - 18), (hx + 6, hy - 7)], fill=(250, 204, 21, 255))
             d.ellipse((hx + 1, hy - 4, hx + 5, hy), fill=(250, 204, 21, 255))
+
+        elif species_key == "silver_shrimp":
+            # Udang Perak: curved silver-pink shrimp + kicking tail & feelers
+            cy = 34 + dy
+            d.arc((16, cy - 12, 48, cy + 16), start=190, end=355, fill=(226, 232, 240, 255), width=9)
+            d.ellipse((36, cy - 10, 48, cy + 2), fill=(203, 213, 225, 255), outline=(248, 250, 252, 255))
+            d.polygon([(18, cy + 2), (10, cy + 10 + dx), (16, cy + 14 + dx)], fill=(244, 114, 182, 255))
+            d.ellipse((41, cy - 6, 45, cy - 2), fill=(15, 23, 42, 255))
+            d.line((46, cy - 4, 58, cy - 12 + dy), fill=(241, 245, 249, 255), width=2)
+            d.line((46, cy - 2, 57, cy + 3 - dy), fill=(241, 245, 249, 255), width=2)
+
+        elif species_key == "pearl_clam":
+            # Kerang Mutiara: opening/closing shell revealing glowing pearl
+            open_gap = int(round(6 * abs(ph)))
+            d.chord((12, 26, 52, 54), start=0, end=180, fill=(244, 114, 182, 255), outline=(251, 207, 232, 255), width=2)
+            d.ellipse((25, 27 - open_gap // 2, 39, 41 - open_gap // 2), fill=(255, 255, 255, 255), outline=(186, 230, 253, 255), width=2)
+            d.chord((12, 16 - open_gap, 52, 42 - open_gap), start=180, end=360, fill=(236, 72, 153, 255), outline=(251, 207, 232, 255), width=2)
+
+        elif species_key == "electric_eel":
+            # Belut Listrik: yellow-cyan undulating eel + electric sparks
+            pts = [(8 + i * 9, 34 + int(round(8 * math.sin(ang + i * 0.9)))) for i in range(6)]
+            for px, py in pts[:-1]:
+                d.ellipse((px - 6, py - 6, px + 6, py + 6), fill=(250, 204, 21, 255), outline=(56, 189, 248, 255), width=2)
+            hx, hy = pts[-1]
+            d.ellipse((hx - 8, hy - 7, hx + 8, hy + 7), fill=(234, 179, 8, 255), outline=(254, 240, 138, 255), width=2)
+            d.ellipse((hx + 1, hy - 3, hx + 5, hy + 1), fill=(15, 23, 42, 255))
+            if f_idx % 2 == 0:
+                d.line((26, 14, 32, 20, 28, 24), fill=(56, 189, 248, 255), width=2)
+
+        elif species_key == "coral_seahorse":
+            # Kuda Laut Koral: orange-coral S-shaped seahorse bobbing
+            cy = 34 + dy
+            d.ellipse((24, cy - 18, 42, cy - 2), fill=(251, 113, 133, 255), outline=(254, 205, 211, 255), width=2)
+            d.line((40, cy - 10, 50, cy - 8), fill=(251, 113, 133, 255), width=5)
+            d.ellipse((22, cy - 4, 38, cy + 16), fill=(244, 63, 94, 255), outline=(254, 205, 211, 255), width=2)
+            d.arc((24, cy + 10, 40, cy + 24), start=270, end=140, fill=(244, 63, 94, 255), width=5)
+            d.ellipse((32, cy - 13, 37, cy - 8), fill=(15, 23, 42, 255))
+
+        elif species_key == "blue_lobster":
+            # Lobster Biru: cobalt blue lobster snapping front claws
+            cy = 36 + dy // 2
+            snap = int(round(4 * abs(ph)))
+            d.ellipse((20, cy - 8, 44, cy + 14), fill=(37, 99, 235, 255), outline=(147, 197, 253, 255), width=2)
+            d.polygon([(24, cy + 12), (40, cy + 12), (44, cy + 22), (20, cy + 22)], fill=(29, 78, 216, 255))
+            d.ellipse((10, cy - 20 - snap, 22, cy - 6 - snap), fill=(59, 130, 246, 255), outline=(191, 219, 254, 255), width=2)
+            d.ellipse((42, cy - 20 - snap, 54, cy - 6 - snap), fill=(59, 130, 246, 255), outline=(191, 219, 254, 255), width=2)
+            d.ellipse((26, cy - 5, 30, cy - 1), fill=(15, 23, 42, 255))
+            d.ellipse((34, cy - 5, 38, cy - 1), fill=(15, 23, 42, 255))
+
+        elif species_key == "emerald_turtle":
+            # Penyu Zamrud: emerald green sea turtle paddling flippers
+            cy = 34 + dy
+            flap = int(round(5 * ph))
+            d.ellipse((14, cy - 18 + flap, 28, cy - 4 + flap), fill=(16, 185, 129, 255))
+            d.ellipse((36, cy - 18 - flap, 50, cy - 4 - flap), fill=(16, 185, 129, 255))
+            d.ellipse((18, cy - 12, 46, cy + 16), fill=(5, 150, 105, 255), outline=(167, 243, 208, 255), width=2)
+            d.ellipse((26, cy - 22, 38, cy - 10), fill=(52, 211, 153, 255))
+            d.ellipse((28, cy - 18, 31, cy - 15), fill=(15, 23, 42, 255))
+            d.ellipse((33, cy - 18, 36, cy - 15), fill=(15, 23, 42, 255))
+
+        elif species_key == "prism_dolphin":
+            # Lumba-lumba Prisma: leaping cyan-violet dolphin
+            cy = 34 + dy
+            d.polygon([(14, cy + 4), (4, cy - 6 + dx), (7, cy + 12 + dx)], fill=(56, 189, 248, 255))
+            d.polygon([(28, cy - 10), (35, cy - 22), (40, cy - 9)], fill=(168, 85, 247, 255))
+            d.ellipse((12, cy - 11, 50, cy + 11), fill=(56, 189, 248, 255), outline=(224, 242, 254, 255), width=2)
+            d.line((46, cy + 2, 57, cy + 4), fill=(125, 211, 252, 255), width=6)
+            d.ellipse((41, cy - 5, 46, cy), fill=(15, 23, 42, 255))
+
+        elif species_key == "thunder_ray":
+            # Pari Halilintar: flapping manta ray with glowing tail
+            cy = 32 + dy
+            wing = int(round(6 * ph))
+            d.polygon([(32, cy - 12), (8, cy - wing), (22, cy + 12), (42, cy + 12), (56, cy + wing)], fill=(30, 64, 175, 255), outline=(147, 197, 253, 255))
+            d.line((32, cy + 12, 32 + dx, 58), fill=(250, 204, 21, 255), width=3)
+            d.ellipse((26, cy - 4, 30, cy), fill=(250, 204, 21, 255))
+            d.ellipse((34, cy - 4, 38, cy), fill=(250, 204, 21, 255))
+
+        elif species_key == "lava_angler":
+            # Anglerfish Magma: dark-red deep-sea fish with glowing lava lure
+            cy = 36 + dy
+            d.polygon([(16, cy), (6, cy - 10 + dx), (6, cy + 10 + dx)], fill=(153, 27, 27, 255))
+            d.ellipse((14, cy - 14, 50, cy + 14), fill=(185, 28, 28, 255), outline=(251, 146, 60, 255), width=2)
+            d.arc((32, cy - 26, 56, cy - 4), start=180, end=350, fill=(251, 146, 60, 255), width=2)
+            r_lure = 4 + (f_idx % 2)
+            d.ellipse((52 - r_lure, cy - 16 - r_lure, 52 + r_lure, cy - 16 + r_lure), fill=(250, 204, 21, 255))
+            d.ellipse((39, cy - 6, 45, cy), fill=(254, 240, 138, 255))
+
+        elif species_key == "frost_narwhal":
+            # Narwhal Es: icy blue whale with golden-ice spiral tusk
+            cy = 36 + dy
+            d.polygon([(14, cy), (4, cy - 9 + dx), (4, cy + 9 + dx)], fill=(14, 165, 233, 255))
+            d.ellipse((12, cy - 13, 46, cy + 13), fill=(125, 211, 252, 255), outline=(240, 249, 255, 255), width=2)
+            d.polygon([(44, cy - 4), (61, cy - 10), (44, cy + 1)], fill=(224, 242, 254, 255))
+            d.ellipse((36, cy - 4, 41, cy + 1), fill=(15, 23, 42, 255))
+
+        elif species_key == "crimson_hydra":
+            # Hydra Samudra: 3-headed crimson sea serpent
+            for hx, hy_off in [(18, dy), (32, -dy), (46, dy)]:
+                d.line((32, 54, hx, 24 + hy_off), fill=(185, 28, 28, 255), width=6)
+                d.ellipse((hx - 7, 14 + hy_off, hx + 7, 28 + hy_off), fill=(220, 38, 38, 255), outline=(254, 202, 202, 255), width=2)
+                d.ellipse((hx - 2, 18 + hy_off, hx + 2, 22 + hy_off), fill=(250, 204, 21, 255))
+
+        elif species_key == "abyss_leviathan":
+            # Leviathan Abyss: massive abyssal blue-gold sea monster with glowing aura
+            cy = 34 + dy
+            d.ellipse((8, 8, 56, 56), outline=(56, 189, 248, 220), width=2)
+            d.polygon([(16, cy), (6, cy - 12 + dx), (6, cy + 12 + dx)], fill=(30, 58, 138, 255))
+            d.ellipse((14, cy - 14, 52, cy + 14), fill=(29, 78, 216, 255), outline=(250, 204, 21, 255), width=2)
+            d.polygon([(26, cy - 13), (32, cy - 23), (38, cy - 13)], fill=(250, 204, 21, 255))
+            d.ellipse((41, cy - 5, 47, cy + 1), fill=(250, 204, 21, 255))
+
+        elif species_key == "golden_kraken":
+            # Kraken Emas: royal gold kraken with waving tentacles
+            cy = 24 + dy
+            for tx in (12, 21, 32, 43, 52):
+                sw = int(round(5 * math.sin(ang + tx * 0.2)))
+                d.line((tx, cy + 10, tx + sw, 56), fill=(217, 119, 6, 255), width=4)
+            d.ellipse((15, cy - 14, 49, cy + 14), fill=(250, 204, 21, 255), outline=(254, 249, 195, 255), width=2)
+            d.ellipse((23, cy - 2, 28, cy + 3), fill=(15, 23, 42, 255))
+            d.ellipse((36, cy - 2, 41, cy + 3), fill=(15, 23, 42, 255))
+
+        elif species_key == "celestial_phoenix_fish":
+            # Koi Phoenix Kosmik: fiery gold-magenta cosmic koi with flame tail
+            cy = 34 + dy
+            d.polygon([(18, cy), (4, cy - 14 + dx), (10, cy), (4, cy + 14 - dx)], fill=(244, 63, 94, 255))
+            d.ellipse((15, cy - 12, 52, cy + 12), fill=(251, 146, 60, 255), outline=(254, 240, 138, 255), width=2)
+            d.ellipse((24, cy - 8, 38, cy + 6), fill=(250, 204, 21, 255))
+            d.ellipse((41, cy - 5, 47, cy + 1), fill=(255, 255, 255, 255))
+            if f_idx % 2 == 0:
+                d.ellipse((46, 10, 52, 16), fill=(254, 240, 138, 255))
 
         elif species_key == "poseidon_crown":
             # Mahkota Poseidon: golden crown + cyan gems + sparkle
