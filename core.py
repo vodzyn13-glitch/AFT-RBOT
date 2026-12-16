@@ -916,6 +916,33 @@ def init_database():
             theme_key TEXT NOT NULL DEFAULT 'obsidian',
             updated_at TEXT NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS clans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            tag TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            bank_balance INTEGER NOT NULL DEFAULT 0,
+            total_boss_dmg INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            UNIQUE(guild_id, name),
+            UNIQUE(guild_id, tag)
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS clan_members (
+            user_id TEXT PRIMARY KEY,
+            guild_id TEXT NOT NULL,
+            clan_id INTEGER NOT NULL,
+            role TEXT NOT NULL DEFAULT 'member',
+            joined_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS season_pass_progress (
+            user_id TEXT NOT NULL,
+            season_key TEXT NOT NULL,
+            xp INTEGER NOT NULL DEFAULT 0,
+            claimed_tier INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, season_key)
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -5884,7 +5911,7 @@ HELP_CATEGORIES = [
         "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "museum", "topmuseum", "lelang", "boss", "turnamen", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+        "fish", "museum", "topmuseum", "lelang", "boss", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
@@ -7169,25 +7196,34 @@ def generate_museum_card_png(
     f_card_t = _pil_font(14, bold=True)
     f_card_s = _pil_font(13, bold=True)
 
-    clean_name = "".join(ch for ch in (display_name or "Collector") if ord(ch) < 0x10000)[:22]
-    draw.text((34, 26), "AETHERBOT // MUSEUM PRIBADI 3D", font=f_sub, fill=(56, 189, 248, 255))
-    draw.text((34, 48), clean_name, font=f_title, fill=(248, 250, 252, 255))
+    draw.polygon(_chamfer_rect(26, 20, W - 26, 84, 12), fill=(14, 20, 40, 235), outline=(56, 189, 248, 185), width=2)
+    hx, hy = 58, 52
+    draw.polygon([(hx, hy - 20), (hx + 18, hy - 10), (hx + 18, hy + 10), (hx, hy + 20), (hx - 18, hy + 10), (hx - 18, hy - 10)], fill=(30, 41, 82, 255), outline=(250, 204, 21, 245), width=2)
+    draw.rectangle([hx - 9, hy - 6, hx + 9, hy - 3], fill=(250, 204, 21, 255))
+    draw.rectangle([hx - 7, hy - 2, hx - 4, hy + 7], fill=(248, 250, 252, 255))
+    draw.rectangle([hx - 1, hy - 2, hx + 2, hy + 7], fill=(248, 250, 252, 255))
+    draw.rectangle([hx + 5, hy - 2, hx + 8, hy + 7], fill=(248, 250, 252, 255))
+    draw.rectangle([hx - 10, hy + 8, hx + 10, hy + 11], fill=(250, 204, 21, 255))
+
+    clean_name = "".join(ch for ch in (display_name or "Collector") if ord(ch) < 0x10000)[:20]
+    draw.text((88, 28), "AETHERBOT // MUSEUM PRIBADI 3D", font=f_sub, fill=(56, 189, 248, 255))
+    draw.text((88, 48), clean_name, font=f_title, fill=(248, 250, 252, 255))
 
     pills = [
         (f"SLOT: {total_qty}/{max_slots}", (56, 189, 248)),
         (f"LIKES: {likes_count}", (244, 63, 94)),
         (f"NILAI: {format_cash(total_val)}", (250, 204, 21)),
     ]
-    px = W - 34
+    px = W - 38
     for label, col in reversed(pills):
         bbox = draw.textbbox((0, 0), label, font=f_stat)
         tw = bbox[2] - bbox[0]
         pw = tw + 24
-        draw.rounded_rectangle([px - pw, 34, px, 70], radius=12, fill=(16, 22, 42, 235), outline=(*col, 215), width=2)
+        draw.polygon(_chamfer_rect(px - pw, 33, px, 71, 8), fill=(12, 16, 32, 245), outline=(*col, 230), width=2)
         draw.text((px - pw + 12, 42), label, font=f_stat, fill=(248, 250, 252, 255))
         px -= pw + 10
 
-    draw.line([(34, 90), (W - 34, 90)], fill=(56, 189, 248, 85), width=2)
+    draw.line([(34, 92), (W - 34, 92)], fill=(56, 189, 248, 125), width=2)
 
     rarity_colors = {
         "legendary": (250, 204, 21),
@@ -7342,6 +7378,8 @@ ATM_CARD_THEMES = {
     "crimson": {"name": "Crimson Syndicate", "c1": (24, 10, 18), "c2": (64, 16, 32), "accent": (244, 63, 94), "text": (255, 241, 242)},
     "abyss": {"name": "Abyssal Ocean", "c1": (6, 20, 40), "c2": (12, 58, 92), "accent": (34, 211, 238), "text": (236, 254, 255)},
     "galaxy": {"name": "Cosmic Nebula", "c1": (18, 10, 42), "c2": (58, 22, 92), "accent": (192, 132, 252), "text": (250, 245, 255)},
+    "holo_mythic": {"name": "Mythic Holographic (1M+)", "c1": (24, 12, 46), "c2": (16, 56, 86), "accent": (232, 121, 249), "text": (250, 245, 255), "min_wealth": 1_000_000},
+    "sovereign_gold": {"name": "Sovereign Gold (5M+)", "c1": (14, 12, 10), "c2": (62, 44, 12), "accent": (253, 224, 71), "text": (254, 249, 195), "min_wealth": 5_000_000},
 }
 
 
@@ -7618,3 +7656,59 @@ __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
 ]
+
+
+
+# =========================================
+# SEASON PASS DEFINITIONS & HELPERS
+# =========================================
+
+SEASON_XP_PER_TIER = 100
+SEASON_PASS_TIERS = [
+    {"tier": 1,  "type": "cash", "amount": 3000,  "label": "3.000 AETH"},
+    {"tier": 2,  "type": "bait_neon", "amount": 2, "label": "2x Umpan Neon"},
+    {"tier": 3,  "type": "cash", "amount": 5000,  "label": "5.000 AETH"},
+    {"tier": 4,  "type": "xp_boost", "amount": 1, "label": "1x Fishing XP Booster (1 Jam)"},
+    {"tier": 5,  "type": "cash", "amount": 8000,  "label": "8.000 AETH"},
+    {"tier": 6,  "type": "bait_neon", "amount": 3, "label": "3x Umpan Neon"},
+    {"tier": 7,  "type": "cash", "amount": 10000, "label": "10.000 AETH"},
+    {"tier": 8,  "type": "bait_mythic", "amount": 1, "label": "1x Umpan Mythic"},
+    {"tier": 9,  "type": "cash", "amount": 12000, "label": "12.000 AETH"},
+    {"tier": 10, "type": "cash", "amount": 18000, "label": "18.000 AETH"},
+    {"tier": 11, "type": "xp_boost", "amount": 1, "label": "1x Fishing XP Booster (1 Jam)"},
+    {"tier": 12, "type": "cash", "amount": 15000, "label": "15.000 AETH"},
+    {"tier": 13, "type": "bait_mythic", "amount": 2, "label": "2x Umpan Mythic"},
+    {"tier": 14, "type": "cash", "amount": 20000, "label": "20.000 AETH"},
+    {"tier": 15, "type": "cash", "amount": 25000, "label": "25.000 AETH"},
+    {"tier": 16, "type": "bait_neon", "amount": 4, "label": "4x Umpan Neon"},
+    {"tier": 17, "type": "cash", "amount": 30000, "label": "30.000 AETH"},
+    {"tier": 18, "type": "bait_mythic", "amount": 2, "label": "2x Umpan Mythic"},
+    {"tier": 19, "type": "cash", "amount": 35000, "label": "35.000 AETH"},
+    {"tier": 20, "type": "cash", "amount": 50000, "label": "50.000 AETH (Grand Tier 20)"},
+]
+
+
+def get_current_season_key() -> str:
+    return now_utc().astimezone(JAKARTA).strftime("%Y-%m")
+
+
+def add_season_xp(user_id: int, amount: int, db=None):
+    if amount <= 0:
+        return
+    uid = str(user_id)
+    skey = get_current_season_key()
+    now_iso = now_utc().isoformat()
+    def _run(conn):
+        conn.execute(
+            """INSERT INTO season_pass_progress (user_id, season_key, xp, claimed_tier, updated_at)
+            VALUES (?, ?, ?, 0, ?)
+            ON CONFLICT(user_id, season_key) DO UPDATE SET
+                xp = xp + excluded.xp,
+                updated_at = excluded.updated_at""",
+            (uid, skey, int(amount), now_iso),
+        )
+    if db is not None:
+        _run(db)
+    else:
+        with get_db_immediate() as _db:
+            _run(_db)
