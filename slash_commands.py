@@ -1095,4 +1095,34 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_barter(interaction: discord.Interaction, member: discord.Member):
         await _run_prefix_command(interaction, "barter", member)
 
+    @tree.command(name="status", description="Lihat live telemetry bot, ping, uptime, cuaca laut & config server")
+    async def slash_status(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "status")
+
+    @tree.command(name="topmuseum", description="Lihat leaderboard kurator museum ikan terbaik")
+    async def slash_topmuseum(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "topmuseum")
+
+    @tree.command(name="lelang", description="Lelang ikan langka atau lihat daftar lelang aktif")
+    @app_commands.describe(
+        ikan="Nama/kode ikan (atau 'list' untuk lihat lelang aktif)",
+        harga_awal="Harga awal bid (opsional jika list)",
+        durasi_menit="Durasi lelang dalam menit (default 10)",
+    )
+    async def slash_lelang(
+        interaction: discord.Interaction,
+        ikan: str = "list",
+        harga_awal: str | None = None,
+        durasi_menit: int = 10,
+    ):
+        if ikan.strip().casefold() == "list" or not harga_awal:
+            await _run_prefix_command(interaction, "lelang", "list")
+        else:
+            await _run_prefix_command(interaction, "lelang", ikan, harga_awal, durasi_menit)
+
+    @tree.command(name="audit", description="[Admin/Dev] Lihat log audit transaksi mencurigakan (Anti-Cheat)")
+    @app_commands.describe(member="Member yang ingin diaudit (opsional)")
+    async def slash_audit(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "audit", member)
+
     logger.info("Slash commands registered onto bot.tree")
