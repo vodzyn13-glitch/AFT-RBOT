@@ -2498,11 +2498,20 @@ FISH_RODS = {
         "price": 2500000,
         "max_durability": 180,
         "repair_cost": 350000,
-        "desc": "Joran puncak teknologi Aether! Peluang Mythic tertinggi di lautan.",
-        "weights": {"trash": 0, "common": 3, "uncommon": 15, "rare": 31, "epic": 29, "mythic": 22},
+        "desc": "Joran teknologi Aether dengan peluang 1% ikan Legendary.",
+        "weights": {"trash": 0, "common": 3, "uncommon": 15, "rare": 31, "epic": 28, "mythic": 22, "legendary": 1},
+    },
+    "sovereign": {
+        "name": "Aether Sovereign Rod",
+        "emoji": "💎",
+        "price": 5000000,
+        "max_durability": 220,
+        "repair_cost": 600000,
+        "desc": "Joran takhta samudra! Peluang Mythic 25% & Legendary 2%.",
+        "weights": {"trash": 0, "common": 2, "uncommon": 10, "rare": 30, "epic": 31, "mythic": 25, "legendary": 2},
     },
 }
-FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic", "celestial", "quantum"]
+FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic", "celestial", "quantum", "sovereign"]
 
 FISH_RARITY_LABELS = {
     "trash": ("🪨 Sampah", 0x64748B),
@@ -2511,6 +2520,7 @@ FISH_RARITY_LABELS = {
     "rare": ("🔮 Rare", 0xA855F7),
     "epic": ("🔥 Epic", 0xF97316),
     "mythic": ("👑 MYTHIC", 0xFACC15),
+    "legendary": ("🌠 LEGENDARY", 0xF43F5E),
 }
 
 FISH_SPECIES = {
@@ -2548,6 +2558,13 @@ FISH_SPECIES = {
     "void_pearl": {"name": "Mutiara Void", "emoji": "💎", "rarity": "mythic", "price": 120000, "xp": 500},
     "golden_kraken": {"name": "Kraken Emas", "emoji": "🐙", "rarity": "mythic", "price": 145000, "xp": 580},
     "celestial_phoenix_fish": {"name": "Koi Phoenix Kosmik", "emoji": "🔥", "rarity": "mythic", "price": 180000, "xp": 650},
+    # Legendary (6 - khusus Quantum Aether Rod 1%)
+    "aether_god_whale": {"name": "Paus Dewa Aether", "emoji": "🐳", "rarity": "legendary", "price": 500000, "xp": 1200},
+    "neptune_serpent": {"name": "Ular Laut Neptunus", "emoji": "🐍", "rarity": "legendary", "price": 625000, "xp": 1400},
+    "chronos_dragon": {"name": "Naga Waktu Chronos", "emoji": "🐲", "rarity": "legendary", "price": 750000, "xp": 1600},
+    "eclipse_megalodon": {"name": "Megalodon Gerhana", "emoji": "🦈", "rarity": "legendary", "price": 850000, "xp": 1800},
+    "eternal_world_koi": {"name": "Koi Abadi Semesta", "emoji": "✨", "rarity": "legendary", "price": 1000000, "xp": 2000},
+    "aether_core_phoenix": {"name": "Phoenix Inti Aether", "emoji": "🦅", "rarity": "legendary", "price": 1250000, "xp": 2500},
 }
 
 
@@ -3205,6 +3222,82 @@ class _ShopFishItemSelect(discord.ui.Select):
         )
 
 
+class _ShopFishRodSelect(discord.ui.Select):
+    def __init__(self, row: int = 2):
+        options = [
+            discord.SelectOption(
+                label=f"{FISH_RODS[rk]['name']} ({format_cash(FISH_RODS[rk]['price'])})"[:100],
+                value=rk,
+                emoji=FISH_RODS[rk]["emoji"],
+                description=f"Durability {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
+            )
+            for rk in FISH_ROD_ORDER if rk != "basic"
+        ]
+        super().__init__(
+            placeholder="🎣 Beli / Upgrade Joran Pancing...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        rk = self.values[0]
+        if rk not in FISH_RODS:
+            return await interaction.response.send_message("Joran tidak ditemukan.", ephemeral=True)
+        uid = str(interaction.user.id)
+        gid = str(interaction.guild.id) if interaction.guild else None
+        now_iso = now_utc().isoformat()
+        rod_info = FISH_RODS[rk]
+        price = int(rod_info["price"])
+
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                prof = db.execute("SELECT rod_key FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+                cur_rk = prof["rod_key"] if (prof and prof["rod_key"] in FISH_RODS) else "basic"
+                if FISH_ROD_ORDER.index(rk) <= FISH_ROD_ORDER.index(cur_rk):
+                    return await interaction.response.send_message(
+                        f"⚠️ Kamu sudah memakai **{FISH_RODS[cur_rk]['name']}** (tier setara atau lebih tinggi).",
+                        ephemeral=True,
+                    )
+                _ensure_econ_account_tx(db, uid, now_iso)
+                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                wallet = int(acc["wallet"])
+                if wallet < price:
+                    return await interaction.response.send_message(
+                        f"💸 Saldo Wallet tidak cukup untuk **{rod_info['name']}**! Butuh **{format_cash(price)}** (Wallet: **{format_cash(wallet)}**).",
+                        ephemeral=True,
+                    )
+                db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (price, now_iso, uid))
+                if prof is None:
+                    today_jkt = now_utc().astimezone(JAKARTA).date().isoformat()
+                    db.execute(
+                        """INSERT INTO fish_profiles (user_id, rod_key, skill_level, xp, total_caught, last_fish_at, durability, daily_casts, daily_date, updated_at)
+                        VALUES (?, ?, 1, 0, 0, NULL, ?, 0, ?, ?)""",
+                        (uid, rk, int(rod_info["max_durability"]), today_jkt, now_iso)
+                    )
+                else:
+                    db.execute(
+                        "UPDATE fish_profiles SET rod_key = ?, durability = ?, updated_at = ? WHERE user_id = ?",
+                        (rk, int(rod_info["max_durability"]), now_iso, uid)
+                    )
+                new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "fish_rod_upgrade", -price,
+                    int(new_acc["wallet"]), int(new_acc["bank"]),
+                    f"Upgrade joran ke {rod_info['name']} (via Shop)",
+                    guild_id=gid, timestamp=now_iso
+                )
+
+        view: ShopCatalogView = self.view
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
+        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.followup.send(
+            f"✅ Berhasil membeli {rod_info['emoji']} **{rod_info['name']}** seharga **-{format_cash(price)}**!\n💳 Wallet: **{format_cash(int(new_acc['wallet']))}**",
+            ephemeral=True,
+        )
+
+
 class _ShopSellFishButton(discord.ui.Button):
     def __init__(self, label_text: str = "Jual Semua Ikan", row: int = 1, common_only: bool = False):
         super().__init__(
@@ -3412,6 +3505,7 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopFishItemSelect(row=0))
             self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=1, common_only=False))
             self.add_item(_ShopSellFishButton("Jual Trash & Common", row=1, common_only=True))
+            self.add_item(_ShopFishRodSelect(row=2))
 
         for ck, lbl, em in [
             ("boosters", "Booster", "⚡"),
@@ -3485,7 +3579,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     elif category == "fish":
         desc = header_strip + "Beli umpan/booster mancing atau jual hasil tangkapanmu (`!shop sell`)."
     else:
-        desc = header_strip + "Daftar harga jual dasar 28 spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
+        desc = header_strip + "Daftar harga jual dasar 34 spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
 
     embed = make_econ_embed(title_str, desc, color=embed_color)
     try:
@@ -3547,6 +3641,16 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             value="\n".join(shop_fish_lines),
             inline=False,
         )
+        from streak_emojis import get_fish_rod_emoji
+        rod_lines = [
+            f"{get_fish_rod_emoji(rk, FISH_RODS[rk]['emoji'])} **{FISH_RODS[rk]['name']}** — **{format_cash(FISH_RODS[rk]['price'])}** (Dur `{FISH_RODS[rk]['max_durability']}`)"
+            for rk in FISH_ROD_ORDER if rk != "basic"
+        ]
+        embed.add_field(
+            name=f"🎣 Daftar Joran Pancing\n{SHOP_DIVIDER}",
+            value="\n".join(rod_lines),
+            inline=False,
+        )
 
         if fish_qty > 0:
             from streak_emojis import get_fish_species_emoji
@@ -3576,9 +3680,9 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{format_cash(sp['price'])}`)")
 
         rarity_groups = [
-            ("📊 Daftar Harga Ikan (Mythic & Epic)", ["mythic", "epic"]),
-            ("📊 Daftar Harga Ikan (Rare & Uncommon)", ["rare", "uncommon"]),
-            ("📊 Daftar Harga Ikan (Common & Sampah)", ["common", "trash"]),
+            ("📊 Daftar Harga Ikan (Legendary & Mythic)", ["legendary", "mythic"]),
+            ("📊 Daftar Harga Ikan (Epic & Rare)", ["epic", "rare"]),
+            ("📊 Daftar Harga Ikan (Uncommon, Common & Sampah)", ["uncommon", "common", "trash"]),
         ]
         for idx_g, (g_title, g_rars) in enumerate(rarity_groups):
             g_lines = []
