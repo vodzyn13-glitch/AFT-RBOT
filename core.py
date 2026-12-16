@@ -121,11 +121,11 @@ SHOP_ITEMS = {
 }
 
 DEFAULT_SHOP_PRICES = {
-    "voice_booster": {1: 25000, 3: 65000, 7: 135000, 30: 450000},
-    "work_booster": {1: 20000, 3: 50000, 7: 105000, 30: 350000},
-    "lucky_charm": {1: 30000, 3: 75000, 7: 160000, 30: 550000},
-    "spin_ticket": {1: 15000, 3: 15000, 7: 15000, 30: 15000},
-    "couple_gift": {1: 10000, 3: 10000, 7: 10000, 30: 10000},
+    "couple_gift": {1: 3000, 3: 3000, 7: 3000, 30: 3000},
+    "spin_ticket": {1: 5000, 3: 5000, 7: 5000, 30: 5000},
+    "work_booster": {1: 7500, 3: 18000, 7: 38000, 30: 120000},
+    "voice_booster": {1: 10000, 3: 25000, 7: 55000, 30: 175000},
+    "lucky_charm": {1: 12000, 3: 30000, 7: 65000, 30: 210000},
 }
 
 # Cyber Royal Purple Theme
@@ -802,6 +802,12 @@ def init_database():
             auto_brand_enabled INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS guild_feature_settings (
+            guild_id TEXT PRIMARY KEY,
+            full_feature_enabled INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -1114,6 +1120,7 @@ def load_blacklisted_guilds_cache():
         global _MAINTENANCE_MODE_CACHE
         _MAINTENANCE_MODE_CACHE = bool(m_row and str(m_row["value"]) == "1")
         load_guild_brand_cache()
+        load_guild_feature_cache()
     except Exception:
         _BLACKLISTED_GUILDS_CACHE = {}
 
@@ -1261,6 +1268,92 @@ def set_auto_brand(guild_id, enabled: bool):
             updated_at = excluded.updated_at""",
             (str(gid), int(val), now_utc().isoformat())
         )
+
+
+# =========================================
+# PER-SERVER FULL FEATURE / STANDARD MODE
+# =========================================
+
+_GUILD_FULL_FEATURE_CACHE: dict[int, bool] = {}
+
+STANDARD_ALLOWED_COMMANDS = {
+    # Core, Help, Profile, Voice & Leveling
+    "help", "menu", "profile", "leaderboard", "voicetime", "levelreward", "voicerole",
+    "settime", "addtime", "setlevel", "resetleaderboard",
+    # Server Utilities & Moderation
+    "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
+    "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
+    "buildserver", "autodetect", "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist",
+    "modstats", "strikes", "modhistory", "resetstrike", "announceupdate", "updatechannel",
+    # Developer Controls
+    "dev", "devsettings", "devcheck", "dmcontrol", "maintenance", "fullfeature",
+    "blacklistserver", "unblacklistserver", "blacklistlist", "remotebots", "syncfire",
+}
+
+
+def load_guild_feature_cache():
+    global _GUILD_FULL_FEATURE_CACHE
+    try:
+        with get_db() as db:
+            rows = db.execute("SELECT guild_id, full_feature_enabled FROM guild_feature_settings").fetchall()
+        _GUILD_FULL_FEATURE_CACHE = {
+            int(r["guild_id"]): bool(r["full_feature_enabled"])
+            for r in rows if str(r["guild_id"]).isdigit()
+        }
+    except Exception:
+        _GUILD_FULL_FEATURE_CACHE = {}
+
+
+def is_full_feature_enabled(guild_id) -> bool:
+    if guild_id is None:
+        return True
+    try:
+        gid = int(guild_id)
+    except (TypeError, ValueError):
+        return True
+    if gid in _GUILD_FULL_FEATURE_CACHE:
+        return _GUILD_FULL_FEATURE_CACHE[gid]
+    try:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT full_feature_enabled FROM guild_feature_settings WHERE guild_id = ?",
+                (str(gid),)
+            ).fetchone()
+        val = bool(row["full_feature_enabled"]) if row else True
+        _GUILD_FULL_FEATURE_CACHE[gid] = val
+        return val
+    except Exception:
+        return True
+
+
+def set_full_feature(guild_id, enabled: bool):
+    gid = int(guild_id)
+    val = bool(enabled)
+    _GUILD_FULL_FEATURE_CACHE[gid] = val
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO guild_feature_settings (guild_id, full_feature_enabled, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+            full_feature_enabled = excluded.full_feature_enabled,
+            updated_at = excluded.updated_at""",
+            (str(gid), int(val), now_utc().isoformat())
+        )
+
+
+def make_standard_mode_embed(guild_name: str = "Server Ini") -> discord.Embed:
+    embed = discord.Embed(
+        title="🔒 MODE STANDARD AKTIF (FULL FITUR NONAKTIF)",
+        description=(
+            f"**{discord.utils.escape_markdown(guild_name)}** saat ini menggunakan tipe **Standard**.\n"
+            "Fitur lanjutan (Economy, Saham, Mancing, Mini Games, Shop, Couple, & Streak) sedang dinonaktifkan oleh Developer.\n\n"
+            "✅ **Fitur Standard yang tetap aktif:**\n"
+            "Voice & Leveling, Profile, Leaderboard, Welcome/Goodbye, Intro, TempVoice, RolePanel, Ticket, Poll, Suggest, Birthday, AFK, & Moderasi."
+        ),
+        color=discord.Color.from_rgb(235, 165, 50)
+    )
+    embed.set_footer(text=f"ΛΞTHERBØT • Standard Mode • Hubungi @{OWNER_USERNAME} untuk Full Feature")
+    return embed
 
 
 def format_guild_brand_name(guild_name: str, max_len: int | None = None) -> str:
@@ -2439,9 +2532,9 @@ STOCK_DEFS = {
 
 STOCK_UPDATE_INTERVAL_MINUTES = 10
 STOCK_ALERT_THRESHOLD_PCT = 6.0
-STOCK_ALERT_COOLDOWN_HOURS = 3
+STOCK_ALERT_COOLDOWN_HOURS = 2
 
-FISH_COOLDOWN_SECONDS = 15   # 15 detik
+FISH_COOLDOWN_SECONDS = 10   # 10 detik
 FISH_DAILY_CAST_LIMIT = 60  # Maksimal 60x lempar per hari (reset 00:00 WIB)
 FISH_BAG_CAPACITY = 30      # Kapasitas maksimal tas ikan
 FISH_SELL_TAX_RATE = 0.10   # Pajak pasar 10% (bebas pajak jika pakai Lisensi Kolektor)
@@ -2480,8 +2573,8 @@ FISH_RODS = {
         "price": 450000,
         "max_durability": 125,
         "repair_cost": 65000,
-        "desc": "Joran legendaris. Bebas sampah & peluang Mythic jauh lebih tinggi!",
-        "weights": {"trash": 0, "common": 14, "uncommon": 29, "rare": 29, "epic": 18, "mythic": 10},
+        "desc": "Joran legendaris. Bebas sampah, peluang Mythic tinggi & 0.5% Legendary!",
+        "weights": {"trash": 0, "common": 14, "uncommon": 29, "rare": 29, "epic": 18, "mythic": 10, "legendary": 0.5},
     },
     "celestial": {
         "name": "Celestial Abyss Rod",
@@ -2489,8 +2582,8 @@ FISH_RODS = {
         "price": 1000000,
         "max_durability": 150,
         "repair_cost": 140000,
-        "desc": "Joran kosmik laut dalam. Peluang Epic & Mythic mengalir deras!",
-        "weights": {"trash": 0, "common": 7, "uncommon": 23, "rare": 31, "epic": 24, "mythic": 15},
+        "desc": "Joran kosmik laut dalam. Peluang Mythic deras & 1% Legendary!",
+        "weights": {"trash": 0, "common": 7, "uncommon": 23, "rare": 31, "epic": 24, "mythic": 15, "legendary": 1.0},
     },
     "quantum": {
         "name": "Quantum Aether Rod",
@@ -2498,8 +2591,8 @@ FISH_RODS = {
         "price": 2500000,
         "max_durability": 180,
         "repair_cost": 350000,
-        "desc": "Joran teknologi Aether dengan peluang 1% ikan Legendary.",
-        "weights": {"trash": 0, "common": 3, "uncommon": 15, "rare": 31, "epic": 28, "mythic": 22, "legendary": 1},
+        "desc": "Joran teknologi Aether dengan peluang 2% ikan Legendary!",
+        "weights": {"trash": 0, "common": 3, "uncommon": 15, "rare": 31, "epic": 28, "mythic": 22, "legendary": 2.0},
     },
     "sovereign": {
         "name": "Aether Sovereign Rod",
@@ -2507,8 +2600,8 @@ FISH_RODS = {
         "price": 5000000,
         "max_durability": 220,
         "repair_cost": 600000,
-        "desc": "Joran takhta samudra! Peluang Mythic 25% & Legendary 2%.",
-        "weights": {"trash": 0, "common": 2, "uncommon": 10, "rare": 30, "epic": 31, "mythic": 25, "legendary": 2},
+        "desc": "Joran takhta samudra! Peluang Mythic 25% & Legendary 3.5%.",
+        "weights": {"trash": 0, "common": 2, "uncommon": 10, "rare": 30, "epic": 31, "mythic": 25, "legendary": 3.5},
     },
 }
 FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic", "celestial", "quantum", "sovereign"]
@@ -3010,23 +3103,15 @@ FISH_SHOP_ITEMS = {
     "bait_neon": {
         "name": "Umpan Neon (15x Lempar)",
         "emoji": "🪱",
-        "price": 100000,
+        "price": 25000,
         "uses": 15,
         "type": "bait",
-        "desc": "Kurangi sampah 75%, tekan zonk -6%, & naikkan Uncommon/Rare (+40%).",
-    },
-    "bait_mythic": {
-        "name": "Umpan Mythic (10x Lempar)",
-        "emoji": "🌟",
-        "price": 175000,
-        "uses": 10,
-        "type": "bait",
-        "desc": "Tekan zonk -10%, dongkrak Rare (+50%), Epic (+85%) & Mythic (+175%)!",
+        "desc": "Kurangi sampah 75%, tekan zonk, & naikkan Uncommon/Rare (+40%).",
     },
     "fish_xp_boost": {
         "name": "Fish XP Booster 2x (24 Jam)",
         "emoji": "✨",
-        "price": 125000,
+        "price": 35000,
         "hours": 24,
         "type": "xp",
         "desc": "Gandakan (2x) semua Fishing Skill XP dari !fish selama 24 jam.",
@@ -3034,10 +3119,18 @@ FISH_SHOP_ITEMS = {
     "fish_sell_license": {
         "name": "Lisensi Kolektor +15% (24 Jam)",
         "emoji": "📜",
-        "price": 150000,
+        "price": 45000,
         "hours": 24,
         "type": "sell",
         "desc": "Bebas pajak pasar 10% + bonus +15% harga jual di Fish Market (24 jam).",
+    },
+    "bait_mythic": {
+        "name": "Umpan Mythic (10x Lempar)",
+        "emoji": "🌟",
+        "price": 60000,
+        "uses": 10,
+        "type": "bait",
+        "desc": "Tekan zonk, dongkrak Rare (+50%), Epic (+85%) & Mythic (+175%)!",
     },
 }
 
@@ -3162,14 +3255,18 @@ def buy_fish_shop_item(user_id: int, item_key: str, guild_id: int = None) -> tup
 
 class _ShopItemSelect(discord.ui.Select):
     def __init__(self, row: int = 0):
+        sorted_items = sorted(
+            SHOP_ITEMS.items(),
+            key=lambda kv: DEFAULT_SHOP_PRICES.get(kv[0], {}).get(1, 0),
+        )
         options = [
             discord.SelectOption(
-                label=meta["name"],
+                label=f"{meta['name']} ({format_cash(DEFAULT_SHOP_PRICES.get(key, {}).get(1, 0))})"[:100],
                 value=key,
                 emoji=meta["emoji"],
                 description=meta["description"][:80]
             )
-            for key, meta in SHOP_ITEMS.items()
+            for key, meta in sorted_items
         ]
         super().__init__(placeholder="1️⃣ Pilih Item Booster / Eksklusif...", options=options, row=row)
 
@@ -3195,6 +3292,7 @@ class _ShopDurationSelect(discord.ui.Select):
 
 class _ShopFishItemSelect(discord.ui.Select):
     def __init__(self, row: int = 0):
+        sorted_fish_items = sorted(FISH_SHOP_ITEMS.items(), key=lambda kv: kv[1]["price"])
         options = [
             discord.SelectOption(
                 label=f"{meta['name']} ({format_cash(meta['price'])})",
@@ -3202,7 +3300,7 @@ class _ShopFishItemSelect(discord.ui.Select):
                 emoji=meta["emoji"],
                 description=meta["desc"][:95],
             )
-            for k, meta in FISH_SHOP_ITEMS.items()
+            for k, meta in sorted_fish_items
         ]
         super().__init__(placeholder="🪱 Beli Umpan / Fish Booster / Lisensi...", options=options, row=row)
 
@@ -3224,6 +3322,7 @@ class _ShopFishItemSelect(discord.ui.Select):
 
 class _ShopFishRodSelect(discord.ui.Select):
     def __init__(self, row: int = 2):
+        sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
         options = [
             discord.SelectOption(
                 label=f"{FISH_RODS[rk]['name']} ({format_cash(FISH_RODS[rk]['price'])})"[:100],
@@ -3231,7 +3330,7 @@ class _ShopFishRodSelect(discord.ui.Select):
                 emoji=FISH_RODS[rk]["emoji"],
                 description=f"Durability {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
             )
-            for rk in FISH_ROD_ORDER if rk != "basic"
+            for rk in sorted_rods
         ]
         super().__init__(
             placeholder="🎣 Beli / Upgrade Joran Pancing...",
@@ -3407,6 +3506,7 @@ class _ShopBuyButton(discord.ui.Button):
 
 class _ShopRingSelect(discord.ui.Select):
     def __init__(self, row: int = 2):
+        sorted_rings = sorted(MARRIAGE_RING_ORDER, key=lambda k: MARRIAGE_RINGS[k]["price"])
         options = [
             discord.SelectOption(
                 label=f"{MARRIAGE_RINGS[k]['name']} ({format_cash(MARRIAGE_RINGS[k]['price'])})",
@@ -3414,7 +3514,7 @@ class _ShopRingSelect(discord.ui.Select):
                 emoji=get_ring_display_emoji(k),
                 description=_format_ring_effects(MARRIAGE_RINGS[k])[:95],
             )
-            for k in MARRIAGE_RING_ORDER
+            for k in sorted_rings
         ]
         super().__init__(placeholder="💍 Pilih cincin untuk lihat detail & cara beli...", options=options, row=row)
 
@@ -3589,8 +3689,12 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         pass
 
     if category == "boosters":
-        total_items = len(SHOP_ITEMS)
-        for idx, (key, meta) in enumerate(SHOP_ITEMS.items(), 1):
+        sorted_boosters = sorted(
+            SHOP_ITEMS.items(),
+            key=lambda kv: get_shop_price(guild.id, kv[0], 1),
+        )
+        total_items = len(sorted_boosters)
+        for idx, (key, meta) in enumerate(sorted_boosters, 1):
             enabled = is_shop_item_enabled(guild.id, key)
             badge = "🟢 AKTIF" if enabled else "🔴 NONAKTIF"
             if meta.get("consumable"):
@@ -3606,8 +3710,9 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             )
 
     elif category == "rings":
-        total_rings = len(MARRIAGE_RING_ORDER)
-        for idx, k in enumerate(MARRIAGE_RING_ORDER, 1):
+        sorted_rings = sorted(MARRIAGE_RING_ORDER, key=lambda k: MARRIAGE_RINGS[k]["price"])
+        total_rings = len(sorted_rings)
+        for idx, k in enumerate(sorted_rings, 1):
             r = MARRIAGE_RINGS[k]
             r_em = get_ring_display_emoji(k)
             sep = f"\n{SHOP_DIVIDER}" if idx < total_rings else ""
@@ -3632,7 +3737,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
 
         shop_fish_lines = [
             f"{m['emoji']} **{m['name']}** — **{format_cash(m['price'])}**\n╰ *{m['desc']}*"
-            for m in FISH_SHOP_ITEMS.values()
+            for m in sorted(FISH_SHOP_ITEMS.values(), key=lambda x: x["price"])
         ]
         if buff_lines:
             embed.add_field(name="🟢 Buff Mancing Aktif", value="\n".join(buff_lines), inline=False)
@@ -3642,9 +3747,10 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             inline=False,
         )
         from streak_emojis import get_fish_rod_emoji
+        sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
         rod_lines = [
             f"{get_fish_rod_emoji(rk, FISH_RODS[rk]['emoji'])} **{FISH_RODS[rk]['name']}** — **{format_cash(FISH_RODS[rk]['price'])}** (Dur `{FISH_RODS[rk]['max_durability']}`)"
-            for rk in FISH_ROD_ORDER if rk != "basic"
+            for rk in sorted_rods
         ]
         embed.add_field(
             name=f"🎣 Daftar Joran Pancing\n{SHOP_DIVIDER}",
@@ -3674,15 +3780,15 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     elif category == "fish_prices":
         from streak_emojis import get_fish_species_emoji
         by_rarity: dict[str, list[str]] = {}
-        for fk, sp in FISH_SPECIES.items():
+        for fk, sp in sorted(FISH_SPECIES.items(), key=lambda kv: kv[1]["price"]):
             rar = sp["rarity"]
             emo = get_fish_species_emoji(fk, rar, sp["emoji"])
             by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{format_cash(sp['price'])}`)")
 
         rarity_groups = [
-            ("📊 Daftar Harga Ikan (Legendary & Mythic)", ["legendary", "mythic"]),
-            ("📊 Daftar Harga Ikan (Epic & Rare)", ["epic", "rare"]),
-            ("📊 Daftar Harga Ikan (Uncommon, Common & Sampah)", ["uncommon", "common", "trash"]),
+            ("📊 Daftar Harga Ikan (Sampah, Common & Uncommon)", ["trash", "common", "uncommon"]),
+            ("📊 Daftar Harga Ikan (Rare & Epic)", ["rare", "epic"]),
+            ("📊 Daftar Harga Ikan (Mythic & Legendary)", ["mythic", "legendary"]),
         ]
         for idx_g, (g_title, g_rars) in enumerate(rarity_groups):
             g_lines = []
@@ -4968,32 +5074,30 @@ async def generate_marriage_gif(
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
-    ("economy", "💎 Economy, Stock & Quest", "Saldo AETH Cash, saham dinamis AETH, quest harian, kontrak mingguan, dividen, roda hoki, transfer, dan leaderboard.", [
-        "economy", "balance", "daily", "work", "spin", "stock", "trade", "quest", "contract",
-        "badges", "deposit", "withdraw", "send", "richest",
-        "gamestats", "transactions"
+    ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member, voice level, leaderboard, streak, couple, cincin nikah, ticket, dan giveaway.", [
+        "profile", "menu", "voicetime", "leaderboard", "levelreward",
+        "streak", "marry", "couple", "date", "rings", "upgradering", "divorce",
+        "ticket", "gstart", "gend", "greroll", "glist"
     ]),
-    ("games", "🎮 Mini Games & Fishing", "Mini games seru, mancing ikan langka, trivia & cash drop.", [
+    ("economy", "💎 Economy, Saham & Quest", "Saldo AETH Cash, daily, work, spin, bank, transfer, saham dinamis, quest harian & kontrak mingguan.", [
+        "balance", "daily", "work", "spin", "deposit", "withdraw", "send", "richest",
+        "quest", "contract", "badges", "stock", "trade", "gamestats", "transactions", "economy"
+    ]),
+    ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
         "fish", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
-    ("shop", "🛍️ AETH Shop", "Toko item eksklusif dan manajemen inventaris.", [
+    ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
         "shop", "buy", "inventory"
     ]),
-    ("level_ticket", "📊 Profil, Couple, Ticket & Giveaway", "Statistik voice, couple, bank couple, date, cincin nikah, level reward, ticket, dan giveaway.", [
-        "menu", "profile", "leaderboard", "voicetime", "levelreward", "rings", "marry", "couple", "date", "upgradering", "divorce", "streak",
-        "ticket", "ticketadmin", "gstart", "gend", "greroll", "glist"
+    ("server", "👋 Utilitas Server, Voice & Komunitas", "Welcome/goodbye, intro member, temp voice, self-role, AFK, ulang tahun, polling & saran.", [
+        "welcome", "goodbye", "intro", "tempvoice", "rolepanel",
+        "afk", "birthday", "poll", "pollclose", "suggest", "serverstats"
     ]),
-    ("server", "👋 Welcome, Voice, Role, Poll & Ulang Tahun", "Sambutan, intro, temp voice, self-role, server builder, AFK, poll, birthday, saran, stats & moderasi.", [
-        "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
-        "poll", "pollclose", "suggest", "suggestadmin", "serverstats", "stylechannels",
-        "buildserver", "autodetect", "modstats", "strikes", "modhistory", "resetstrike", "updatechannel"
-    ]),
-    ("admin_owner", "🛡️ Admin & Owner Server", "Pengaturan ekonomi admin, pengumuman server, moderasi, builder, dan manajemen server oleh Admin & Owner Server.", [
-        "econadmin", "announceupdate", "updatechannel", "ticketadmin",
-        "levelreward", "rolepanel", "tempvoice", "serverstats", "suggestadmin",
-        "buildserver", "stylechannels", "voicerole", "autodetect", "modstats", "strikes",
-        "modhistory", "resetstrike", "welcome", "goodbye", "intro"
+    ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server, styling channel, pengumuman server, moderasi & konfigurasi admin.", [
+        "buildserver", "stylechannels", "announceupdate", "updatechannel", "econadmin",
+        "ticketadmin", "suggestadmin", "levelreward", "rolepanel", "tempvoice",
+        "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
     ]),
 ]
 
@@ -5412,7 +5516,7 @@ def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[
 
     hidden_dev_names = {
         "dev", "developer", "devcheck", "dcheck", "diag", "cekfitur", "stability",
-        "globalannounce", "broadcastupdate", "settime", "addtime", "setlevel",
+        "settime", "addtime", "setlevel",
         "resetleaderboard", "resetlb", "clearlb", "blacklistserver", "blserver",
         "serverbl", "unblacklistserver", "unblserver", "serverunbl",
         "blacklistlist", "bllist", "serverbllist", "remotebots", "dmcontrol",
@@ -5830,17 +5934,21 @@ async def global_server_blacklist_check(ctx):
         raise commands.CheckFailure("MAINTENANCE_MODE")
     if ctx.guild is None:
         return True
-    if not is_server_blacklisted(ctx.guild.id):
-        return True
-    # Izinkan hanya Developer/Owner menjalankan kontrol owner di server yang diblacklist
-    if ctx.author.id == int(OWNER_USER_ID) and ctx.command and ctx.command.name in {
-        "unblacklistserver", "blacklistlist", "blacklistserver", "dev", "remotebots"
-    }:
-        return True
-    raise commands.CheckFailure("SERVER_BLACKLISTED")
+    if is_server_blacklisted(ctx.guild.id):
+        # Izinkan hanya Developer/Owner menjalankan kontrol owner di server yang diblacklist
+        if ctx.author.id == int(OWNER_USER_ID) and ctx.command and ctx.command.name in {
+            "unblacklistserver", "blacklistlist", "blacklistserver", "dev", "remotebots"
+        }:
+            return True
+        raise commands.CheckFailure("SERVER_BLACKLISTED")
+    if not is_full_feature_enabled(ctx.guild.id) and ctx.author.id != int(OWNER_USER_ID):
+        cmd_name = ctx.command.name.casefold() if ctx.command else ""
+        if cmd_name not in STANDARD_ALLOWED_COMMANDS:
+            raise commands.CheckFailure("STANDARD_MODE_ONLY")
+    return True
 
 
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+    ]
