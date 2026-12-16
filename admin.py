@@ -935,7 +935,13 @@ async def setlevel(ctx, level: int):
 @resetstrike.error
 async def developer_command_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
-        if str(error) in ('SERVER_BLACKLISTED', 'MAINTENANCE_MODE'):
+        if str(error) == 'MAINTENANCE_MODE':
+            try:
+                await ctx.send(embed=make_maintenance_embed())
+            except Exception:
+                pass
+            return
+        if str(error) == 'SERVER_BLACKLISTED':
             return
         return
 
@@ -954,6 +960,30 @@ async def developer_command_error(ctx, error):
         await ctx.send(
             "Terjadi kesalahan saat menjalankan perintah developer."
         )
+
+
+@bot.command(name="maintenance", aliases=["maint"])
+@is_developer()
+async def toggle_maintenance_cmd(ctx, mode: str = None):
+    """[Developer] Aktifkan/matikan Mode Maintenance: !maintenance [on|off]"""
+    if mode is None:
+        new_state = not is_maintenance_mode()
+    else:
+        m = mode.strip().casefold()
+        if m in {"on", "1", "true", "aktif", "nyala"}:
+            new_state = True
+        elif m in {"off", "0", "false", "mati", "nonaktif"}:
+            new_state = False
+        else:
+            return await ctx.send("Gunakan `!maintenance on` atau `!maintenance off` (atau `!maintenance` untuk toggle).")
+    set_maintenance_mode(new_state)
+    await ctx.send(
+        embed=make_econ_embed(
+            "🛠️ MAINTENANCE MODE",
+            f"Status Maintenance Global sekarang: **{'🔴 ON (Hanya Developer)' if new_state else '🟢 OFF (Normal)'}**.",
+            ECON_COLOR_ACCENT if not new_state else ECON_COLOR_DANGER,
+        )
+    )
 
 
 @updatechannel.error
