@@ -982,9 +982,11 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @fish_group.command(name="rod", description="Lihat daftar joran atau beli tier tertentu")
     @app_commands.describe(kode_joran="Kode joran yang ingin dibeli (opsional)")
     @app_commands.choices(kode_joran=[
-        app_commands.Choice(name="Carbon Rod (15K)", value="carbon"),
-        app_commands.Choice(name="Pro Cyber Rod (60K)", value="pro"),
-        app_commands.Choice(name="Mythic Leviathan Rod (250K)", value="mythic"),
+        app_commands.Choice(name="Carbon Rod (35K)", value="carbon"),
+        app_commands.Choice(name="Pro Cyber Rod (125K)", value="pro"),
+        app_commands.Choice(name="Mythic Leviathan Rod (450K)", value="mythic"),
+        app_commands.Choice(name="Celestial Abyss Rod (1M)", value="celestial"),
+        app_commands.Choice(name="Quantum Aether Rod (2.5M)", value="quantum"),
     ])
     async def slash_fish_rod(interaction: discord.Interaction, kode_joran: str | None = None):
         await _run_prefix_command(interaction, "fish rod", kode_joran)
