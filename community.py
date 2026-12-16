@@ -108,6 +108,10 @@ async def profile(ctx, member: discord.Member = None):
     with get_db() as db:
         mar_row = db.execute("SELECT partner_id, married_at, ring_key FROM marriages WHERE user_id = ?", (str(member.id),)).fetchone()
         fish_row = db.execute("SELECT skill_level FROM fish_profiles WHERE user_id = ?", (str(member.id),)).fetchone()
+        rep_cnt = int(db.execute("SELECT COUNT(*) FROM user_reputations WHERE target_user_id = ?", (str(member.id),)).fetchone()[0] or 0)
+        win_row = db.execute("SELECT wins FROM user_tournament_wins WHERE user_id = ?", (str(member.id),)).fetchone()
+        wins_cnt = int(win_row["wins"]) if win_row else 0
+        badge_cnt = int(db.execute("SELECT COUNT(*) FROM user_achievements WHERE user_id = ?", (str(member.id),)).fetchone()[0] or 0)
 
     acc = get_econ_account(member.id)
     total_cash = int(acc.get("wallet", 0)) + int(acc.get("bank", 0))
@@ -131,7 +135,11 @@ async def profile(ctx, member: discord.Member = None):
 
     embed = discord.Embed(
         title="✦ ΛΞTHERBØT • MEMBER PROFILE",
-        description=f"**{discord.utils.escape_markdown(member.display_name)}**{title_line}\n💍 Status: {partner_embed_val}",
+        description=(
+            f"**{discord.utils.escape_markdown(member.display_name)}**{title_line}\n"
+            f"💍 Status: {partner_embed_val}\n"
+            f"⭐ Reputasi: **+{rep_cnt}** • 🏆 Juara Turnamen: **{wins_cnt}x** • 🎖️ Badges: **{badge_cnt}x**"
+        ),
         color=0x0F172A,
     )
     embed.set_footer(text=f"ΛΞTHERBØT • Level {level} • Gunakan !bio <teks> untuk ubah bio")
