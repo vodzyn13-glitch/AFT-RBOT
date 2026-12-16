@@ -177,7 +177,8 @@ async def on_command_error(ctx, error):
                 _MAINTENANCE_WARN_COOLDOWN[cd_key] = now_ts
                 try:
                     g_name = ctx.guild.name if ctx.guild else "Server Ini"
-                    await ctx.send(embed=make_standard_mode_embed(g_name))
+                    c_name = ctx.command.name if ctx.command else ""
+                    await ctx.send(embed=make_standard_mode_embed(g_name, c_name))
                 except Exception:
                     pass
             return
