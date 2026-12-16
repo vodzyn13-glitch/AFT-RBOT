@@ -2472,7 +2472,7 @@ FISH_RODS = {
         "max_durability": 100,
         "repair_cost": 18000,
         "desc": "Joran bertenaga tinggi. Bisa menangkap ikan Mythic langka!",
-        "weights": {"trash": 5, "common": 25, "uncommon": 35, "rare": 22, "epic": 10, "mythic": 3},
+        "weights": {"trash": 5, "common": 24, "uncommon": 35, "rare": 22, "epic": 10, "mythic": 4},
     },
     "mythic": {
         "name": "Mythic Leviathan Rod",
@@ -2481,7 +2481,7 @@ FISH_RODS = {
         "max_durability": 125,
         "repair_cost": 65000,
         "desc": "Joran legendaris. Bebas sampah & peluang Mythic jauh lebih tinggi!",
-        "weights": {"trash": 0, "common": 15, "uncommon": 30, "rare": 30, "epic": 17, "mythic": 8},
+        "weights": {"trash": 0, "common": 14, "uncommon": 29, "rare": 29, "epic": 18, "mythic": 10},
     },
     "celestial": {
         "name": "Celestial Abyss Rod",
@@ -2490,7 +2490,7 @@ FISH_RODS = {
         "max_durability": 150,
         "repair_cost": 140000,
         "desc": "Joran kosmik laut dalam. Peluang Epic & Mythic mengalir deras!",
-        "weights": {"trash": 0, "common": 8, "uncommon": 24, "rare": 32, "epic": 23, "mythic": 13},
+        "weights": {"trash": 0, "common": 7, "uncommon": 23, "rare": 31, "epic": 24, "mythic": 15},
     },
     "quantum": {
         "name": "Quantum Aether Rod",
@@ -2499,7 +2499,7 @@ FISH_RODS = {
         "max_durability": 180,
         "repair_cost": 350000,
         "desc": "Joran puncak teknologi Aether! Peluang Mythic tertinggi di lautan.",
-        "weights": {"trash": 0, "common": 4, "uncommon": 16, "rare": 32, "epic": 28, "mythic": 20},
+        "weights": {"trash": 0, "common": 3, "uncommon": 15, "rare": 31, "epic": 29, "mythic": 22},
     },
 }
 FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic", "celestial", "quantum"]
@@ -2993,23 +2993,23 @@ FISH_SHOP_ITEMS = {
     "bait_neon": {
         "name": "Umpan Neon (15x Lempar)",
         "emoji": "🪱",
-        "price": 12000,
+        "price": 100000,
         "uses": 15,
         "type": "bait",
-        "desc": "Kurangi sampah 75% & naikkan peluang Uncommon/Rare selama 15x lempar.",
+        "desc": "Kurangi sampah 75%, tekan zonk -6%, & naikkan Uncommon/Rare (+40%).",
     },
     "bait_mythic": {
         "name": "Umpan Mythic (10x Lempar)",
         "emoji": "🌟",
-        "price": 60000,
+        "price": 175000,
         "uses": 10,
         "type": "bait",
-        "desc": "Dongkrak peluang Rare (+60%), Epic (+100%) & Mythic (+140%)!",
+        "desc": "Tekan zonk -10%, dongkrak Rare (+50%), Epic (+85%) & Mythic (+175%)!",
     },
     "fish_xp_boost": {
         "name": "Fish XP Booster 2x (24 Jam)",
         "emoji": "✨",
-        "price": 30000,
+        "price": 125000,
         "hours": 24,
         "type": "xp",
         "desc": "Gandakan (2x) semua Fishing Skill XP dari !fish selama 24 jam.",
@@ -3017,10 +3017,10 @@ FISH_SHOP_ITEMS = {
     "fish_sell_license": {
         "name": "Lisensi Kolektor +15% (24 Jam)",
         "emoji": "📜",
-        "price": 45000,
+        "price": 150000,
         "hours": 24,
         "type": "sell",
-        "desc": "Bonus +15% harga jual semua hasil pancing di Fish Market selama 24 jam.",
+        "desc": "Bebas pajak pasar 10% + bonus +15% harga jual di Fish Market (24 jam).",
     },
 }
 
@@ -5739,4 +5739,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+        ]
