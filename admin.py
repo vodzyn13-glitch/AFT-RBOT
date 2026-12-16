@@ -798,11 +798,30 @@ async def addtime(ctx, hours: float):
 
 @bot.command(name="setlevel", hidden=True)
 @is_developer()
-async def setlevel(ctx, level: int):
+async def setlevel(ctx, target_or_level: str, level_arg: int = None):
     if ctx.guild is None:
         return await ctx.send(
             "Gunakan perintah ini di server tempat bot aktif."
         )
+
+    if level_arg is None:
+        target = ctx.author
+        try:
+            level = int(target_or_level)
+        except ValueError:
+            return await ctx.send("Format: `!setlevel <level>` atau `!setlevel @member <level>`")
+    else:
+        level = int(level_arg)
+        try:
+            target = await commands.MemberConverter().convert(ctx, target_or_level)
+        except commands.BadArgument:
+            clean_id = target_or_level.strip("<@!> ")
+            if clean_id.isdigit():
+                target = ctx.guild.get_member(int(clean_id))
+                if target is None:
+                    return await ctx.send("❌ Member dengan ID tersebut tidak ditemukan di server ini.")
+            else:
+                return await ctx.send("❌ Member tidak ditemukan. Contoh: `!setlevel @user 25`")
 
     if level < 1 or level > 1000000:
         return await ctx.send(
@@ -810,22 +829,23 @@ async def setlevel(ctx, level: int):
         )
 
     set_member_total_seconds(
-        ctx.author.id,
+        target.id,
         ctx.guild.id,
         (level - 1) * SECONDS_PER_LEVEL
     )
 
-    actual_total = get_voice_total(ctx.author.id, ctx.guild.id)
+    actual_total = get_voice_total(target.id, ctx.guild.id)
 
     await ctx.send(
         f"🔐 **Developer Level Updated**\n"
-        f"Level owner: **{calculate_level(actual_total)}**\n"
+        f"Target: {target.mention}\n"
+        f"Level sekarang: **{calculate_level(actual_total)}**\n"
         f"Total waktu tersinkronisasi: **{format_time(actual_total)}**"
     )
 
     logger.warning(
-        "OWNER SETLEVEL | user_id=%s | level=%s | guild_id=%s",
-        ctx.author.id, level, ctx.guild.id
+        "OWNER SETLEVEL | actor_id=%s | target_id=%s | level=%s | guild_id=%s",
+        ctx.author.id, target.id, level, ctx.guild.id
     )
 
 
