@@ -121,6 +121,16 @@ async def on_command_error(ctx, error):
         return
 
     if isinstance(error, commands.CheckFailure):
+        if str(error) == "MAINTENANCE_MODE":
+            now_ts = time.monotonic()
+            cd_key = (ctx.channel.id, ctx.author.id)
+            if now_ts - _MAINTENANCE_WARN_COOLDOWN.get(cd_key, 0.0) >= 2.0:
+                _MAINTENANCE_WARN_COOLDOWN[cd_key] = now_ts
+                try:
+                    await ctx.send(embed=make_maintenance_embed())
+                except Exception:
+                    pass
+            return
         if ctx.command and ctx.command.name.casefold() in {
             "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
             "modstats", "strikes", "modhistory", "resetstrike",
