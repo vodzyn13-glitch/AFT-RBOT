@@ -271,6 +271,7 @@ async def work(ctx):
                 int(acc_row["wallet"]), int(acc_row["bank"]),
                 f"Work: {job_title}", guild_id=gid, timestamp=now_iso
             )
+            increment_weekly_contract(ctx.author.id, "couple_or_work", 1, db=db)
 
     embed = make_econ_embed(
         "◈ CONTRACT COMPLETED",
@@ -1627,6 +1628,8 @@ class DuelView(discord.ui.View):
                             )
                         )
                         _increment_daily_quest_tx(db, uid_stat, "play_games", 1, qdate, now_iso)
+                        if is_win:
+                            increment_weekly_contract(uid_stat, "mini_games", 1, db=db)
 
         embed = make_econ_embed(
             f"⚔️ HASIL DUEL • {self.mode.upper()}",
@@ -2931,6 +2934,18 @@ class StockMarketView(discord.ui.View):
         embed, tot_pages = _build_portfolio_embed(interaction.user, page=0)
         await interaction.response.send_message(embed=embed, view=PortfolioView(interaction.user, 0, tot_pages), ephemeral=True)
 
+    @discord.ui.button(label="Top Traders", style=discord.ButtonStyle.secondary, emoji="🏆", row=1)
+    async def top_traders_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(embed=_build_stock_top_embed(interaction.guild), ephemeral=True)
+
+    @discord.ui.button(label="Dividen Harian", style=discord.ButtonStyle.primary, emoji="💵", row=1)
+    async def dividend_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        gid = interaction.guild.id if interaction.guild else None
+        ok, _, msg = claim_daily_stock_dividend(interaction.user.id, guild_id=gid)
+        color = ECON_COLOR_ACCENT if ok else ECON_COLOR_GOLD
+        title = "💵 DIVIDEN SAHAM HARIAN" if ok else "ℹ️ INFO DIVIDEN SAHAM"
+        await interaction.response.send_message(embed=make_econ_embed(title, msg, color=color), ephemeral=True)
+
 
 @bot.group(name="stock", aliases=["saham", "stocks"], invoke_without_command=True)
 async def stock_group(ctx):
@@ -2997,6 +3012,7 @@ async def stock_buy(ctx, kode: str = None, jumlah: int = None):
                 f"Beli {jumlah} {sym} @ {price}",
                 guild_id=gid, timestamp=now_iso
             )
+            increment_weekly_contract(ctx.author.id, "stock_trades", 1, db=db)
 
     emoji = STOCK_DEFS[sym]["emoji"]
     embed = make_econ_embed(
@@ -3075,6 +3091,7 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
                 f"Jual {qty} {sym} @ {price}",
                 guild_id=gid, timestamp=now_iso
             )
+            increment_weekly_contract(ctx.author.id, "stock_trades", 1, db=db)
 
     emoji = STOCK_DEFS[sym]["emoji"]
     sign = "+" if pnl >= 0 else ""
@@ -3099,6 +3116,67 @@ async def stock_portfolio(ctx, member: discord.Member = None):
     target = member or ctx.author
     embed, tot_pages = _build_portfolio_embed(target, page=0)
     await ctx.send(embed=embed, view=PortfolioView(target, 0, tot_pages))
+
+
+
+
+def _build_stock_top_embed(guild: discord.Guild = None) -> discord.Embed:
+    with get_db() as db:
+        ensure_stock_market_seeded(db)
+        rows = db.execute(
+            """SELECT p.user_id, SUM(p.shares * m.current_price) AS total_val, SUM(p.shares) AS total_shares
+            FROM stock_portfolios p
+            JOIN stock_market m ON p.symbol = m.symbol
+            WHERE p.shares > 0
+            GROUP BY p.user_id
+            HAVING total_val > 0
+            ORDER BY total_val DESC
+            LIMIT 25"""
+        ).fetchall()
+
+    lines = []
+    rank = 0
+    for r in rows:
+        uid = int(r["user_id"])
+        member = guild.get_member(uid) if guild else None
+        if guild is not None and member is None:
+            continue
+        rank += 1
+        name = member.display_name if member else f"User {uid}"
+        medal = "🥇" if rank == 1 else ("🥈" if rank == 2 else ("🥉" if rank == 3 else f"`#{rank}`"))
+        lines.append(
+            f"{medal} **{name}** — **{format_cash(int(r['total_val']))}** (`{int(r['total_shares']):,}` lbr)"
+        )
+        if rank >= 10:
+            break
+
+    desc = "\n".join(lines) if lines else "Belum ada investor aktif yang memiliki portofolio saham."
+    embed = make_econ_embed(
+        "🏆 TOP TRADERS • PORTFOLIOS",
+        desc,
+        color=ECON_COLOR_GOLD,
+    )
+    embed.set_footer(text="Gunakan !stock dividend untuk klaim dividen harian 1.5%!")
+    return embed
+
+
+@stock_group.command(name="top", aliases=["lb", "leaderboard", "sultan"])
+async def stock_top(ctx):
+    """Lihat peringkat investor saham terbesar di server."""
+    await ctx.send(embed=_build_stock_top_embed(ctx.guild))
+
+
+@stock_group.command(name="dividend", aliases=["dividen", "div"])
+async def stock_dividend(ctx):
+    """Klaim dividen saham harian 1.5% dari nilai portofoliomu."""
+    gid = ctx.guild.id if ctx.guild else None
+    ok, _, msg = claim_daily_stock_dividend(ctx.author.id, guild_id=gid)
+    embed = make_econ_embed(
+        "💵 DIVIDEN SAHAM HARIAN" if ok else "ℹ️ INFO DIVIDEN SAHAM",
+        msg,
+        color=ECON_COLOR_ACCENT if ok else ECON_COLOR_GOLD,
+    )
+    await ctx.send(embed=embed)
 
 
 @stock_group.command(name="channel", aliases=["ch", "notif"])
@@ -3338,6 +3416,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
                 (uid, catch["key"], now_iso)
             )
+            increment_weekly_contract(user.id, "fish_catches", 1, db=db)
             _, bag_qty, bag_val = get_user_fish_bag_summary(user.id, db=db)
 
     from streak_emojis import get_fish_rod_emoji, get_fish_rarity_emoji
@@ -3503,6 +3582,18 @@ async def trade_portfolio(ctx, member: discord.Member = None):
     await stock_portfolio(ctx, member)
 
 
+@trade_group.command(name="top", aliases=["lb", "leaderboard", "sultan"])
+async def trade_top(ctx):
+    """Lihat peringkat investor saham terbesar di server."""
+    await stock_top(ctx)
+
+
+@trade_group.command(name="dividend", aliases=["dividen", "div"])
+async def trade_dividend(ctx):
+    """Klaim dividen saham harian 1.5% dari nilai portofoliomu."""
+    await stock_dividend(ctx)
+
+
 @bot.group(name="fish", aliases=["mancing", "fishing"], invoke_without_command=True)
 async def fish_group(ctx):
     """Memancing ikan dengan sistem Skill, Tiering Rod & Rarity."""
@@ -3605,3 +3696,172 @@ async def fish_rod(ctx, target_rod: str = None):
     )
     embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(new_acc['wallet']))}**", inline=True)
     await ctx.send(embed=embed)
+
+
+
+def _build_badges_embed(target: discord.abc.User, guild_id: int = None) -> discord.Embed:
+    newly = sync_user_achievements(target.id, guild_id=guild_id)
+    uid = str(target.id)
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT badge_key, unlocked_at FROM user_achievements WHERE user_id = ?",
+            (uid,)
+        ).fetchall()
+    unlocked_map = {r["badge_key"]: r["unlocked_at"] for r in rows}
+
+    lines = []
+    for key, meta in ACHIEVEMENT_DEFS.items():
+        if key in unlocked_map:
+            lines.append(
+                f"✅ {meta['emoji']} **{meta['name']}** — *Terbuka* (`+{format_cash(meta['reward'])}`)\n"
+                f"   ╰ {meta['desc']}"
+            )
+        else:
+            lines.append(
+                f"🔒 {meta['emoji']} **{meta['name']}** — *Terkunci* (Hadiah `{format_cash(meta['reward'])}`)\n"
+                f"   ╰ {meta['desc']}"
+            )
+
+    banner = ""
+    if newly:
+        total_rew = sum(int(x["reward"]) for x in newly)
+        names = ", ".join(f"{x['emoji']} **{x['name']}**" for x in newly)
+        banner = f"🎉 **BARU TERBUKA!** {names}\n💰 Bonus otomatis masuk Wallet: **+{format_cash(total_rew)}**\n\n"
+
+    embed = make_econ_embed(
+        f"🏅 ACHIEVEMENT & BADGES • {target.display_name}",
+        banner + "\n\n".join(lines),
+        color=ECON_COLOR_GOLD if len(unlocked_map) == len(ACHIEVEMENT_DEFS) else ECON_COLOR_PRIMARY,
+    )
+    embed.set_footer(text=f"Terbuka: {len(unlocked_map)}/{len(ACHIEVEMENT_DEFS)} Badges")
+    return embed
+
+
+@bot.command(name="badges", aliases=["ach", "achievement", "achievements"])
+async def badges_cmd(ctx, member: discord.Member = None):
+    """Lihat daftar Achievement & Badges milikmu atau member lain."""
+    target = member or ctx.author
+    gid = ctx.guild.id if ctx.guild else None
+    await ctx.send(embed=_build_badges_embed(target, guild_id=gid))
+
+
+def _build_contract_embed(user: discord.abc.User) -> tuple[discord.Embed, bool]:
+    uid = str(user.id)
+    wk = get_current_week_key()
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT contract_key, progress, claimed FROM user_contracts WHERE user_id = ? AND week_key = ?",
+            (uid, wk)
+        ).fetchall()
+    prog_map = {r["contract_key"]: (int(r["progress"]), int(r["claimed"])) for r in rows}
+
+    lines = []
+    claimable = False
+    for ckey, meta in CONTRACT_DEFS.items():
+        prog, claimed = prog_map.get(ckey, (0, 0))
+        target = int(meta["target"])
+        shown_prog = min(prog, target)
+        pct = int((shown_prog / target) * 10) if target > 0 else 0
+        bar = "▰" * pct + "▱" * (10 - pct)
+        if claimed:
+            status = "✅ **Diklaim**"
+        elif prog >= target:
+            status = "🎁 **Siap Diklaim!**"
+            claimable = True
+        else:
+            status = f"⏳ `{shown_prog}/{target}`"
+        lines.append(
+            f"{meta['emoji']} **{meta['name']}** — {status}\n"
+            f"   {bar} (`{shown_prog}/{target}`) • Hadiah: **{format_cash(meta['reward'])}**\n"
+            f"   ╰ *{meta['desc']}*"
+        )
+
+    embed = make_econ_embed(
+        f"📜 WEEKLY HUNTING CONTRACTS • {wk}",
+        "\n\n".join(lines),
+        color=ECON_COLOR_ACCENT if claimable else ECON_COLOR_PRIMARY,
+    )
+    embed.set_footer(text="Reset otomatis setiap minggu baru (ISO Week WIB).")
+    return embed, claimable
+
+
+class ContractView(discord.ui.View):
+    def __init__(self, author_id: int):
+        super().__init__(timeout=180)
+        self.author_id = author_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Gunakan `!contract` sendiri untuk melihat & mengklaim kontrak mingguanmu.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="🎁 Klaim Hadiah", style=discord.ButtonStyle.success)
+    async def claim_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        uid = str(interaction.user.id)
+        gid = str(interaction.guild.id) if interaction.guild else None
+        wk = get_current_week_key()
+        now_iso = now_utc().isoformat()
+
+        total_reward = 0
+        claimed_names = []
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                _ensure_econ_account_tx(db, uid, now_iso)
+                rows = db.execute(
+                    "SELECT contract_key, progress, claimed FROM user_contracts WHERE user_id = ? AND week_key = ?",
+                    (uid, wk)
+                ).fetchall()
+                for r in rows:
+                    ckey = r["contract_key"]
+                    meta = CONTRACT_DEFS.get(ckey)
+                    if not meta:
+                        continue
+                    if int(r["claimed"]) == 0 and int(r["progress"]) >= int(meta["target"]):
+                        rew = int(meta["reward"])
+                        total_reward += rew
+                        claimed_names.append(f"{meta['emoji']} **{meta['name']}** (+{format_cash(rew)})")
+                        db.execute(
+                            "UPDATE user_contracts SET claimed = 1, updated_at = ? WHERE user_id = ? AND week_key = ? AND contract_key = ?",
+                            (now_iso, uid, wk, ckey)
+                        )
+
+                if total_reward > 0:
+                    db.execute(
+                        "UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?",
+                        (total_reward, now_iso, uid)
+                    )
+                    acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                    _log_econ_tx(
+                        db, uid, "weekly_contract", total_reward,
+                        int(acc["wallet"]), int(acc["bank"]),
+                        f"Klaim Weekly Contract ({wk})",
+                        guild_id=gid, timestamp=now_iso
+                    )
+
+        if total_reward <= 0:
+            return await interaction.response.send_message(
+                "Belum ada kontrak mingguan yang siap diklaim.",
+                ephemeral=True,
+            )
+
+        embed, _ = _build_contract_embed(interaction.user)
+        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.followup.send(
+            embed=make_econ_embed(
+                "🎉 KONTRAK MINGGUAN DIKLAIM!",
+                "\n".join(claimed_names) + f"\n\n💰 Total masuk Wallet: **+{format_cash(total_reward)}**",
+                color=ECON_COLOR_ACCENT,
+            ),
+            ephemeral=True,
+        )
+
+
+@bot.command(name="contract", aliases=["contracts", "weekly", "kontrak"])
+async def contract_cmd(ctx):
+    """Lihat & klaim misi kontrak mingguan (Weekly Hunting Contracts)."""
+    embed, _ = _build_contract_embed(ctx.author)
+    await ctx.send(embed=embed, view=ContractView(ctx.author.id))
