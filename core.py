@@ -121,11 +121,11 @@ SHOP_ITEMS = {
 }
 
 DEFAULT_SHOP_PRICES = {
-    "voice_booster": {1: 5000, 3: 12500, 7: 25000, 30: 85000},
-    "work_booster": {1: 4000, 3: 10000, 7: 20000, 30: 65000},
-    "lucky_charm": {1: 6000, 3: 15000, 7: 30000, 30: 100000},
-    "spin_ticket": {1: 4000, 3: 4000, 7: 4000, 30: 4000},
-    "couple_gift": {1: 3500, 3: 3500, 7: 3500, 30: 3500},
+    "voice_booster": {1: 25000, 3: 65000, 7: 135000, 30: 450000},
+    "work_booster": {1: 20000, 3: 50000, 7: 105000, 30: 350000},
+    "lucky_charm": {1: 30000, 3: 75000, 7: 160000, 30: 550000},
+    "spin_ticket": {1: 15000, 3: 15000, 7: 15000, 30: 15000},
+    "couple_gift": {1: 10000, 3: 10000, 7: 10000, 30: 10000},
 }
 
 # Cyber Royal Purple Theme
@@ -719,8 +719,20 @@ def init_database():
             xp INTEGER NOT NULL DEFAULT 0,
             total_caught INTEGER NOT NULL DEFAULT 0,
             last_fish_at TEXT,
+            durability INTEGER,
+            daily_casts INTEGER NOT NULL DEFAULT 0,
+            daily_date TEXT,
             updated_at TEXT NOT NULL
         )""")
+        for col_def in (
+            "durability INTEGER",
+            "daily_casts INTEGER NOT NULL DEFAULT 0",
+            "daily_date TEXT",
+        ):
+            try:
+                db.execute(f"ALTER TABLE fish_profiles ADD COLUMN {col_def}")
+            except sqlite3.OperationalError:
+                pass
 
         db.execute("""CREATE TABLE IF NOT EXISTS user_achievements (
             user_id TEXT NOT NULL,
@@ -1050,7 +1062,7 @@ async def developer_denied(ctx):
 _BLACKLISTED_GUILDS_CACHE: dict[int, dict] = {}
 _BLACKLIST_WARN_COOLDOWN: dict[int, float] = {}
 _MAINTENANCE_MODE_CACHE: bool = False
-_MAINTENANCE_WARN_COOLDOWN: dict[int, float] = {}
+_MAINTENANCE_WARN_COOLDOWN: dict[tuple[int, int], float] = {}
 
 
 def is_maintenance_mode() -> bool:
@@ -1069,14 +1081,15 @@ def set_maintenance_mode(enabled: bool):
 
 def make_maintenance_embed() -> discord.Embed:
     embed = discord.Embed(
-        title="🛠️ ΛΞTHERBØT • MAINTENANCE MODE",
+        title="🛠️ ΛΞTHERBØT • SEDANG MAINTENANCE",
         description=(
-            "Bot sedang dalam **Mode Pemeliharaan (Maintenance)** oleh Developer.\n"
-            "Sementara waktu hanya Developer yang dapat mengakses perintah dan interaksi."
+            "Maaf ya, bot sedang dalam **perbaikan & update sistem (Maintenance)** oleh Developer.\n\n"
+            "⏳ Untuk sementara waktu, semua perintah dan fitur hanya bisa digunakan oleh Developer. "
+            "Silakan coba lagi beberapa saat lagi!"
         ),
         color=discord.Color.from_rgb(235, 165, 50)
     )
-    embed.set_footer(text=f"ΛΞTHERBØT System • @{OWNER_USERNAME}")
+    embed.set_footer(text=f"ΛΞTHERBØT Maintenance Mode • @{OWNER_USERNAME}")
     return embed
 
 
@@ -2428,13 +2441,18 @@ STOCK_UPDATE_INTERVAL_MINUTES = 10
 STOCK_ALERT_THRESHOLD_PCT = 6.0
 STOCK_ALERT_COOLDOWN_HOURS = 3
 
-FISH_COOLDOWN_SECONDS = 10   # 10 detik
+FISH_COOLDOWN_SECONDS = 15   # 15 detik
+FISH_DAILY_CAST_LIMIT = 60  # Maksimal 60x lempar per hari (reset 00:00 WIB)
+FISH_BAG_CAPACITY = 30      # Kapasitas maksimal tas ikan
+FISH_SELL_TAX_RATE = 0.10   # Pajak pasar 10% (bebas pajak jika pakai Lisensi Kolektor)
 
 FISH_RODS = {
     "basic": {
         "name": "Basic Rod",
         "emoji": "🪵",
         "price": 0,
+        "max_durability": 50,
+        "repair_cost": 500,
         "desc": "Joran pemula. Sering dapat ikan murah/sampah.",
         "weights": {"trash": 40, "common": 50, "uncommon": 10, "rare": 0, "epic": 0, "mythic": 0},
     },
@@ -2442,6 +2460,8 @@ FISH_RODS = {
         "name": "Carbon Rod",
         "emoji": "🎣",
         "price": 35000,
+        "max_durability": 75,
+        "repair_cost": 5000,
         "desc": "Joran karbon ringan. Membuka peluang ikan Rare & Epic.",
         "weights": {"trash": 20, "common": 45, "uncommon": 25, "rare": 9, "epic": 1, "mythic": 0},
     },
@@ -2449,6 +2469,8 @@ FISH_RODS = {
         "name": "Pro Cyber Rod",
         "emoji": "⚡",
         "price": 125000,
+        "max_durability": 100,
+        "repair_cost": 18000,
         "desc": "Joran bertenaga tinggi. Bisa menangkap ikan Mythic langka!",
         "weights": {"trash": 5, "common": 25, "uncommon": 35, "rare": 22, "epic": 10, "mythic": 3},
     },
@@ -2456,6 +2478,8 @@ FISH_RODS = {
         "name": "Mythic Leviathan Rod",
         "emoji": "👑",
         "price": 450000,
+        "max_durability": 125,
+        "repair_cost": 65000,
         "desc": "Joran legendaris. Bebas sampah & peluang Mythic jauh lebih tinggi!",
         "weights": {"trash": 0, "common": 15, "uncommon": 30, "rare": 30, "epic": 17, "mythic": 8},
     },
@@ -2463,6 +2487,8 @@ FISH_RODS = {
         "name": "Celestial Abyss Rod",
         "emoji": "🌌",
         "price": 1000000,
+        "max_durability": 150,
+        "repair_cost": 140000,
         "desc": "Joran kosmik laut dalam. Peluang Epic & Mythic mengalir deras!",
         "weights": {"trash": 0, "common": 8, "uncommon": 24, "rare": 32, "epic": 23, "mythic": 13},
     },
@@ -2470,6 +2496,8 @@ FISH_RODS = {
         "name": "Quantum Aether Rod",
         "emoji": "🔱",
         "price": 2500000,
+        "max_durability": 180,
+        "repair_cost": 350000,
         "desc": "Joran puncak teknologi Aether! Peluang Mythic tertinggi di lautan.",
         "weights": {"trash": 0, "common": 4, "uncommon": 16, "rare": 32, "epic": 28, "mythic": 20},
     },
@@ -2965,7 +2993,7 @@ FISH_SHOP_ITEMS = {
     "bait_neon": {
         "name": "Umpan Neon (15x Lempar)",
         "emoji": "🪱",
-        "price": 2500,
+        "price": 12000,
         "uses": 15,
         "type": "bait",
         "desc": "Kurangi sampah 75% & naikkan peluang Uncommon/Rare selama 15x lempar.",
@@ -2973,7 +3001,7 @@ FISH_SHOP_ITEMS = {
     "bait_mythic": {
         "name": "Umpan Mythic (10x Lempar)",
         "emoji": "🌟",
-        "price": 12000,
+        "price": 60000,
         "uses": 10,
         "type": "bait",
         "desc": "Dongkrak peluang Rare (+60%), Epic (+100%) & Mythic (+140%)!",
@@ -2981,7 +3009,7 @@ FISH_SHOP_ITEMS = {
     "fish_xp_boost": {
         "name": "Fish XP Booster 2x (24 Jam)",
         "emoji": "✨",
-        "price": 6000,
+        "price": 30000,
         "hours": 24,
         "type": "xp",
         "desc": "Gandakan (2x) semua Fishing Skill XP dari !fish selama 24 jam.",
@@ -2989,7 +3017,7 @@ FISH_SHOP_ITEMS = {
     "fish_sell_license": {
         "name": "Lisensi Kolektor +15% (24 Jam)",
         "emoji": "📜",
-        "price": 8000,
+        "price": 45000,
         "hours": 24,
         "type": "sell",
         "desc": "Bonus +15% harga jual semua hasil pancing di Fish Market selama 24 jam.",
@@ -3209,8 +3237,14 @@ class _ShopSellFishButton(discord.ui.Button):
                     return await interaction.response.send_message(msg, ephemeral=True)
 
                 buffs = get_user_fish_buffs(interaction.user.id, db=db)
-                bonus_val = int(round(base_val * 0.15)) if buffs["sell_bonus_active"] else 0
-                total_val = base_val + bonus_val
+                if buffs["sell_bonus_active"]:
+                    tax_val = 0
+                    bonus_val = int(round(base_val * 0.15))
+                    total_val = base_val + bonus_val
+                else:
+                    tax_val = int(round(base_val * FISH_SELL_TAX_RATE))
+                    bonus_val = 0
+                    total_val = max(1, base_val - tax_val)
 
                 _ensure_econ_account_tx(db, uid, now_iso)
                 if self.common_only:
@@ -3231,7 +3265,12 @@ class _ShopSellFishButton(discord.ui.Button):
                     guild_id=gid, timestamp=now_iso
                 )
 
-        bonus_note = f" *(termasuk bonus Lisensi +15%: +{format_cash(bonus_val)})*" if bonus_val > 0 else ""
+        if bonus_val > 0:
+            bonus_note = f" *(Bebas Pajak + Bonus Lisensi +15%: +{format_cash(bonus_val)})*"
+        elif tax_val > 0:
+            bonus_note = f" *(Pajak Pasar -10%: -{format_cash(tax_val)})*"
+        else:
+            bonus_note = ""
         view: ShopCatalogView = self.view
         embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
         await interaction.response.edit_message(embed=embed, view=view)
@@ -3520,7 +3559,11 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         else:
             bag_val_str = "Tas ikan kosong. Ketik `!fish` untuk memancing!"
 
-        embed.add_field(name="🎒 Isi Tas Ikan Kamu", value=bag_val_str, inline=False)
+        embed.add_field(
+            name=f"🎒 Isi Tas Ikan Kamu ({fish_qty}/{FISH_BAG_CAPACITY})",
+            value=bag_val_str + f"\n🏛️ *Pajak jual Fish Market 10% (bebas pajak +15% jika pakai Lisensi Kolektor).*",
+            inline=False,
+        )
 
         from streak_emojis import get_fish_species_emoji
         by_rarity: dict[str, list[str]] = {}
