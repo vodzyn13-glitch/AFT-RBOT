@@ -5803,7 +5803,7 @@ HELP_CATEGORIES = [
     ]),
     ("economy", "💎 Economy, Saham & Quest", "Saldo AETH Cash, daily, work, spin, bank, transfer, saham dinamis, quest harian & kontrak mingguan.", [
         "balance", "daily", "work", "spin", "deposit", "withdraw", "send", "richest",
-        "quest", "contract", "badges", "stock", "trade", "gamestats", "transactions", "economy"
+        "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
         "fish", "museum", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
@@ -6686,7 +6686,7 @@ async def setprefix_command(ctx, prefix_baru: str = None):
         description=(
             f"{UI_DIVIDER}\n"
             f"Prefix baru untuk **{discord.utils.escape_markdown(ctx.guild.name)}**: `{new_pref}`\n\n"
-            f"Contoh pakai: `{new_pref}help`, `{new_pref}fish`, `{new_pref}museum`, `{new_pref}trade`\n"
+            f"Contoh pakai: `{new_pref}help`, `{new_pref}fish`, `{new_pref}museum`, `{new_pref}barter`\n"
             f"*(Mention bot atau Slash Command `/` tetap berfungsi normal)*\n"
             f"{UI_DIVIDER}"
         ),
@@ -6723,4 +6723,4 @@ async def global_server_blacklist_check(ctx):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+]
