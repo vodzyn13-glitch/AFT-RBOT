@@ -475,10 +475,12 @@ async def send_money(ctx, member: discord.Member, jumlah: str):
 
 @bot.command(name="richest", aliases=["rich", "topcash"])
 async def richest(ctx):
-    """Tampilkan 10 pengguna terkaya (Server & Global) dengan Podium 3D."""
+    """Tampilkan 10 pengguna terkaya di Server dengan Podium 3D."""
+    if ctx.guild is None:
+        return await ctx.send("Perintah `!richest` hanya dapat digunakan di dalam server.")
     from community import _build_leaderboard_payload, LeaderboardView
-    embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "cash", "global")
-    view = LeaderboardView(ctx.guild, "cash", "global")
+    embed, podium_file = await _build_leaderboard_payload(ctx.guild, ctx.author, "cash", "server")
+    view = LeaderboardView(ctx.guild, "cash", "server")
     if podium_file:
         return await ctx.send(embed=embed, file=podium_file, view=view)
     await ctx.send(embed=embed, view=view)
@@ -3136,8 +3138,11 @@ def _build_stock_top_embed(guild: discord.Guild = None) -> discord.Embed:
 
     lines = []
     rank = 0
+    dev_uid = int(OWNER_USER_ID)
     for r in rows:
         uid = int(r["user_id"])
+        if uid == dev_uid:
+            continue
         member = guild.get_member(uid) if guild else None
         if guild is not None and member is None:
             continue
@@ -3296,9 +3301,9 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
         weights["mythic"] = int(weights.get("mythic", 0) * 2.75) + 4
 
     if weights.get("legendary", 0) > 0:
-        leg_pct = int(rod["weights"].get("legendary", 1))
+        leg_pct = float(rod["weights"].get("legendary", 1.0))
         other_sum = sum(w for k, w in weights.items() if k != "legendary" and w > 0)
-        weights["legendary"] = max(1, round(other_sum * leg_pct / max(1, 100 - leg_pct)))
+        weights["legendary"] = max(0.01, other_sum * leg_pct / max(1.0, 100.0 - leg_pct))
 
     tiers = [k for k, w in weights.items() if w > 0]
     tier_weights = [weights[k] for k in tiers]
@@ -3498,19 +3503,19 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             bait_rem = fbuffs["bait_uses"]
             xp_mult = 2 if fbuffs["xp_boost_active"] else 1
 
-            # Cek peluang zonk & ikan lepas (joran harga jutaan jauh lebih stabil)
-            rod_miss_reduce_map = {"celestial": 0.04, "quantum": 0.06, "sovereign": 0.08}
-            rod_esc_mult_map = {"celestial": 0.60, "quantum": 0.45, "sovereign": 0.30}
-            bait_miss_reduce = 0.06 if used_bait == "bait_neon" else (0.10 if used_bait == "bait_mythic" else 0.0)
+            # Cek peluang zonk & ikan lepas (standar & seimbang di semua joran)
+            rod_miss_reduce_map = {"pro": 0.01, "mythic": 0.02, "celestial": 0.03, "quantum": 0.04, "sovereign": 0.05}
+            rod_esc_mult_map = {"mythic": 0.85, "celestial": 0.70, "quantum": 0.55, "sovereign": 0.40}
+            bait_miss_reduce = 0.02 if used_bait == "bait_neon" else (0.04 if used_bait == "bait_mythic" else 0.0)
             rod_miss_reduce = rod_miss_reduce_map.get(rod_key, 0.0)
-            miss_chance = max(0.04, 0.22 - min(0.06, (skill_level - 1) * 0.005) - bait_miss_reduce - rod_miss_reduce)
+            miss_chance = max(0.02, 0.08 - min(0.03, (skill_level - 1) * 0.003) - bait_miss_reduce - rod_miss_reduce)
             zonk_reason = None
             catch = None
             if SECURE_RNG.random() < miss_chance:
                 zonk_reason = "Kail ditarik arus kencang, tapi tidak ada ikan yang menyambar!"
             else:
                 catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
-                esc_map = {"rare": 0.10, "epic": 0.18, "mythic": 0.25, "legendary": 0.30}
+                esc_map = {"rare": 0.03, "epic": 0.05, "mythic": 0.08, "legendary": 0.10}
                 if catch["rarity"] in esc_map:
                     esc_chance = esc_map[catch["rarity"]] * rod_esc_mult_map.get(rod_key, 1.0) * (0.5 if used_bait else 1.0)
                     if SECURE_RNG.random() < esc_chance:
