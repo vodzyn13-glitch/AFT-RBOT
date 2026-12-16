@@ -133,6 +133,14 @@ class BalanceThemeSelect(discord.ui.Select):
         if interaction.user.id != self.owner_id:
             return await interaction.response.send_message("⛔ Hanya pemilik kartu yang dapat mengganti background ATM ini.", ephemeral=True)
         chosen = self.values[0]
+        req_wealth = int(ATM_CARD_THEMES.get(chosen, {}).get("min_wealth", 0))
+        if req_wealth > 0:
+            acc = get_econ_account(self.owner_id)
+            if int(acc.get("total", 0)) < req_wealth:
+                return await interaction.response.send_message(
+                    f"🔒 Tema **{ATM_CARD_THEMES[chosen]['name']}** terbuka jika Total Kekayaan mencapai **{format_cash(req_wealth)}**!",
+                    ephemeral=True,
+                )
         _set_user_atm_theme(self.owner_id, chosen)
         embed, file = await asyncio.to_thread(_build_balance_payload, interaction.user, chosen)
         new_view = BalanceCardView(self.owner_id, chosen)
@@ -3769,6 +3777,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     (uid, catch["key"], now_iso)
                 )
                 increment_weekly_contract(user.id, "fish_catches", 1, db=db)
+                add_season_xp(user.id, 15, db=db)
                 tourn_pts_gained = 0
                 guild_obj = getattr(target_ctx_or_interaction, "guild", None)
                 if guild_obj is not None:
@@ -5536,6 +5545,7 @@ async def rep_command(ctx, member: discord.Member = None, *, catatan: str = None
             total_rep = int(
                 db.execute("SELECT COUNT(*) FROM user_reputations WHERE target_user_id = ?", (target_id,)).fetchone()[0] or 0
             )
+            add_season_xp(ctx.author.id, 20, db=db)
     except sqlite3.IntegrityError:
         return await send_econ_error(
             ctx,
@@ -5637,6 +5647,12 @@ class BossRaidView(discord.ui.View):
             boss["hp"] = max(0, boss["hp"] - dmg)
             boss["damage"][uid] = boss["damage"].get(uid, 0) + dmg
             boss["names"][uid] = interaction.user.display_name
+            with get_db_immediate() as _bdb:
+                add_season_xp(uid, 25, db=_bdb)
+                if interaction.guild is not None:
+                    crow = _bdb.execute("SELECT clan_id FROM clan_members WHERE user_id = ? AND guild_id = ?", (str(uid), str(interaction.guild.id))).fetchone()
+                    if crow:
+                        _bdb.execute("UPDATE clans SET total_boss_dmg = total_boss_dmg + ? WHERE id = ?", (dmg, int(crow["clan_id"])))
 
             crit_txt = " 💥 **CRITICAL!**" if is_crit else ""
             act_txt = "🔮 Ultimate" if is_ult else "⚔️ Serangan"
@@ -5659,7 +5675,7 @@ class BossRaidView(discord.ui.View):
                 reward_lines = []
                 with get_db_immediate() as db:
                     for p_uid, p_dmg in sorted_dmg:
-                        share = max(1000, int(round(boss["pool"] * (p_dmg / total_dmg))))
+                        share = min(80000, max(1000, int(round(boss["pool"] * (p_dmg / total_dmg)))))
                         _ensure_econ_account_tx(db, str(p_uid), now_iso)
                         db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (share, now_iso, str(p_uid)))
                         acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (str(p_uid),)).fetchone()
@@ -5907,3 +5923,328 @@ async def process_fishing_tournaments():
             await ch.send(embed=emb)
         except Exception:
             pass
+
+
+
+# =========================================
+# CLAN SYSTEM, SEASON PASS & SERVER RECORDS
+# =========================================
+
+CLAN_CREATE_COST = 15000
+CLAN_MAX_MEMBERS = 15
+
+
+@bot.group(name="clan", aliases=["klan", "guild"], invoke_without_command=True)
+async def clan_group(ctx):
+    """Lihat info Clan kamu atau daftar command Clan: !clan"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Fitur Clan hanya tersedia di dalam server.")
+    gid = str(ctx.guild.id)
+    uid = str(ctx.author.id)
+
+    with get_db() as db:
+        cm = db.execute("SELECT clan_id, role FROM clan_members WHERE user_id = ? AND guild_id = ?", (uid, gid)).fetchone()
+        if not cm:
+            emb = make_econ_embed(
+                "🛡️ SISTEM CLAN SERVER",
+                (
+                    "Kamu belum tergabung dalam Clan di server ini.\n\n"
+                    f"• `!clan create <TAG> <Nama>` — Buat Clan baru (biaya **{format_cash(CLAN_CREATE_COST)}**, TAG 2–5 huruf)\n"
+                    "• `!clan join <TAG>` — Gabung Clan yang sudah ada\n"
+                    "• `!clan top` — Lihat peringkat Clan terkuat di server"
+                ),
+                color=ECON_COLOR_PRIMARY,
+            )
+            return await ctx.send(embed=emb)
+
+        clan = db.execute("SELECT * FROM clans WHERE id = ?", (int(cm["clan_id"]),)).fetchone()
+        members = db.execute("SELECT user_id, role FROM clan_members WHERE clan_id = ? ORDER BY role DESC", (int(cm["clan_id"]),)).fetchall()
+
+    mem_lines = []
+    for r in members[:15]:
+        m = ctx.guild.get_member(int(r["user_id"])) or bot.get_user(int(r["user_id"]))
+        mname = discord.utils.escape_markdown(m.display_name) if m else f"User #{r['user_id']}"
+        crown = "👑 " if r["role"] == "leader" else "• "
+        mem_lines.append(f"{crown}**{mname}**")
+
+    emb = make_econ_embed(
+        f"🛡️ CLAN [{clan['tag']}] {clan['name']}",
+        (
+            f"👑 Leader: <@{clan['owner_id']}>\n"
+            f"🏦 Brankas Clan: **{format_cash(int(clan['bank_balance']))}**\n"
+            f"⚔️ Total World Boss Damage: **{int(clan['total_boss_dmg']):,}**\n"
+            f"👥 Anggota (**{len(members)}/{CLAN_MAX_MEMBERS}**):\n" + "\n".join(mem_lines)
+        ),
+        color=ECON_COLOR_GOLD,
+    )
+    emb.set_footer(text="Gunakan !clan deposit <jumlah> untuk patungan Brankas Clan")
+    await ctx.send(embed=emb)
+
+
+@clan_group.command(name="create", aliases=["buat"])
+async def clan_create(ctx, tag: str = None, *, nama: str = None):
+    """Buat Clan baru: !clan create <TAG> <Nama Clan>"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Fitur Clan hanya tersedia di dalam server.")
+    if not tag or not nama:
+        return await send_econ_error(ctx, "Format: `!clan create <TAG> <Nama Clan>`\nContoh: `!clan create AETH Aether Vanguard`")
+
+    clean_tag = "".join(ch for ch in tag.upper() if ch.isalnum())
+    clean_name = " ".join(nama.split()).strip()[:28]
+    if len(clean_tag) < 2 or len(clean_tag) > 5:
+        return await send_econ_error(ctx, "TAG Clan harus 2–5 huruf/angka.")
+    if len(clean_name) < 3:
+        return await send_econ_error(ctx, "Nama Clan minimal 3 karakter.")
+
+    gid = str(ctx.guild.id)
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            if db.execute("SELECT 1 FROM clan_members WHERE user_id = ? AND guild_id = ?", (uid, gid)).fetchone():
+                return await send_econ_error(ctx, "Kamu sudah tergabung di sebuah Clan! Keluar dulu dengan `!clan leave`.")
+            if db.execute("SELECT 1 FROM clans WHERE guild_id = ? AND (UPPER(tag) = ? OR LOWER(name) = ?)", (gid, clean_tag, clean_name.lower())).fetchone():
+                return await send_econ_error(ctx, "TAG atau Nama Clan tersebut sudah dipakai di server ini.")
+
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            if int(acc["wallet"]) < CLAN_CREATE_COST:
+                return await send_econ_error(ctx, f"Saldo Wallet tidak cukup! Biaya buat Clan adalah **{format_cash(CLAN_CREATE_COST)}**.")
+
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (CLAN_CREATE_COST, now_iso, uid))
+            cur = db.execute(
+                "INSERT INTO clans (guild_id, name, tag, owner_id, bank_balance, total_boss_dmg, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)",
+                (gid, clean_name, clean_tag, uid, now_iso),
+            )
+            cid = int(cur.lastrowid)
+            db.execute(
+                "INSERT INTO clan_members (user_id, guild_id, clan_id, role, joined_at) VALUES (?, ?, ?, 'leader', ?)",
+                (uid, gid, cid, now_iso),
+            )
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(db, uid, "clan_create", -CLAN_CREATE_COST, int(new_acc["wallet"]), int(new_acc["bank"]), f"Buat Clan [{clean_tag}]", guild_id=gid, timestamp=now_iso)
+
+    await ctx.send(embed=make_econ_embed("🛡️ CLAN BERHASIL DIBUAT!", f"**[{clean_tag}] {clean_name}** kini resmi berdiri! Temanmu bisa gabung dengan `!clan join {clean_tag}`.", color=ECON_COLOR_ACCENT))
+
+
+@clan_group.command(name="join", aliases=["gabung"])
+async def clan_join(ctx, tag: str = None):
+    """Gabung Clan: !clan join <TAG>"""
+    if ctx.guild is None or not tag:
+        return await send_econ_error(ctx, "Format: `!clan join <TAG>`")
+    clean_tag = tag.strip().upper()
+    gid = str(ctx.guild.id)
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+
+    with get_db_immediate() as db:
+        if db.execute("SELECT 1 FROM clan_members WHERE user_id = ? AND guild_id = ?", (uid, gid)).fetchone():
+            return await send_econ_error(ctx, "Kamu sudah berada di sebuah Clan. Gunakan `!clan leave` dulu.")
+        clan = db.execute("SELECT * FROM clans WHERE guild_id = ? AND UPPER(tag) = ?", (gid, clean_tag)).fetchone()
+        if not clan:
+            return await send_econ_error(ctx, f"Clan dengan TAG `{clean_tag}` tidak ditemukan di server ini.")
+        cnt = int(db.execute("SELECT COUNT(*) FROM clan_members WHERE clan_id = ?", (int(clan["id"]),)).fetchone()[0] or 0)
+        if cnt >= CLAN_MAX_MEMBERS:
+            return await send_econ_error(ctx, f"Clan **[{clan['tag']}]** sudah penuh (`{cnt}/{CLAN_MAX_MEMBERS}`).")
+        db.execute("INSERT INTO clan_members (user_id, guild_id, clan_id, role, joined_at) VALUES (?, ?, ?, 'member', ?)", (uid, gid, int(clan["id"]), now_iso))
+
+    await ctx.send(embed=make_econ_embed("🛡️ BERGABUNG KE CLAN!", f"**{ctx.author.display_name}** resmi bergabung ke **[{clan['tag']}] {clan['name']}**!", color=ECON_COLOR_ACCENT))
+
+
+@clan_group.command(name="leave", aliases=["keluar"])
+async def clan_leave(ctx):
+    """Keluar dari Clan saat ini: !clan leave"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Hanya bisa digunakan di server.")
+    gid = str(ctx.guild.id)
+    uid = str(ctx.author.id)
+
+    with get_db_immediate() as db:
+        cm = db.execute("SELECT clan_id, role FROM clan_members WHERE user_id = ? AND guild_id = ?", (uid, gid)).fetchone()
+        if not cm:
+            return await send_econ_error(ctx, "Kamu belum tergabung di Clan mana pun.")
+        cid = int(cm["clan_id"])
+        db.execute("DELETE FROM clan_members WHERE user_id = ? AND guild_id = ?", (uid, gid))
+        rem = db.execute("SELECT user_id FROM clan_members WHERE clan_id = ? ORDER BY joined_at ASC LIMIT 1", (cid,)).fetchone()
+        if not rem:
+            db.execute("DELETE FROM clans WHERE id = ?", (cid,))
+            msg = "Kamu keluar dan Clan dibubarkan karena tidak ada anggota tersisa."
+        elif cm["role"] == "leader":
+            db.execute("UPDATE clan_members SET role = 'leader' WHERE user_id = ?", (rem["user_id"],))
+            db.execute("UPDATE clans SET owner_id = ? WHERE id = ?", (rem["user_id"], cid))
+            msg = f"Kamu keluar dari Clan. Kepemimpinan diserahkan ke <@{rem['user_id']}>."
+        else:
+            msg = "Kamu berhasil keluar dari Clan."
+
+    await ctx.send(embed=make_econ_embed("🚪 KELUAR CLAN", msg, color=ECON_COLOR_DARK))
+
+
+@clan_group.command(name="deposit", aliases=["dep", "setor"])
+async def clan_deposit(ctx, jumlah: int = None):
+    """Setor AETH Cash ke Brankas Clan: !clan deposit <jumlah>"""
+    if ctx.guild is None or jumlah is None or jumlah <= 0:
+        return await send_econ_error(ctx, "Format: `!clan deposit <jumlah>`")
+    if jumlah > 80000:
+        return await send_econ_error(ctx, "Maksimal setor Brankas Clan per transaksi adalah **80.000 AETH**.")
+
+    gid = str(ctx.guild.id)
+    uid = str(ctx.author.id)
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            cm = db.execute("SELECT clan_id FROM clan_members WHERE user_id = ? AND guild_id = ?", (uid, gid)).fetchone()
+            if not cm:
+                return await send_econ_error(ctx, "Kamu belum bergabung ke Clan mana pun.")
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            if int(acc["wallet"]) < jumlah:
+                return await send_econ_error(ctx, f"Saldo Wallet tidak cukup (Wallet: **{format_cash(int(acc['wallet']))}**).")
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (jumlah, now_iso, uid))
+            db.execute("UPDATE clans SET bank_balance = bank_balance + ? WHERE id = ?", (jumlah, int(cm["clan_id"])))
+            c_row = db.execute("SELECT tag, name, bank_balance FROM clans WHERE id = ?", (int(cm["clan_id"]),)).fetchone()
+            new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(db, uid, "clan_deposit", -jumlah, int(new_acc["wallet"]), int(new_acc["bank"]), f"Setor Brankas [{c_row['tag']}]", guild_id=gid, timestamp=now_iso)
+
+    await ctx.send(embed=make_econ_embed("🏦 SETOR BRANKAS CLAN", f"**{ctx.author.display_name}** menyetor **{format_cash(jumlah)}** ke **[{c_row['tag']}] {c_row['name']}**.\nTotal Brankas: **{format_cash(int(c_row['bank_balance']))}**", color=ECON_COLOR_ACCENT))
+
+
+@clan_group.command(name="top", aliases=["lb", "leaderboard"])
+async def clan_top(ctx):
+    """Lihat peringkat Clan terkuat di server: !clan top"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Hanya bisa digunakan di server.")
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT tag, name, bank_balance, total_boss_dmg FROM clans WHERE guild_id = ? ORDER BY (bank_balance + total_boss_dmg) DESC LIMIT 10",
+            (str(ctx.guild.id),),
+        ).fetchall()
+    if not rows:
+        return await ctx.send(embed=make_econ_embed("🏆 TOP CLAN SERVER", "Belum ada Clan yang terbentuk di server ini.", color=ECON_COLOR_PRIMARY))
+    lines = [
+        f"`#{idx}` **[{r['tag']}] {discord.utils.escape_markdown(r['name'])}** — 🏦 {format_cash(int(r['bank_balance']))} • ⚔️ {int(r['total_boss_dmg']):,} DMG"
+        for idx, r in enumerate(rows, 1)
+    ]
+    await ctx.send(embed=make_econ_embed("🏆 LEADERBOARD CLAN SERVER", "\n".join(lines), color=ECON_COLOR_GOLD))
+
+
+@bot.group(name="pass", aliases=["seasonpass", "battlepass"], invoke_without_command=True)
+async def pass_group(ctx):
+    """Lihat progres & hadiah Season Pass Bulanan: !pass"""
+    uid = str(ctx.author.id)
+    skey = get_current_season_key()
+    with get_db() as db:
+        row = db.execute("SELECT xp, claimed_tier FROM season_pass_progress WHERE user_id = ? AND season_key = ?", (uid, skey)).fetchone()
+    xp = int(row["xp"]) if row else 0
+    claimed = int(row["claimed_tier"]) if row else 0
+    cur_tier = min(20, xp // SEASON_XP_PER_TIER)
+    rem_xp = xp % SEASON_XP_PER_TIER
+
+    unclaimed = [t for t in SEASON_PASS_TIERS if claimed < t["tier"] <= cur_tier]
+    next_tiers = [t for t in SEASON_PASS_TIERS if t["tier"] > cur_tier][:5]
+    next_txt = "\n".join(f"• **Tier {t['tier']}** (`{t['tier'] * SEASON_XP_PER_TIER} XP`): {t['label']}" for t in next_tiers) or "🎉 Semua 20 Tier Season ini sudah terbuka!"
+
+    emb = make_econ_embed(
+        f"🎫 SEASON PASS • EDISI {skey}",
+        (
+            f"⭐ Tier Saat Ini: **{cur_tier}/20** (`{xp}` Total XP • `{rem_xp}/{SEASON_XP_PER_TIER} XP` ke tier berikut)\n"
+            f"🎁 Hadiah Belum Diklaim: **{len(unclaimed)} Tier**\n\n"
+            f"📋 **Hadiah Tier Berikutnya:**\n{next_txt}\n\n"
+            "💡 *Dapat Season XP dari `!fish`, `!boss`, `!rep`, `!work`, & `!daily`! Ketik `!pass claim` untuk klaim.*"
+        ),
+        color=ECON_COLOR_GOLD,
+    )
+    await ctx.send(embed=emb)
+
+
+@pass_group.command(name="claim", aliases=["klaim"])
+async def pass_claim(ctx):
+    """Klaim hadiah Season Pass yang sudah terbuka: !pass claim"""
+    uid = str(ctx.author.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
+    skey = get_current_season_key()
+    now_iso = now_utc().isoformat()
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            row = db.execute("SELECT xp, claimed_tier FROM season_pass_progress WHERE user_id = ? AND season_key = ?", (uid, skey)).fetchone()
+            xp = int(row["xp"]) if row else 0
+            claimed = int(row["claimed_tier"]) if row else 0
+            cur_tier = min(20, xp // SEASON_XP_PER_TIER)
+            to_claim = [t for t in SEASON_PASS_TIERS if claimed < t["tier"] <= cur_tier]
+            if not to_claim:
+                return await send_econ_error(ctx, f"Belum ada tier baru untuk diklaim (Tier saat ini: **{cur_tier}/20**, sudah diklaim: **{claimed}**).")
+
+            total_cash = 0
+            extra_items = []
+            for t in to_claim:
+                if t["type"] == "cash":
+                    total_cash += int(t["amount"])
+                elif t["type"] in ("bait_neon", "bait_mythic"):
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET
+                            bait_key = excluded.bait_key,
+                            bait_uses = fish_shop_buffs.bait_uses + excluded.bait_uses,
+                            updated_at = excluded.updated_at""",
+                        (uid, t["type"], int(t["amount"]), now_iso),
+                    )
+                    extra_items.append(t["label"])
+                elif t["type"] == "xp_boost":
+                    exp_iso = (now_utc() + timedelta(hours=int(t["amount"]))).isoformat()
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, xp_boost_until, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET
+                            xp_boost_until = excluded.xp_boost_until,
+                            updated_at = excluded.updated_at""",
+                        (uid, exp_iso, now_iso),
+                    )
+                    extra_items.append(t["label"])
+
+            if total_cash > 0:
+                _ensure_econ_account_tx(db, uid, now_iso)
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (total_cash, now_iso, uid))
+                acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(db, uid, "season_pass", total_cash, int(acc_r["wallet"]), int(acc_r["bank"]), f"Season Pass Tier {claimed + 1}-{cur_tier}", guild_id=gid, timestamp=now_iso)
+
+            db.execute("UPDATE season_pass_progress SET claimed_tier = ?, updated_at = ? WHERE user_id = ? AND season_key = ?", (cur_tier, now_iso, uid, skey))
+
+    lines = [f"• Cash: **+{format_cash(total_cash)}**"] if total_cash > 0 else []
+    lines.extend(f"• {lbl}" for lbl in extra_items)
+    await ctx.send(embed=make_econ_embed(f"🎁 KLAIM SEASON PASS TIER {cur_tier}!", "\n".join(lines), color=ECON_COLOR_ACCENT))
+
+
+@bot.command(name="records", aliases=["rekor", "halloffame"])
+async def records_command(ctx):
+    """Lihat Papan Rekor Tertinggi di Server: !records"""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Papan rekor hanya tersedia di dalam server.")
+    gid = str(ctx.guild.id)
+
+    with get_db() as db:
+        top_rich = db.execute("SELECT user_id, (wallet + bank) AS tot FROM economy_accounts ORDER BY tot DESC LIMIT 1").fetchone()
+        top_rep = db.execute("SELECT target_user_id, COUNT(*) AS cnt FROM user_reputations GROUP BY target_user_id ORDER BY cnt DESC LIMIT 1").fetchone()
+        top_tourn = db.execute("SELECT user_id, wins FROM user_tournament_wins ORDER BY wins DESC LIMIT 1").fetchone()
+        top_mus = db.execute("SELECT target_user_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY target_user_id ORDER BY cnt DESC LIMIT 1").fetchone()
+        top_stk = db.execute("SELECT user1_id, user2_id, best_streak FROM pair_streaks WHERE guild_id = ? ORDER BY best_streak DESC LIMIT 1", (gid,)).fetchone()
+        top_clan = db.execute("SELECT tag, name, (bank_balance + total_boss_dmg) AS score FROM clans WHERE guild_id = ? ORDER BY score DESC LIMIT 1", (gid,)).fetchone()
+
+    def _fmt(uid_str):
+        if not uid_str:
+            return "-"
+        m = ctx.guild.get_member(int(uid_str)) or bot.get_user(int(uid_str))
+        return discord.utils.escape_markdown(m.display_name) if m else f"User #{uid_str}"
+
+    lines = [
+        f"💎 **Sultan Terkaya:** {_fmt(top_rich['user_id']) if top_rich else '-'} ({format_cash(int(top_rich['tot'])) if top_rich else '0'})",
+        f"⭐ **Reputasi Tertinggi:** {_fmt(top_rep['target_user_id']) if top_rep else '-'} (`+{int(top_rep['cnt'])}` rep)" if top_rep else "⭐ **Reputasi Tertinggi:** Belum ada",
+        f"🏆 **Raja Turnamen Mancing:** {_fmt(top_tourn['user_id']) if top_tourn else '-'} (`{int(top_tourn['wins'])}x` juara)" if top_tourn else "🏆 **Raja Turnamen Mancing:** Belum ada",
+        f"🏛️ **Museum Terfavorit:** {_fmt(top_mus['target_user_id']) if top_mus else '-'} (`{int(top_mus['cnt'])}` likes)" if top_mus else "🏛️ **Museum Terfavorit:** Belum ada",
+        f"🔥 **Rekor Streak:** {_fmt(top_stk['user1_id'])} & {_fmt(top_stk['user2_id'])} (`{int(top_stk['best_streak'])} hari`)" if top_stk else "🔥 **Rekor Streak:** Belum ada",
+        f"🛡️ **Clan Terkuat:** **[{top_clan['tag']}] {discord.utils.escape_markdown(top_clan['name'])}**" if top_clan else "🛡️ **Clan Terkuat:** Belum ada",
+    ]
+    emb = make_econ_embed(f"🏅 PAPAN REKOR SERVER • {ctx.guild.name}", "\n".join(lines), color=ECON_COLOR_GOLD)
+    await ctx.send(embed=emb)
