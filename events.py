@@ -765,12 +765,22 @@ async def on_ready_sync_streak_emojis():
     await sync_streak_application_emojis(bot)
 
 
+_last_stock_broadcast_at = None
+
+
 @tasks.loop(minutes=10)
 async def process_stock_market():
+    global _last_stock_broadcast_at
     try:
         alerts = update_stock_market_prices(force=False)
         if not alerts:
             return
+
+        now = now_utc()
+        if _last_stock_broadcast_at is not None and (now - _last_stock_broadcast_at) < timedelta(hours=STOCK_ALERT_COOLDOWN_HOURS):
+            return
+        top_alert = max(alerts, key=lambda a: abs(float(a["pct"])))
+        alerts = [top_alert]
 
         from streak_emojis import get_stock_trend_emoji, render_stock_market_gif
         from economy_games import fetch_stock_market_data
@@ -831,6 +841,7 @@ async def process_stock_market():
                     await ch.send(embed=embed, file=file)
                 except Exception as send_err:
                     logger.warning(f"Stock broadcast failed for guild {gid} ch {ch_id}: {send_err}")
+            _last_stock_broadcast_at = now
     except Exception as exc:
         logger.warning(f"process_stock_market error: {exc}")
 
