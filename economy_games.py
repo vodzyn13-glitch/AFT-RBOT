@@ -3496,14 +3496,9 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                                 embed=make_spam_lock_embed(lock_sec, strikes_hit=True),
                                 ephemeral=True,
                             )
-                        warn_note = (
-                            f"\n\n⚠️ *Peringatan Anti-Spam: `{strikes}/{SPAM_LOCK_THRESHOLD}` "
-                            "(20x klik saat cooldown = kunci akses 5 menit)*"
-                            if strikes > 0 else ""
-                        )
                         cd_embed = make_econ_embed(
                             "⏳ COOLDOWN MEMANCING",
-                            f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.{warn_note}",
+                            f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
                             color=ECON_COLOR_DARK,
                         )
                         return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
@@ -3796,7 +3791,7 @@ class FishView(discord.ui.View):
             if (now_m - _FISH_TOUCH_WARNED.get(uid, 0.0)) >= 2.0:
                 _FISH_TOUCH_WARNED[uid] = now_m
                 await interaction.response.send_message(
-                    f"⏳ Tahan sebentar! Jangan spam klik tombol mancing. *(Peringatan `{strikes}/{SPAM_LOCK_THRESHOLD}`)*",
+                    "⏳ Tahan sebentar! Jangan spam klik tombol mancing.",
                     ephemeral=True,
                 )
             else:
