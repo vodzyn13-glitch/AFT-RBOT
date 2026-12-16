@@ -175,6 +175,26 @@ def setup_slash_commands(bot_instance: commands.Bot):
         return
     tree._aetherbot_slash_registered = True
 
+    async def _global_slash_interaction_check(interaction: discord.Interaction) -> bool:
+        if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
+            except discord.HTTPException:
+                pass
+            return False
+        if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
+            info = get_server_blacklist_info(interaction.guild_id)
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+            except discord.HTTPException:
+                pass
+            return False
+        return True
+
+    tree.interaction_check = _global_slash_interaction_check
+
     # =========================================
     # CORE, HELP & PROFILE
     # =========================================
@@ -998,6 +1018,10 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @fish_group.command(name="sell", description="Jual seluruh hasil pancing di tas ke Shop")
     async def slash_fish_sell(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "fish sell")
+
+    @fish_group.command(name="repair", description="Perbaiki durability joran pancing yang aus/rusak")
+    async def slash_fish_repair(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "fish repair")
 
     tree.add_command(fish_group)
 
