@@ -831,7 +831,7 @@ async def _finalize_close_ticket(guild: discord.Guild, channel: discord.TextChan
                     f"Server   : {guild.name}",
                     f"Channel  : #{channel.name}",
                     f"Opener   : {t_row['opener_id']}",
-                    f"Claimed  : {t_row.get('claimed_by') or '-'}",
+                    f"Claimed  : {(t_row['claimed_by'] if 'claimed_by' in t_row.keys() else None) or '-'}",
                     f"ClosedBy : {closer} ({closer.id})",
                     "=" * 48,
                     ""
