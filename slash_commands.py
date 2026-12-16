@@ -1069,4 +1069,19 @@ def setup_slash_commands(bot_instance: commands.Bot):
 
     tree.add_command(fish_group)
 
+    @tree.command(name="setprefix", description="Atur custom prefix bot untuk server ini (Admin/Dev)")
+    @app_commands.describe(prefix_baru="Prefix baru 1-5 karakter (atau 'reset' untuk kembali ke '!')")
+    async def slash_setprefix(interaction: discord.Interaction, prefix_baru: str | None = None):
+        await _run_prefix_command(interaction, "setprefix", prefix_baru)
+
+    @tree.command(name="museum", description="Lihat & kelola Museum Pribadi koleksi ikan langka")
+    @app_commands.describe(member="Member yang museumnya ingin dilihat (opsional)")
+    async def slash_museum(interaction: discord.Interaction, member: discord.Member | None = None):
+        await _run_prefix_command(interaction, "museum", member)
+
+    @tree.command(name="trade", description="Ajak member lain untuk trade Cash, Ikan, atau Item Shop")
+    @app_commands.describe(member="Member yang ingin diajak trade")
+    async def slash_trade(interaction: discord.Interaction, member: discord.Member):
+        await _run_prefix_command(interaction, "trade", member)
+
     logger.info("Slash commands registered onto bot.tree")
