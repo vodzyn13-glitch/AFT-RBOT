@@ -1696,7 +1696,7 @@ def render_universal_podium_gif_sync(
         (1, 148, 266, 198, "2", (155, 165, 185), (185, 195, 215)),
         (0, W // 2, 232, 214, "1", (215, 175, 75), (255, 210, 75)),
         (2, W - 148, 282, 198, "3", (175, 105, 65), (215, 130, 80)),
-]
+    ]
 
     badge_spots = []
     for entry_idx, cx, by, bw, num_str, num_col, top_col in slots:
@@ -1722,7 +1722,7 @@ def render_universal_podium_gif_sync(
         av_s = 54 if entry_idx == 0 else 46
         av_y = by - 136 if entry_idx == 0 else by - 126
 
-        if mode == "couple":
+        if mode in ("couple", "streak"):
             av_s = 48 if entry_idx == 0 else 42
             overlap = 8
             av1_x = cx - av_s + overlap // 2
@@ -1840,7 +1840,7 @@ async def build_universal_podium_file(
 
     for idx, item in enumerate(items[:10], start=1):
         if idx <= 3:
-            if mode == "couple":
+            if mode in ("couple", "streak"):
                 n1, av1 = await _read_user_av(item["u1_id"])
                 n2, av2 = await _read_user_av(item["u2_id"])
                 podium_entries.append({
