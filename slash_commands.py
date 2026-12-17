@@ -725,26 +725,6 @@ def setup_slash_commands(bot_instance: commands.Bot):
 
     tree.add_command(voicerole_group)
 
-    econadmin_group = app_commands.Group(
-        name="econadmin",
-        description="[Admin] Kelola saldo AETH Cash member",
-        default_permissions=discord.Permissions(administrator=True),
-    )
-
-    @econadmin_group.command(name="addmoney", description="Tambah AETH Cash ke wallet member")
-    async def slash_ea_add(interaction: discord.Interaction, member: discord.Member, jumlah: str):
-        await _run_prefix_command(interaction, "econadmin addmoney", member, jumlah)
-
-    @econadmin_group.command(name="removemoney", description="Kurangi AETH Cash dari wallet member")
-    async def slash_ea_rem(interaction: discord.Interaction, member: discord.Member, jumlah: str):
-        await _run_prefix_command(interaction, "econadmin removemoney", member, jumlah)
-
-    @econadmin_group.command(name="setbalance", description="Set saldo wallet member ke angka tertentu")
-    async def slash_ea_set(interaction: discord.Interaction, member: discord.Member, jumlah: str):
-        await _run_prefix_command(interaction, "econadmin setbalance", member, jumlah)
-
-    tree.add_command(econadmin_group)
-
     lr_group = app_commands.Group(
         name="levelreward",
         description="[Admin] Atur hadiah role otomatis berdasarkan level",
@@ -1207,5 +1187,9 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="records", description="Lihat Papan Rekor tertinggi di server")
     async def slash_records(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "records")
+
+    @tree.command(name="title", description="Lihat & pasang Gelar (Title) dari pencapaianmu ke !profile & Kartu ATM")
+    async def slash_title(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "title")
 
     logger.info("Slash commands registered onto bot.tree")
