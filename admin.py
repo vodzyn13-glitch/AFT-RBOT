@@ -4215,3 +4215,82 @@ async def devprivacy_command(ctx, mode: str = "status"):
         return await ctx.send(embed=make_econ_embed("🔓 DEV PRIVACY: OFF", "Data akunmu sekarang dapat dilihat seperti member biasa.", ECON_COLOR_DARK))
     status_txt = "🟢 **AKTIF (Privat)**" if is_dev_privacy_enabled() else "⚪ **NONAKTIF (Publik)**"
     await ctx.send(embed=make_econ_embed("🔒 STATUS DEV PRIVACY", f"Mode saat ini: {status_txt}\nGunakan `!devprivacy on` atau `!devprivacy off`.", ECON_COLOR_PRIMARY))
+
+
+@bot.command(name="spawnfish", aliases=["devfish", "addfish"], hidden=True)
+@is_developer()
+async def spawnfish_command(ctx, fish_query: str = None, qty: int = 1):
+    """[DEV] Spawn ikan langsung ke tas pribadi Developer (fish_inventory)."""
+    if not fish_query:
+        # Tampilkan daftar singkat key ikan berdasarkan rarity
+        by_rar: dict[str, list[str]] = {}
+        for fk, sp in sorted(FISH_SPECIES.items(), key=lambda kv: (kv[1].get("price", 0), kv[0]), reverse=True):
+            rar = str(sp.get("rarity", "common")).upper()
+            by_rar.setdefault(rar, []).append(f"`{fk}`")
+        lines = []
+        for rar in ("LEGENDARY", "MYTHIC", "EPIC", "RARE", "UNCOMMON", "COMMON", "TRASH"):
+            if rar in by_rar:
+                lines.append(f"**{rar}:** " + ", ".join(by_rar[rar]))
+        for rar, vals in by_rar.items():
+            if rar not in ("LEGENDARY", "MYTHIC", "EPIC", "RARE", "UNCOMMON", "COMMON", "TRASH"):
+                lines.append(f"**{rar}:** " + ", ".join(vals))
+        desc = (
+            "Format: `!spawnfish <key/nama> [jumlah]` (default `1`, maks `999`)\n"
+            "Contoh: `!spawnfish golden_kraken 2`\n\n"
+            + "\n".join(lines)
+        )
+        return await ctx.send(embed=make_econ_embed("🛠️ DEV SPAWN FISH", desc[:4000], ECON_COLOR_PRIMARY))
+
+    q_low = str(fish_query).strip().lower()
+    matched_key = None
+    if q_low in FISH_SPECIES:
+        matched_key = q_low
+    else:
+        for fk, sp in FISH_SPECIES.items():
+            nm = str(sp.get("name", "")).lower()
+            if q_low == nm or q_low in fk.lower() or q_low in nm:
+                matched_key = fk
+                break
+
+    if not matched_key:
+        return await send_econ_error(
+            ctx,
+            f"Ikan `{fish_query}` tidak ditemukan. Ketik `!spawnfish` untuk melihat daftar key ikan.",
+        )
+
+    try:
+        amount = int(qty)
+    except Exception:
+        amount = 1
+    if amount < 1 or amount > 999:
+        return await send_econ_error(ctx, "Jumlah spawn harus di antara **1** sampai **999**.")
+
+    sp = FISH_SPECIES[matched_key]
+    uid = str(ctx.author.id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(user_id, fish_key) DO UPDATE SET
+                   qty = fish_inventory.qty + excluded.qty,
+                   updated_at = excluded.updated_at""",
+            (uid, matched_key, amount, now_iso),
+        )
+        row = db.execute(
+            "SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?",
+            (uid, matched_key),
+        ).fetchone()
+        new_qty = int(row["qty"] if row else amount)
+
+    val_total = int(sp.get("price", 0)) * amount
+    emo = sp.get("emoji", "🐟")
+    rar_lbl = str(sp.get("rarity", "common")).upper()
+    desc = (
+        f"Berhasil spawn **{amount}x {emo} {sp['name']}** (`{matched_key}`) ke tas pribadimu.\n\n"
+        f"🏷️ **Rarity:** `{rar_lbl}`\n"
+        f"📦 **Total di Tas:** `{new_qty}x`\n"
+        f"💰 **Estimasi Nilai Spawn:** `{val_total:,} AETH`\n"
+        f"ℹ️ Cek di `!fish bag` atau pindahkan ke museum seperti biasa."
+    )
+    await ctx.send(embed=make_econ_embed("🛠️ DEV FISH SPAWNED", desc, ECON_COLOR_ACCENT))
