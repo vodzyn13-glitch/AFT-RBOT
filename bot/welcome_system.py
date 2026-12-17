@@ -23,6 +23,9 @@ def db():
 
 
 def init_welcome_db():
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     with db() as con:
         con.execute("""
             CREATE TABLE IF NOT EXISTS welcome_settings (
@@ -475,6 +478,13 @@ class WelcomeSystem(commands.Cog):
             )
 
     async def send_member_card(self, member, welcome):
+        try:
+            from core import is_server_blacklisted
+            if is_server_blacklisted(member.guild.id):
+                return
+        except Exception:
+            pass
+
         settings = get_settings(member.guild.id)
 
         enabled_key = "welcome_enabled" if welcome else "goodbye_enabled"
