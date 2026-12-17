@@ -90,11 +90,14 @@ async def profile(ctx, member: discord.Member = None):
         return await ctx.send("Perintah ini hanya bisa digunakan di server.")
 
     member = member or ctx.author
+    if is_dev_private(ctx.author, member):
+        return await send_dev_private_notice(ctx)
     ensure_member(member.id)
     total = get_voice_total(member.id, ctx.guild.id)
     level = calculate_level(total)
 
     title_item = get_active_shop_item(ctx.guild.id, member.id, "profile_title")
+    eq_title = get_user_equipped_title(member.id)
     title_line = ""
     clean_title = ""
     if title_item and title_item["custom_value"]:
@@ -104,6 +107,11 @@ async def profile(ctx, member: discord.Member = None):
                 title_line = f"\n🏷️ Title: **{discord.utils.escape_markdown(clean_title)}**"
         except Exception:
             pass
+    if not clean_title and eq_title:
+        clean_title = eq_title["label"]
+        title_line = f"\n{eq_title['emoji']} Gelar: **{discord.utils.escape_markdown(eq_title['label'])}**"
+    elif eq_title and clean_title != eq_title["label"]:
+        title_line += f" • {eq_title['emoji']} *{discord.utils.escape_markdown(eq_title['label'])}*"
 
     with get_db() as db:
         mar_row = db.execute("SELECT partner_id, married_at, ring_key FROM marriages WHERE user_id = ?", (str(member.id),)).fetchone()
@@ -255,6 +263,117 @@ def _build_leaderboard_embed(
         )
         embed.add_field(name=f"◈ Total Kekayaanmu ({scope_tag})", value=f"**{format_cash(author_total)}**{rank_txt}", inline=False)
         embed.set_footer(text=f"ΛΞTHERBØT • {scope_tag} CASH LEADERBOARD")
+        return embed
+
+    if tab == "clan":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT c.id, c.tag, c.name, c.bank_balance,
+                (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id) AS m_cnt
+                FROM clans c WHERE c.guild_id = ?
+                ORDER BY c.bank_balance DESC, m_cnt DESC LIMIT 10""",
+                (str(guild.id) if guild else "",),
+            ).fetchall()
+        if not rows:
+            return make_econ_embed(
+                f"🛡️ LEADERBOARD {scope_icon} {scope_tag} • CLAN",
+                "Belum ada Clan yang terdaftar di server ini. Buat dengan `!clan create <TAG> <Nama>`.",
+                ECON_COLOR_PRIMARY,
+            )
+        lines = []
+        for idx, r in enumerate(rows, start=1):
+            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+            lines.append(
+                f"{rank_icon} **[{discord.utils.escape_markdown(r['tag'])}] {discord.utils.escape_markdown(r['name'])}**\n"
+                f"　└ Kas: **{format_cash(int(r['bank_balance'] or 0))}** • Anggota: **{int(r['m_cnt'] or 0)}**"
+            )
+        embed = make_econ_embed(
+            f"🛡️ LEADERBOARD {scope_icon} {scope_tag} • TOP 10 CLAN",
+            "\n\n".join(lines),
+            ECON_COLOR_PRIMARY,
+        )
+        embed.set_footer(text=f"ΛΞTHERBØT • {scope_tag} CLAN LEADERBOARD")
+        return embed
+
+    if tab == "museum":
+        with get_db() as db:
+            rows = db.execute(
+                "SELECT user_id, fish_key, qty FROM user_fish_museum WHERE qty > 0"
+            ).fetchall()
+            like_rows = db.execute(
+                "SELECT owner_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY owner_id"
+            ).fetchall()
+        likes_map = {str(r["owner_id"]): int(r["cnt"] or 0) for r in like_rows}
+        stats: dict[int, dict] = {}
+        for r in rows:
+            uid = int(r["user_id"])
+            if uid == dev_uid:
+                continue
+            if is_server and guild.get_member(uid) is None:
+                continue
+            fk = r["fish_key"]
+            q = int(r["qty"] or 0)
+            price = int(FISH_SPECIES.get(fk, {}).get("price", 0))
+            st = stats.setdefault(uid, {"val": 0, "qty": 0, "likes": likes_map.get(str(uid), 0)})
+            st["val"] += price * q
+            st["qty"] += q
+        ranking = sorted(stats.items(), key=lambda kv: (kv[1]["val"], kv[1]["likes"], kv[1]["qty"]), reverse=True)
+        if not ranking:
+            return make_econ_embed(
+                f"🏛️ LEADERBOARD {scope_icon} {scope_tag} • MUSEUM IKAN",
+                "Belum ada koleksi ikan di Museum server ini. Pajang ikan dengan `!museum add <ikan>`.",
+                ECON_COLOR_PRIMARY,
+            )
+        lines = []
+        for idx, (uid, st) in enumerate(ranking[:10], start=1):
+            name = _resolve_lb_user_name(guild, uid)
+            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+            lines.append(
+                f"{rank_icon} **{name}** — **{format_cash(st['val'])}**\n"
+                f"　└ Koleksi: **{st['qty']} ikan** • Likes: **❤️ {st['likes']}**"
+            )
+        author_rank = next((i for i, (u, _) in enumerate(ranking, 1) if u == author.id), None)
+        embed = make_econ_embed(
+            f"🏛️ LEADERBOARD {scope_icon} {scope_tag} • TOP 10 MUSEUM",
+            "\n\n".join(lines),
+            ECON_COLOR_PRIMARY,
+        )
+        if author_rank:
+            embed.add_field(name="◈ Peringkat Museummu", value=f"Rank **#{author_rank}** • **{format_cash(stats[author.id]['val'])}**", inline=False)
+        embed.set_footer(text=f"ΛΞTHERBØT • {scope_tag} MUSEUM LEADERBOARD")
+        return embed
+
+    if tab == "streak":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT user1_id, user2_id, streak_count, freeze_count
+                FROM pair_streaks WHERE guild_id = ? AND streak_count > 0
+                ORDER BY streak_count DESC LIMIT 10""",
+                (str(guild.id) if guild else "",),
+            ).fetchall()
+        if not rows:
+            return make_econ_embed(
+                f"🔥 LEADERBOARD {scope_icon} {scope_tag} • PAIR STREAK",
+                "Belum ada Pair Streak aktif di server ini.",
+                ECON_COLOR_PRIMARY,
+            )
+        lines = []
+        for idx, r in enumerate(rows, start=1):
+            u1, u2 = int(r["user1_id"]), int(r["user2_id"])
+            n1 = _resolve_lb_user_name(guild, u1)[:14]
+            n2 = _resolve_lb_user_name(guild, u2)[:14]
+            cnt = int(r["streak_count"] or 0)
+            rank_icon = medals[idx - 1] if idx <= 3 else f"`#{idx}`"
+            lines.append(
+                f"{rank_icon} **{n1}** × **{n2}** — **{cnt} hari**\n"
+                f"　└ Freeze tersisa: **🧊 {int(r['freeze_count'] or 0)}**"
+            )
+        embed = make_econ_embed(
+            f"🔥 LEADERBOARD {scope_icon} {scope_tag} • TOP 10 STREAK",
+            "\n\n".join(lines),
+            ECON_COLOR_PRIMARY,
+        )
+        embed.set_footer(text=f"ΛΞTHERBØT • {scope_tag} STREAK LEADERBOARD")
         return embed
 
     if tab == "couple":
@@ -415,6 +534,99 @@ async def _build_leaderboard_payload(
                 "color": (55, 210, 140),
             })
 
+    elif tab == "clan":
+        title = "Top Clan"
+        accent = (129, 140, 248)
+        highest_label = "TOP CLAN KAS"
+        your_rank_label = "YOUR CLAN"
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT c.id, c.tag, c.name, c.bank_balance,
+                (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id) AS m_cnt
+                FROM clans c WHERE c.guild_id = ?
+                ORDER BY c.bank_balance DESC, m_cnt DESC LIMIT 10""",
+                (str(guild.id) if guild else "",),
+            ).fetchall()
+            my_clan = db.execute("SELECT clan_id FROM clan_members WHERE user_id = ? AND guild_id = ?", (str(author.id), str(guild.id) if guild else "")).fetchone()
+        my_cid = int(my_clan["clan_id"]) if my_clan else None
+        rk = next((i for i, r in enumerate(rows, 1) if my_cid and int(r["id"]) == my_cid), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if rows:
+            highest_text = _compact_num(int(rows[0]["bank_balance"] or 0))
+        for r in rows[:10]:
+            bal = int(r["bank_balance"] or 0)
+            items.append({
+                "uid": int(r["id"]),
+                "label": f"[{r['tag']}] {r['name']}"[:20],
+                "val_text": _compact_num(bal),
+                "meta": f"{int(r['m_cnt'] or 0)} ANGGOTA",
+                "color": (129, 140, 248),
+            })
+
+    elif tab == "museum":
+        title = "Top Museum"
+        accent = (192, 132, 252)
+        highest_label = "TOP MUSEUM"
+        with get_db() as db:
+            rows = db.execute("SELECT user_id, fish_key, qty FROM user_fish_museum WHERE qty > 0").fetchall()
+            like_rows = db.execute("SELECT owner_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY owner_id").fetchall()
+        likes_map = {str(r["owner_id"]): int(r["cnt"] or 0) for r in like_rows}
+        stats: dict[int, dict] = {}
+        for r in rows:
+            uid = int(r["user_id"])
+            if uid == dev_uid:
+                continue
+            if is_server and guild.get_member(uid) is None:
+                continue
+            q = int(r["qty"] or 0)
+            price = int(FISH_SPECIES.get(r["fish_key"], {}).get("price", 0))
+            st = stats.setdefault(uid, {"val": 0, "qty": 0, "likes": likes_map.get(str(uid), 0)})
+            st["val"] += price * q
+            st["qty"] += q
+        ranking = sorted(stats.items(), key=lambda kv: (kv[1]["val"], kv[1]["likes"], kv[1]["qty"]), reverse=True)
+        rk = next((i for i, (u, _) in enumerate(ranking, 1) if u == author.id), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if ranking:
+            highest_text = _compact_num(ranking[0][1]["val"])
+        for uid, st in ranking[:10]:
+            items.append({
+                "uid": uid,
+                "label": _resolve_lb_user_name(guild, uid),
+                "val_text": _compact_num(st["val"]),
+                "meta": f"{st['qty']} IKAN • {st['likes']} LIKES",
+                "color": (192, 132, 252),
+            })
+
+    elif tab == "streak":
+        title = "Top Streak"
+        accent = (251, 146, 60)
+        highest_label = "TOP STREAK"
+        your_rank_label = "YOUR STREAK"
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT user1_id, user2_id, streak_count, freeze_count
+                FROM pair_streaks WHERE guild_id = ? AND streak_count > 0
+                ORDER BY streak_count DESC LIMIT 10""",
+                (str(guild.id) if guild else "",),
+            ).fetchall()
+        rk = next((i for i, r in enumerate(rows, 1) if author.id in (int(r["user1_id"]), int(r["user2_id"]))), None)
+        your_rank_text = f"#{rk}" if rk else "—"
+        if rows:
+            highest_text = f"{int(rows[0]['streak_count'])}H"
+        for r in rows[:10]:
+            u1, u2 = int(r["user1_id"]), int(r["user2_id"])
+            n1 = _resolve_lb_user_name(guild, u1)[:12]
+            n2 = _resolve_lb_user_name(guild, u2)[:12]
+            cnt = int(r["streak_count"] or 0)
+            items.append({
+                "u1_id": u1,
+                "u2_id": u2,
+                "label": f"{n1} × {n2}",
+                "val_text": f"{cnt} HARI",
+                "meta": f"FREEZE: {int(r['freeze_count'] or 0)}",
+                "color": (251, 146, 60),
+            })
+
     elif tab == "couple":
         title = "Top Couple"
         accent = (245, 85, 165)
@@ -517,12 +729,12 @@ async def _build_leaderboard_payload(
 
 
 class LeaderboardTabButton(discord.ui.Button):
-    def __init__(self, tab_key: str, label: str, emoji: str, active_tab: str, active_scope: str, guild: discord.Guild | None):
+    def __init__(self, tab_key: str, label: str, emoji: str, active_tab: str, active_scope: str, guild: discord.Guild | None, row: int = 0):
         super().__init__(
             label=label,
             emoji=emoji,
             style=discord.ButtonStyle.primary if tab_key == active_tab else discord.ButtonStyle.secondary,
-            row=0,
+            row=row,
         )
         self.tab_key = tab_key
         self.active_scope = active_scope
@@ -558,12 +770,15 @@ class LeaderboardView(discord.ui.View):
     def __init__(self, guild: discord.Guild | None, active_tab: str = "voice", active_scope: str = "server"):
         super().__init__(timeout=180)
         tabs = [
-            ("voice", "Voice", "🎙️"),
-            ("cash", "AETH Cash", "💎"),
-            ("couple", "Couple", "💑"),
+            ("voice", "Voice", "🎙️", 0),
+            ("cash", "AETH Cash", "💎", 0),
+            ("couple", "Couple", "💑", 0),
+            ("clan", "Clan", "🛡️", 1),
+            ("museum", "Museum", "🏛️", 1),
+            ("streak", "Streak", "🔥", 1),
         ]
-        for key, label, emoji in tabs:
-            self.add_item(LeaderboardTabButton(key, label, emoji, active_tab, active_scope, guild))
+        for key, label, emoji, r_idx in tabs:
+            self.add_item(LeaderboardTabButton(key, label, emoji, active_tab, active_scope, guild, row=r_idx))
 
 
 
@@ -580,6 +795,8 @@ async def leaderboard(ctx):
 
 @bot.command(name="voicetime")
 async def voicetime(ctx, member: discord.Member = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     if ctx.guild is None:
         return
 
@@ -4529,6 +4746,8 @@ async def _streak_invite_persistent_listener(interaction: discord.Interaction):
 
 @bot.group(name="streak", aliases=["api", "streaks"], invoke_without_command=True)
 async def streak_cmd(ctx, partner: discord.Member = None):
+    if partner is not None and is_dev_private(ctx.author, partner):
+        return await send_dev_private_notice(ctx)
     """Lihat status streak ala TikTok atau ajak teman/pasangan mulai streak harian."""
     if ctx.guild is None:
         return await ctx.send("Perintah `!streak` hanya dapat digunakan di dalam server.")
@@ -4624,6 +4843,8 @@ async def streak_cmd(ctx, partner: discord.Member = None):
 
 @streak_cmd.command(name="profil", aliases=["profile", "card", "kartu"])
 async def streak_profil(ctx, partner: discord.Member):
+    if is_dev_private(ctx.author, partner):
+        return await send_dev_private_notice(ctx)
     """Lihat kartu profil streak animasi berdua dengan teman/pasangan."""
     await ctx.invoke(streak_cmd, partner=partner)
 
@@ -4850,3 +5071,88 @@ async def sync_fire_emojis_cmd(ctx):
 async def topstreak_shortcut(ctx):
     """Shortcut untuk melihat Podium Top Streak server."""
     await ctx.invoke(streak_top)
+
+
+# =========================================
+# EQUIPPED TITLE SYSTEM (!title)
+# =========================================
+
+class TitleEquipSelect(discord.ui.Select):
+    def __init__(self, owner_id: int, unlocked: list[str], current_key: str | None):
+        self.owner_id = owner_id
+        self.unlocked = set(unlocked)
+        opts = [
+            discord.SelectOption(
+                label="Lepas Gelar",
+                value="__none__",
+                description="Sembunyikan gelar dari !profile & Kartu ATM",
+                emoji="✖️",
+                default=(current_key is None),
+            )
+        ]
+        for k, meta in ACHIEVEMENT_TITLES.items():
+            is_open = k in self.unlocked
+            opts.append(
+                discord.SelectOption(
+                    label=f"{meta['label']}" + ("" if is_open else " (Terkunci)"),
+                    value=k,
+                    description=meta["req"][:100],
+                    emoji=meta["emoji"] if is_open else "🔒",
+                    default=(k == current_key),
+                )
+            )
+        super().__init__(placeholder="🏷️ Pilih Gelar untuk Dipasang...", options=opts[:25], min_values=1, max_values=1)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("❌ Gunakan `!title` untuk mengatur gelarmu sendiri.", ephemeral=True)
+        chosen = self.values[0]
+        if chosen == "__none__":
+            set_user_equipped_title(self.owner_id, None)
+            embed = _build_title_embed(interaction.user)
+            return await interaction.response.edit_message(embed=embed, view=TitleEquipView(self.owner_id))
+        if chosen not in self.unlocked:
+            meta = ACHIEVEMENT_TITLES.get(chosen, {})
+            return await interaction.response.send_message(
+                f"🔒 Gelar **{meta.get('label', chosen)}** belum terbuka.\nSyarat: *{meta.get('req', '-')}*",
+                ephemeral=True,
+            )
+        set_user_equipped_title(self.owner_id, chosen)
+        embed = _build_title_embed(interaction.user)
+        await interaction.response.edit_message(embed=embed, view=TitleEquipView(self.owner_id))
+
+
+class TitleEquipView(discord.ui.View):
+    def __init__(self, owner_id: int):
+        super().__init__(timeout=180)
+        unlocked = get_user_unlocked_titles(owner_id)
+        eq = get_user_equipped_title(owner_id)
+        cur_key = eq["key"] if eq else None
+        self.add_item(TitleEquipSelect(owner_id, unlocked, cur_key))
+
+
+def _build_title_embed(user: discord.abc.User) -> discord.Embed:
+    unlocked = set(get_user_unlocked_titles(user.id))
+    eq = get_user_equipped_title(user.id)
+    lines = []
+    for k, meta in ACHIEVEMENT_TITLES.items():
+        if k in unlocked:
+            tag = " ✅ **(DIPASANG)**" if (eq and eq["key"] == k) else " 🟢 Terbuka"
+            lines.append(f"{meta['emoji']} **{meta['label']}**{tag}\n　└ *{meta['req']}*")
+        else:
+            lines.append(f"🔒 ~~{meta['label']}~~\n　└ *{meta['req']}*")
+    cur_txt = f"{eq['emoji']} **{eq['label']}**" if eq else "*Belum ada gelar terpasang*"
+    embed = make_econ_embed(
+        "🏷️ KOLEKSI GELAR & TITLE",
+        f"Gelar aktif saat ini: {cur_txt}\n*Tampil di `!profile` & Kartu ATM `!balance`.*\n\n" + "\n".join(lines),
+        ECON_COLOR_PRIMARY,
+    )
+    embed.set_author(name=user.display_name, icon_url=user.display_avatar.url)
+    return embed
+
+
+@bot.command(name="title", aliases=["gelar", "titles"])
+async def title_command(ctx):
+    """Lihat & pasang Gelar (Title) dari pencapaianmu ke !profile dan Kartu ATM."""
+    embed = _build_title_embed(ctx.author)
+    await ctx.send(embed=embed, view=TitleEquipView(ctx.author.id))
