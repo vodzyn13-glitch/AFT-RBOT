@@ -3360,7 +3360,7 @@ STOCK_ALERT_THRESHOLD_PCT = 6.0
 STOCK_ALERT_COOLDOWN_HOURS = 2
 
 FISH_COOLDOWN_SECONDS = 15   # 15 detik
-FISH_DAILY_CAST_LIMIT = 60  # Maksimal 60x lempar per hari (reset 00:00 WIB)
+FISH_DAILY_CAST_LIMIT = 0   # 0 = Tanpa batas harian (Unlimited)
 FISH_BAG_CAPACITY = 30      # Kapasitas maksimal tas ikan
 FISH_SELL_TAX_RATE = 0.10   # Pajak pasar 10% (bebas pajak jika pakai Lisensi Kolektor)
 
@@ -6104,10 +6104,10 @@ HELP_COMMAND_INPUTS = {
     ],
     "marry": [
         ("pasangan", "Target Pasangan (@username atau User ID)", "Contoh: @pasangan", True, 60),
-        ("kode_cincin", "Kode Cincin (opsional: silver/amethyst/obsidian/celestial/eternal)", "Kosongkan untuk pilih lewat menu", False, 30),
+        ("kode_cincin", "Kode Cincin (opsional, 9 tier)", "copper/jade/rose/silver/.../mythic", False, 30),
     ],
     "upgradering": [
-        ("kode_cincin", "Kode Cincin Baru (amethyst/obsidian/celestial/eternal)", "Contoh: obsidian", True, 30),
+        ("kode_cincin", "Kode Cincin Baru (8 tier)", "jade/rose/silver/amethyst/obsidian/celestial/eternal/mythic", True, 30),
     ],
     "blacklistserver": [
         ("guild_id", "Server ID (kosongkan untuk server ini)", "Contoh: 123456789012345678", False, 30),
@@ -6120,9 +6120,9 @@ HELP_COMMAND_INPUTS = {
         ("guild_id", "Server ID (kosongkan untuk pilih dari menu)", "Contoh: 123456789012345678", False, 30),
     ],
     "buy": [
-        ("item_key", "Kode Item Shop", "custom_role / voice_booster / lucky_charm / vip_role", True, 40),
+        ("item_key", "Kode Item Shop", "voice_booster / work_booster / lucky_charm / spin_ticket", True, 40),
         ("durasi", "Durasi Hari (1, 3, 7, atau 30)", "1 / 3 / 7 / 30", True, 5),
-        ("nilai", "Nama/Warna/Title (jika item butuh input)", "Opsional untuk booster/charm/vip", False, 50),
+        ("nilai", "Ucapan/Input (opsional, misal couple_gift)", "Opsional untuk booster/charm/ticket", False, 50),
     ],
     "gstart": [
         ("durasi", "Durasi (contoh: 10m, 1h, 2d)", "1h", True, 15),
@@ -6787,7 +6787,7 @@ SHORT_COMMAND_ALIASES = {
     "ds": "devsettings",
     "bs": "buildserver",
     "ms": "modstats",
-    "st": "strikes",
+    "str": "strikes",
     "stk": "streak",
     "mh": "modhistory",
     "rs": "resetstrike",
@@ -8612,4 +8612,4 @@ async def send_dev_private_notice(target):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+    ]
