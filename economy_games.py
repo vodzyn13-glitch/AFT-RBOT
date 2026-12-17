@@ -93,6 +93,8 @@ def _build_balance_payload(target: discord.User | discord.Member, theme_key: str
         color=ECON_COLOR_PRIMARY,
     )
     embed.set_author(name=target.display_name, icon_url=target.display_avatar.url)
+    eq_title = get_user_equipped_title(target.id)
+    eq_title_txt = eq_title["label"] if eq_title else ""
     buf = generate_balance_card_png(
         display_name=target.display_name,
         user_id=target.id,
@@ -102,6 +104,7 @@ def _build_balance_payload(target: discord.User | discord.Member, theme_key: str
         voice_earned=int(voice_info["daily_earned"]),
         voice_cap=int(VOICE_DAILY_CAP),
         theme_key=t_key,
+        title_text=eq_title_txt,
     )
     file = None
     if buf is not None:
@@ -160,6 +163,8 @@ class BalanceCardView(discord.ui.View):
 async def balance(ctx, member: discord.User = None):
     """Lihat kartu ATM AETH Bank, Wallet, Bank & Total Kekayaan."""
     target = member or ctx.author
+    if is_dev_private(ctx.author, target):
+        return await send_dev_private_notice(ctx)
     if target.bot:
         return await send_econ_error(ctx, "Akun bot tidak memiliki dompet AETH Cash.")
 
@@ -572,6 +577,8 @@ async def richest(ctx):
 
 @bot.command(name="transactions", aliases=["tx"])
 async def transactions(ctx, member: discord.User = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     """Lihat 10 riwayat transaksi AETH Cash terakhir."""
     target = member or ctx.author
     if target.bot:
@@ -616,6 +623,8 @@ async def transactions(ctx, member: discord.User = None):
 
 @bot.command(name="gamestats")
 async def gamestats(ctx, member: discord.User = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     """Tampilkan statistik mini games pengguna."""
     target = member or ctx.author
     if target.bot:
@@ -1805,6 +1814,8 @@ class DuelView(discord.ui.View):
 
 @bot.command(name="duel", aliases=["pvp"])
 async def duel_command(ctx, opponent: discord.Member, jumlah: str, mode: str = "coinflip"):
+    if is_dev_private(ctx.author, opponent):
+        return await send_dev_private_notice(ctx)
     '''Tantang member lain duel PvP (coinflip atau dice).'''
     if ctx.guild is None:
         return await ctx.send("Duel hanya bisa dilakukan di dalam server.")
@@ -2366,7 +2377,13 @@ class RingShowcaseButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         embed = _build_ring_catalog_embed(self.ring_key)
         new_view = RingCatalogView(self.ring_key)
-        await interaction.response.edit_message(embed=embed, view=new_view)
+        ring_buf = generate_rings_showcase_png(self.ring_key)
+        if ring_buf is not None:
+            rfile = discord.File(ring_buf, filename="rings_showcase.png")
+            embed.set_image(url="attachment://rings_showcase.png")
+            await interaction.response.edit_message(embed=embed, attachments=[rfile], view=new_view)
+        else:
+            await interaction.response.edit_message(embed=embed, view=new_view)
 
 
 class RingCatalogView(discord.ui.View):
@@ -2384,7 +2401,13 @@ async def rings_command(ctx):
     default_key = "silver"
     embed = _build_ring_catalog_embed(default_key)
     view = RingCatalogView(default_key)
-    await ctx.send(embed=embed, view=view)
+    ring_buf = generate_rings_showcase_png(default_key)
+    if ring_buf is not None:
+        rfile = discord.File(ring_buf, filename="rings_showcase.png")
+        embed.set_image(url="attachment://rings_showcase.png")
+        await ctx.send(embed=embed, file=rfile, view=view)
+    else:
+        await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="marry", aliases=["nikah", "lamar"])
@@ -2394,6 +2417,8 @@ async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
         return
     from streak_emojis import sync_streak_application_emojis
     await sync_streak_application_emojis(bot)
+    if is_dev_private(ctx.author, pasangan):
+        return await send_dev_private_notice(ctx)
     if pasangan.bot or pasangan.id == ctx.author.id:
         return await ctx.send(embed=make_econ_embed("❌ TIDAK VALID", "Pilih member manusia lain untuk dilamar.", ECON_COLOR_ERROR))
 
@@ -3208,15 +3233,22 @@ async def stock_buy(ctx, kode: str = None, jumlah: int = None):
                 guild_id=gid, timestamp=now_iso
             )
             increment_weekly_contract(ctx.author.id, "stock_trades", 1, db=db)
+            base_p_b = int(STOCK_DEFS[sym]["base_price"])
+            buy_impact = min(0.08, jumlah * 0.0025)
+            new_market_p = min(int(base_p_b * 12), max(price, int(round(price * (1.0 + buy_impact)))))
+            if new_market_p != price:
+                db.execute("UPDATE stock_market SET prev_price = ?, current_price = ?, updated_at = ? WHERE symbol = ?", (price, new_market_p, now_iso, sym))
+                db.execute("INSERT INTO stock_history (symbol, price, activity_score, recorded_at) VALUES (?, ?, ?, ?)", (sym, new_market_p, round(buy_impact, 4), now_iso))
 
     emoji = STOCK_DEFS[sym]["emoji"]
+    impact_line = f"\n📈 Efek Pasar: **{format_cash(price)} → {format_cash(new_market_p)}**" if new_market_p != price else ""
     embed = make_econ_embed(
         f"{emoji} PEMBELIAN SAHAM BERHASIL",
         (
             f"**{ctx.author.display_name}** membeli **{jumlah} lembar {sym}** ({srow['name']})\n"
             f"💵 Harga Eksekusi: **{format_cash(price)}** / lembar\n"
             f"💸 Total Dibayar: **-{format_cash(cost)}**\n"
-            f"📦 Total Kepemilikan {sym}: **{new_shares} lembar**"
+            f"📦 Total Kepemilikan {sym}: **{new_shares} lembar**{impact_line}"
         ),
         color=ECON_COLOR_ACCENT,
     )
@@ -3287,9 +3319,17 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
                 guild_id=gid, timestamp=now_iso
             )
             increment_weekly_contract(ctx.author.id, "stock_trades", 1, db=db)
+            base_p_s = int(STOCK_DEFS[sym]["base_price"])
+            sell_impact = min(0.06, qty * 0.0020)
+            min_floor_s = max(250, int(base_p_s * 0.45))
+            new_market_p = max(min_floor_s, min(price, int(round(price * (1.0 - sell_impact)))))
+            if new_market_p != price:
+                db.execute("UPDATE stock_market SET prev_price = ?, current_price = ?, updated_at = ? WHERE symbol = ?", (price, new_market_p, now_iso, sym))
+                db.execute("INSERT INTO stock_history (symbol, price, activity_score, recorded_at) VALUES (?, ?, ?, ?)", (sym, new_market_p, round(-sell_impact, 4), now_iso))
 
     emoji = STOCK_DEFS[sym]["emoji"]
     sign = "+" if pnl >= 0 else ""
+    impact_line = f"\n📉 Efek Pasar: **{format_cash(price)} → {format_cash(new_market_p)}**" if new_market_p != price else ""
     embed = make_econ_embed(
         f"{emoji} PENJUALAN SAHAM BERHASIL",
         (
@@ -3297,7 +3337,7 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
             f"💵 Harga Eksekusi: **{format_cash(price)}** / lembar\n"
             f"💰 Dana Masuk: **+{format_cash(proceeds)}**\n"
             f"📊 Realized P/L: **{sign}{format_cash(pnl)}**\n"
-            f"📦 Sisa Kepemilikan {sym}: **{rem_shares} lembar**"
+            f"📦 Sisa Kepemilikan {sym}: **{rem_shares} lembar**{impact_line}"
         ),
         color=ECON_COLOR_ACCENT if pnl >= 0 else ECON_COLOR_GOLD,
     )
@@ -3307,6 +3347,8 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
 
 @stock_group.command(name="portfolio", aliases=["porto", "pf", "portofolio"])
 async def stock_portfolio(ctx, member: discord.Member = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     """Lihat portofolio saham milikmu atau member lain."""
     target = member or ctx.author
     embed, tot_pages = _build_portfolio_embed(target, page=0)
@@ -3991,6 +4033,30 @@ class FishView(discord.ui.View):
     async def repair_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await _handle_repair_fish_rod(interaction, ephemeral=True)
 
+    @discord.ui.button(label="Amankan Rare+", style=discord.ButtonStyle.primary, emoji="🏛️", row=1)
+    async def secure_rare_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        uid = str(interaction.user.id)
+        now_iso = now_utc().isoformat()
+        rare_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") in ("rare", "epic", "mythic", "legendary")]
+        moved = 0
+        with get_db_immediate() as db:
+            if rare_keys:
+                ph = ",".join("?" for _ in rare_keys)
+                rows = db.execute(f"SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0 AND fish_key IN ({ph})", [uid] + rare_keys).fetchall()
+                for r in rows:
+                    fk, q = r["fish_key"], int(r["qty"])
+                    db.execute(
+                        """INSERT INTO user_fish_museum (user_id, fish_key, qty, added_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + excluded.qty""",
+                        (uid, fk, q, now_iso),
+                    )
+                    db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fk))
+                    moved += q
+        if moved <= 0:
+            return await interaction.response.send_message("ℹ️ Tidak ada ikan **Rare / Epic / Mythic / Legendary** di tas saat ini.", ephemeral=True)
+        await interaction.response.send_message(f"🏛️ Berhasil mengamankan **{moved} ikan langka (Rare+)** dari tas ke **Museum Pribadi**! Aman dari `!fish sell`.", ephemeral=True)
+
 
 @stock_group.command(name="testalert", aliases=["testnotif", "test"])
 async def stock_testalert(ctx):
@@ -4092,6 +4158,8 @@ async def fish_group(ctx):
 
 @fish_group.command(name="bag", aliases=["tas", "inv", "inventory"])
 async def fish_bag(ctx, member: discord.Member = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     """Lihat isi tas ikan dan estimasi nilai jualnya di Shop."""
     target = member or ctx.author
     await ctx.send(embed=_build_fish_bag_embed(target))
@@ -4135,11 +4203,17 @@ async def fish_rod(ctx, target_rod: str = None):
             if cur_idx + 1 < len(FISH_ROD_ORDER)
             else "\n👑 Kamu sudah memiliki joran tier tertinggi!"
         )
-        return await ctx.send(embed=make_econ_embed(
+        emb = make_econ_embed(
             "🎣 TIERING JORAN PANCING",
             "\n\n".join(lines) + next_hint,
             color=ECON_COLOR_PRIMARY,
-        ))
+        )
+        rod_buf = generate_rods_showcase_png(cur_rod_key)
+        if rod_buf is not None:
+            rod_file = discord.File(rod_buf, filename="rods_showcase.png")
+            emb.set_image(url="attachment://rods_showcase.png")
+            return await ctx.send(embed=emb, file=rod_file)
+        return await ctx.send(embed=emb)
 
     rk = target_rod.strip().casefold()
     if rk in {"next", "upgrade", "up"}:
@@ -4235,6 +4309,8 @@ def _build_badges_embed(target: discord.abc.User, guild_id: int = None) -> disco
 
 @bot.command(name="badges", aliases=["ach", "achievement", "achievements"])
 async def badges_cmd(ctx, member: discord.Member = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     """Lihat daftar Achievement & Badges milikmu atau member lain."""
     target = member or ctx.author
     gid = ctx.guild.id if ctx.guild else None
@@ -4672,6 +4748,8 @@ class MuseumLikeButton(discord.ui.Button):
 
 @bot.command(name="museum", aliases=["pajang", "fishmuseum"])
 async def museum_command(ctx, member: discord.Member = None):
+    if is_dev_private(ctx.author, member or ctx.author):
+        return await send_dev_private_notice(ctx)
     """Lihat & kelola Museum Pribadi koleksi ikan langkamu: !museum [@member]"""
     target = member or ctx.author
     is_owner = (target.id == ctx.author.id)
@@ -5492,6 +5570,8 @@ class TradeRequestView(discord.ui.View):
 
 @bot.command(name="barter", aliases=["tukar", "trader"])
 async def barter_command(ctx, member: discord.Member = None):
+    if member is not None and is_dev_private(ctx.author, member):
+        return await send_dev_private_notice(ctx)
     """Sistem Trader sesama user (Cash, Ikan, Item Shop): !barter @member"""
     if ctx.guild is None:
         return await send_econ_error(ctx, "Fitur barter/trade hanya bisa digunakan di dalam server.")
@@ -5523,6 +5603,8 @@ async def barter_command(ctx, member: discord.Member = None):
 
 @bot.command(name="rep", aliases=["reputasi"])
 async def rep_command(ctx, member: discord.Member = None, *, catatan: str = None):
+    if member is not None and is_dev_private(ctx.author, member):
+        return await send_dev_private_notice(ctx)
     """Berikan +1 Reputasi harian ke member lain: !rep @member [catatan]"""
     if ctx.guild is None:
         return await send_econ_error(ctx, "Perintah ini hanya bisa digunakan di dalam server.")
@@ -6251,3 +6333,54 @@ async def records_command(ctx):
     ]
     emb = make_econ_embed(f"🏅 PAPAN REKOR SERVER • {ctx.guild.name}", "\n".join(lines), color=ECON_COLOR_GOLD)
     await ctx.send(embed=emb)
+
+
+@stock_group.command(name="limit", aliases=["autosell"])
+async def stock_limit_set(ctx, kode: str = None, target_harga: int = None, jumlah: str = "all"):
+    """Pasang target jual otomatis: !stock limit <KODE> <target_harga> [jumlah|all]"""
+    if not kode or target_harga is None:
+        return await send_econ_error(ctx, "Format: `!stock limit <KODE> <target_harga> [jumlah|all]`")
+    sym = kode.strip().upper()
+    if sym not in STOCK_DEFS:
+        return await send_econ_error(ctx, f"Kode saham tidak ditemukan. Pilihan: {', '.join(f'`{k}`' for k in STOCK_DEFS)}")
+    if target_harga <= 0:
+        return await send_econ_error(ctx, "Target harga harus lebih dari 0.")
+    uid = str(ctx.author.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
+    with get_db_immediate() as db:
+        port = db.execute("SELECT shares FROM stock_portfolios WHERE user_id = ? AND symbol = ?", (uid, sym)).fetchone()
+        held = int(port["shares"]) if port else 0
+        if held <= 0:
+            return await send_econ_error(ctx, f"Kamu tidak memiliki saham **{sym}**.")
+        raw_q = str(jumlah).strip().casefold()
+        qty = held if raw_q in ("all", "semua", "max") else (int(raw_q) if raw_q.isdigit() else 0)
+        if qty <= 0 or qty > held:
+            return await send_econ_error(ctx, f"Jumlah tidak valid. Kamu memiliki **{held} lembar {sym}**.")
+        db.execute(
+            "INSERT INTO stock_limit_orders (user_id, guild_id, symbol, target_price, shares, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (uid, gid, sym, int(target_harga), qty, now_utc().isoformat()),
+        )
+    await ctx.send(embed=make_econ_embed("📌 AUTO-SELL LIMIT DIPASANG", f"Bot akan otomatis menjual **{qty} lembar {sym}** saat harga menyentuh **{format_cash(int(target_harga))}**.\nLihat order: `!stock limits` • Batal: `!stock cancel <id>`", ECON_COLOR_PRIMARY))
+
+
+@stock_group.command(name="limits", aliases=["orders"])
+async def stock_limit_list(ctx):
+    """Lihat daftar order Auto-Sell Limit milikmu."""
+    uid = str(ctx.author.id)
+    with get_db() as db:
+        rows = db.execute("SELECT id, symbol, target_price, shares FROM stock_limit_orders WHERE user_id = ? ORDER BY id DESC", (uid,)).fetchall()
+    if not rows:
+        return await ctx.send(embed=make_econ_embed("📌 ORDER LIMIT KOSONG", "Belum ada order Auto-Sell Limit aktif.\nPasang dengan `!stock limit <KODE> <target_harga> [jumlah|all]`.", ECON_COLOR_DARK))
+    lines = [f"`#{r['id']}` • **{r['symbol']}** — `{r['shares']}` lembar @ **{format_cash(int(r['target_price']))}**" for r in rows]
+    await ctx.send(embed=make_econ_embed("📌 DAFTAR AUTO-SELL LIMIT", "\n".join(lines), ECON_COLOR_PRIMARY))
+
+
+@stock_group.command(name="cancel")
+async def stock_limit_cancel(ctx, order_id: int):
+    """Batalkan order Auto-Sell Limit berdasarkan ID."""
+    uid = str(ctx.author.id)
+    with get_db_immediate() as db:
+        cur = db.execute("DELETE FROM stock_limit_orders WHERE id = ? AND user_id = ?", (int(order_id), uid))
+    if cur.rowcount <= 0:
+        return await send_econ_error(ctx, f"Order `#{order_id}` tidak ditemukan atau bukan milikmu.")
+    await ctx.send(embed=make_econ_embed("✖️ ORDER LIMIT DIBATALKAN", f"Order `#{order_id}` berhasil dihapus.", ECON_COLOR_DARK))
