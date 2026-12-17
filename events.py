@@ -461,6 +461,14 @@ async def on_ready():
         await reconcile_tempvoice()
         bot._reconciled = True
 
+    if not getattr(bot, "_slash_synced", False):
+        try:
+            synced = await bot.tree.sync()
+            bot._slash_synced = True
+            logger.info("Slash commands synced globally: %d commands", len(synced))
+        except Exception as sync_err:
+            logger.warning("Gagal sync slash commands: %s", sync_err)
+
     if not check_levels.is_running():
         check_levels.start()
 
@@ -561,18 +569,14 @@ async def on_message(message):
                     pass
             return
 
-    # Auto Detect OFF: commands tetap berjalan normal.
-    if not is_auto_detect_enabled(message.guild.id):
-        await bot.process_commands(message)
-        return
+    # Auto Detect toxic (jika aktif) dicek sebelum AFK & command
+    if is_auto_detect_enabled(message.guild.id):
+        matched_word = detect_toxic_word(message.content)
+        if matched_word:
+            await apply_toxic_punishment(message, matched_word)
+            return
 
-    # Periksa pesan sebelum menjalankan command.
-    matched_word = detect_toxic_word(message.content)
-
-    if matched_word:
-        await apply_toxic_punishment(message, matched_word)
-        return
-
+    # AFK tetap berjalan meskipun Auto Detect OFF
     await handle_afk_on_message(message)
     await bot.process_commands(message)
 
@@ -589,7 +593,7 @@ async def autodetect(ctx, mode: str = "status"):
             "Perintah ini hanya bisa digunakan di dalam server."
         )
 
-    mode = mode.casefold()
+    mode = (mode or "status").casefold()
 
     if mode == "on":
         set_auto_detect(ctx.guild.id, True)
@@ -710,8 +714,6 @@ async def on_voice_state_update(member, before, after):
         await send_voice_log(after.channel, member, "JOIN", now)
 
     await handle_tempvoice_update(member, before, after)
-
-
 
 
 @autodetect.error
