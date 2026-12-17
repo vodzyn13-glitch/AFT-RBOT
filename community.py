@@ -301,9 +301,9 @@ def _build_leaderboard_embed(
                 "SELECT user_id, fish_key, qty FROM user_fish_museum WHERE qty > 0"
             ).fetchall()
             like_rows = db.execute(
-                "SELECT owner_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY owner_id"
+                "SELECT target_user_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY target_user_id"
             ).fetchall()
-        likes_map = {str(r["owner_id"]): int(r["cnt"] or 0) for r in like_rows}
+        likes_map = {str(r["target_user_id"]): int(r["cnt"] or 0) for r in like_rows}
         stats: dict[int, dict] = {}
         for r in rows:
             uid = int(r["user_id"])
@@ -569,8 +569,8 @@ async def _build_leaderboard_payload(
         highest_label = "TOP MUSEUM"
         with get_db() as db:
             rows = db.execute("SELECT user_id, fish_key, qty FROM user_fish_museum WHERE qty > 0").fetchall()
-            like_rows = db.execute("SELECT owner_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY owner_id").fetchall()
-        likes_map = {str(r["owner_id"]): int(r["cnt"] or 0) for r in like_rows}
+            like_rows = db.execute("SELECT target_user_id, COUNT(*) AS cnt FROM user_museum_likes GROUP BY target_user_id").fetchall()
+        likes_map = {str(r["target_user_id"]): int(r["cnt"] or 0) for r in like_rows}
         stats: dict[int, dict] = {}
         for r in rows:
             uid = int(r["user_id"])
