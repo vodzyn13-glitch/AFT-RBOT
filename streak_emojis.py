@@ -2267,7 +2267,17 @@ def _render_profile_base_image(
     }
     st_lbl, st_col = st_map.get(st_low, ("ONLINE", (34, 197, 94, 255)))
 
-    tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile_template.png")
+    _pbase = os.path.dirname(os.path.abspath(__file__))
+    tpl_path = next(
+        (p for p in (
+            os.path.join(_pbase, "assets", "profile_template.png"),
+            os.path.join("/data/app", "assets", "profile_template.png"),
+            "assets/profile_template.png",
+            os.path.join(_pbase, "profile_template.png"),
+            "profile_template.png",
+        ) if os.path.exists(p)),
+        os.path.join(_pbase, "profile_template.png"),
+    )
     if os.path.exists(tpl_path):
         img = Image.open(tpl_path).convert("RGBA").resize((1280, 720), Image.Resampling.LANCZOS)
         d = ImageDraw.Draw(img)
@@ -2466,6 +2476,9 @@ def render_fish_catch_card_png(
     if species_key:
         base_dir = os.path.dirname(os.path.abspath(__file__))
         for folder in (
+            os.path.join(base_dir, "assets"),
+            os.path.join("/data/app", "assets"),
+            "assets",
             base_dir,
             os.path.join(base_dir, "assets", "legend_fish"),
             os.path.join(base_dir, "assets", "rare_fish"),
