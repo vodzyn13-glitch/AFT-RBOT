@@ -4206,6 +4206,242 @@ async def devprivacy_command(ctx, mode: str = "status"):
     await ctx.send(embed=make_econ_embed("🔒 STATUS DEV PRIVACY", f"Mode saat ini: {status_txt}\nGunakan `!devprivacy on` atau `!devprivacy off`.", ECON_COLOR_PRIMARY))
 
 
+_SPAWN_FISH_RARITY_ORDER = ("legendary", "mythic", "epic", "rare", "uncommon", "common", "trash")
+
+
+def _spawn_fish_to_dev_bag(user_id: int, fish_key: str, qty: int) -> tuple[int, int]:
+    """Tambahkan ikan ke fish_inventory milik Developer. Mengembalikan (qty_ikan_itu, total_tas)."""
+    uid = str(user_id)
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        db.execute(
+            """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(user_id, fish_key) DO UPDATE SET
+                   qty = fish_inventory.qty + excluded.qty,
+                   updated_at = excluded.updated_at""",
+            (uid, fish_key, qty, now_iso),
+        )
+        row = db.execute(
+            "SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?",
+            (uid, fish_key),
+        ).fetchone()
+        bag_row = db.execute(
+            "SELECT COALESCE(SUM(qty), 0) AS total_qty FROM fish_inventory WHERE user_id = ? AND qty > 0",
+            (uid,),
+        ).fetchone()
+    new_qty = int(row["qty"] if row else qty)
+    bag_total = int(bag_row["total_qty"] if bag_row else new_qty)
+    return new_qty, bag_total
+
+
+def _get_dev_fish_bag_total(user_id: int) -> int:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT COALESCE(SUM(qty), 0) AS total_qty FROM fish_inventory WHERE user_id = ? AND qty > 0",
+            (str(user_id),),
+        ).fetchone()
+    return int(row["total_qty"] if row else 0)
+
+
+class _DevSpawnFishQtyModal(discord.ui.Modal, title="Atur Jumlah Spawn Ikan"):
+    qty_input = discord.ui.TextInput(
+        label="Jumlah (1 - 999)",
+        placeholder="Contoh: 25",
+        min_length=1,
+        max_length=3,
+        required=True,
+    )
+
+    def __init__(self, parent_view: "DevSpawnFishView"):
+        super().__init__()
+        self.parent_view = parent_view
+        self.qty_input.default = str(parent_view.qty)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        raw = (self.qty_input.value or "").strip()
+        if not raw.isdigit():
+            return await interaction.response.send_message(
+                "❌ Masukkan angka bulat antara **1** sampai **999**.",
+                ephemeral=True,
+            )
+        val = int(raw)
+        if val < 1 or val > 999:
+            return await interaction.response.send_message(
+                "❌ Jumlah spawn harus di antara **1** sampai **999**.",
+                ephemeral=True,
+            )
+        self.parent_view.qty = val
+        self.parent_view.last_note = f"🔢 Jumlah spawn diubah menjadi **{val}x**."
+        self.parent_view._rebuild()
+        await interaction.response.edit_message(
+            embed=self.parent_view.build_embed(),
+            view=self.parent_view,
+        )
+
+
+class DevSpawnFishView(discord.ui.View):
+    def __init__(self, author_id: int, rarity: str = "legendary", qty: int = 1):
+        super().__init__(timeout=300)
+        self.author_id = int(author_id)
+        self.rarity = rarity if rarity in FISH_RARITY_LABELS else "legendary"
+        self.qty = max(1, min(999, int(qty)))
+        self.last_note = ""
+        self._rebuild()
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "❌ Panel `!spawnfish` ini hanya bisa digunakan oleh Developer yang memanggilnya.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    def _species_for_rarity(self, rarity: str) -> list[tuple[str, dict]]:
+        return sorted(
+            ((fk, sp) for fk, sp in FISH_SPECIES.items() if str(sp.get("rarity", "common")).lower() == rarity),
+            key=lambda kv: (int(kv[1].get("price", 0)), kv[0]),
+            reverse=True,
+        )
+
+    def build_embed(self) -> discord.Embed:
+        r_label, r_color = FISH_RARITY_LABELS.get(self.rarity, (self.rarity.upper(), ECON_COLOR_PRIMARY))
+        bag_total = _get_dev_fish_bag_total(self.author_id)
+        species = self._species_for_rarity(self.rarity)
+
+        lines = []
+        for fk, sp in species:
+            emo = sp.get("emoji", "🐟")
+            price = int(sp.get("price", 0))
+            lines.append(f"{emo} **{sp['name']}** (`{fk}`) — `{price:,} AETH`")
+
+        desc_parts = [
+            "Pilih **rarity** di dropdown, atur **jumlah**, lalu klik **tombol ikan** untuk langsung masuk ke tas pribadimu.",
+            f"📦 **Tas Kamu:** `{bag_total}/{FISH_BAG_CAPACITY}` item *(dev spawn bebas melewati batas tas)*",
+            f"🔢 **Jumlah per Klik:** **{self.qty}x**",
+        ]
+        if self.last_note:
+            desc_parts.append(f"\n{self.last_note}")
+        desc_parts.append(f"\n**{r_label} ({len(species)} ikan):**\n" + ("\n".join(lines) or "-"))
+        desc_parts.append("\nℹ️ Ketik `!spawnfish <key/nama> [jumlah]` kalau mau spawn cepat lewat teks.")
+
+        return make_econ_embed("🛠️ DEV SPAWN FISH PANEL", "\n".join(desc_parts), r_color)
+
+    def _rebuild(self):
+        self.clear_items()
+
+        # Row 0: Dropdown pilihan rarity
+        options = []
+        available_rarities = [r for r in _SPAWN_FISH_RARITY_ORDER if self._species_for_rarity(r)]
+        for r in sorted({str(sp.get("rarity", "common")).lower() for sp in FISH_SPECIES.values()}):
+            if r not in available_rarities:
+                available_rarities.append(r)
+
+        for r in available_rarities:
+            r_label, _ = FISH_RARITY_LABELS.get(r, (r.title(), ECON_COLOR_PRIMARY))
+            cnt = len(self._species_for_rarity(r))
+            options.append(
+                discord.SelectOption(
+                    label=f"{r_label} ({cnt} ikan)"[:100],
+                    value=r,
+                    default=(r == self.rarity),
+                )
+            )
+        rarity_select = discord.ui.Select(
+            placeholder="Pilih rarity ikan...",
+            options=options[:25],
+            row=0,
+        )
+        rarity_select.callback = self._on_select_rarity
+        self.add_item(rarity_select)
+
+        # Row 1: Preset jumlah spawn + tombol Custom
+        for preset in (1, 2, 5, 10):
+            btn = discord.ui.Button(
+                label=f"{preset}x",
+                style=discord.ButtonStyle.primary if self.qty == preset else discord.ButtonStyle.secondary,
+                row=1,
+            )
+            btn.callback = self._make_qty_cb(preset)
+            self.add_item(btn)
+
+        custom_btn = discord.ui.Button(
+            label=f"Custom ({self.qty}x)" if self.qty not in (1, 2, 5, 10) else "Custom",
+            style=discord.ButtonStyle.primary if self.qty not in (1, 2, 5, 10) else discord.ButtonStyle.secondary,
+            emoji="✏️",
+            row=1,
+        )
+        custom_btn.callback = self._on_custom_qty
+        self.add_item(custom_btn)
+
+        # Row 2 & 3: Tombol pilihan ikan sesuai rarity aktif (maks 10 tombol)
+        for idx, (fk, sp) in enumerate(self._species_for_rarity(self.rarity)[:10]):
+            btn = discord.ui.Button(
+                label=str(sp.get("name", fk))[:80],
+                emoji=sp.get("emoji") or "🐟",
+                style=discord.ButtonStyle.success,
+                row=2 if idx < 5 else 3,
+            )
+            btn.callback = self._make_spawn_cb(fk)
+            self.add_item(btn)
+
+        # Row 4: Utilitas
+        refresh_btn = discord.ui.Button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary, row=4)
+        refresh_btn.callback = self._on_refresh
+        self.add_item(refresh_btn)
+
+        close_btn = discord.ui.Button(label="Tutup", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
+        close_btn.callback = self._on_close
+        self.add_item(close_btn)
+
+    def _make_qty_cb(self, preset: int):
+        async def _cb(interaction: discord.Interaction):
+            self.qty = preset
+            self.last_note = f"🔢 Jumlah spawn diubah menjadi **{preset}x**."
+            self._rebuild()
+            await interaction.response.edit_message(embed=self.build_embed(), view=self)
+        return _cb
+
+    def _make_spawn_cb(self, fish_key: str):
+        async def _cb(interaction: discord.Interaction):
+            sp = FISH_SPECIES.get(fish_key)
+            if not sp:
+                return await interaction.response.send_message(
+                    f"❌ Ikan `{fish_key}` tidak ditemukan.", ephemeral=True
+                )
+            new_qty, bag_total = _spawn_fish_to_dev_bag(self.author_id, fish_key, self.qty)
+            val_total = int(sp.get("price", 0)) * self.qty
+            emo = sp.get("emoji", "🐟")
+            self.last_note = (
+                f"✅ Berhasil spawn **{self.qty}x {emo} {sp['name']}** (`{fish_key}`) "
+                f"→ total ikan ini: **{new_qty}x** • nilai: `{val_total:,} AETH` • tas: `{bag_total}/{FISH_BAG_CAPACITY}`"
+            )
+            self._rebuild()
+            await interaction.response.edit_message(embed=self.build_embed(), view=self)
+        return _cb
+
+    async def _on_select_rarity(self, interaction: discord.Interaction):
+        chosen = interaction.data.get("values", ["legendary"])[0]
+        self.rarity = chosen if chosen in FISH_RARITY_LABELS else "legendary"
+        self.last_note = ""
+        self._rebuild()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_custom_qty(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(_DevSpawnFishQtyModal(self))
+
+    async def _on_refresh(self, interaction: discord.Interaction):
+        self._rebuild()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_close(self, interaction: discord.Interaction):
+        for item in self.children:
+            item.disabled = True
+        self.stop()
+        await interaction.response.edit_message(view=self)
+
+
 @bot.command(name="spawnfish", aliases=["devfish", "addfish", "spawnikan"], hidden=True)
 @is_developer()
 async def spawnfish_command(ctx, *, raw_args: str = ""):
@@ -4223,23 +4459,8 @@ async def spawnfish_command(ctx, *, raw_args: str = ""):
             fish_query = " ".join(parts)
 
         if not fish_query:
-            by_rar: dict[str, list[str]] = {}
-            for fk, sp in sorted(FISH_SPECIES.items(), key=lambda kv: (kv[1].get("price", 0), kv[0]), reverse=True):
-                rar = str(sp.get("rarity", "common")).upper()
-                by_rar.setdefault(rar, []).append(f"`{fk}`")
-            lines = []
-            for rar in ("LEGENDARY", "MYTHIC", "EPIC", "RARE", "UNCOMMON", "COMMON", "TRASH"):
-                if rar in by_rar:
-                    lines.append(f"**{rar}:** " + ", ".join(by_rar[rar]))
-            for rar, vals in by_rar.items():
-                if rar not in ("LEGENDARY", "MYTHIC", "EPIC", "RARE", "UNCOMMON", "COMMON", "TRASH"):
-                    lines.append(f"**{rar}:** " + ", ".join(vals))
-            desc = (
-                "Format: `!spawnfish <key/nama> [jumlah]` (alias: `!spawnikan`, `!devfish`, `!addfish`)\n"
-                "Default `1`, maks `999`. Contoh: `!spawnfish aether_god_whale 2`\n\n"
-                + "\n".join(lines)
-            )
-            return await ctx.send(embed=make_econ_embed("🛠️ DEV SPAWN FISH", desc[:4000], ECON_COLOR_PRIMARY))
+            view = DevSpawnFishView(ctx.author.id)
+            return await ctx.send(embed=view.build_embed(), view=view)
 
         q_low = str(fish_query).strip().lower()
         q_slug = q_low.replace(" ", "_").replace("-", "_")
@@ -4258,29 +4479,14 @@ async def spawnfish_command(ctx, *, raw_args: str = ""):
         if not matched_key:
             return await send_econ_error(
                 ctx,
-                f"Ikan `{fish_query}` tidak ditemukan. Ketik `!spawnfish` untuk melihat daftar key ikan.",
+                f"Ikan `{fish_query}` tidak ditemukan. Ketik `!spawnfish` untuk membuka panel tombol pilihan ikan.",
             )
 
         if qty < 1 or qty > 999:
             return await send_econ_error(ctx, "Jumlah spawn harus di antara **1** sampai **999**.")
 
         sp = FISH_SPECIES[matched_key]
-        uid = str(ctx.author.id)
-        now_iso = datetime.now(timezone.utc).isoformat()
-        with get_db_immediate() as db:
-            db.execute(
-                """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
-                   VALUES (?, ?, ?, ?)
-                   ON CONFLICT(user_id, fish_key) DO UPDATE SET
-                       qty = fish_inventory.qty + excluded.qty,
-                       updated_at = excluded.updated_at""",
-                (uid, matched_key, qty, now_iso),
-            )
-            row = db.execute(
-                "SELECT qty FROM fish_inventory WHERE user_id = ? AND fish_key = ?",
-                (uid, matched_key),
-            ).fetchone()
-            new_qty = int(row["qty"] if row else qty)
+        new_qty, bag_total = _spawn_fish_to_dev_bag(ctx.author.id, matched_key, qty)
 
         val_total = int(sp.get("price", 0)) * qty
         emo = sp.get("emoji", "🐟")
@@ -4288,7 +4494,8 @@ async def spawnfish_command(ctx, *, raw_args: str = ""):
         desc = (
             f"Berhasil spawn **{qty}x {emo} {sp['name']}** (`{matched_key}`) ke tas pribadimu.\n\n"
             f"🏷️ **Rarity:** `{rar_lbl}`\n"
-            f"📦 **Total di Tas:** `{new_qty}x`\n"
+            f"📦 **Total Ikan Ini:** `{new_qty}x`\n"
+            f"🎒 **Total Isi Tas:** `{bag_total}/{FISH_BAG_CAPACITY}`\n"
             f"💰 **Estimasi Nilai Spawn:** `{val_total:,} AETH`\n"
             f"ℹ️ Cek di `!fish bag` atau pindahkan ke museum seperti biasa."
         )
