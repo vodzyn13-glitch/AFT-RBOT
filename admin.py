@@ -4,14 +4,14 @@ from core import *
 # ADMIN ECONOMY COMMANDS
 # =========================================
 
-@bot.group(name="econadmin", invoke_without_command=True)
-@is_admin_or_owner()
+@bot.group(name="econadmin", invoke_without_command=True, hidden=True)
+@is_developer()
 async def econadmin(ctx):
     """Panel admin ekonomi AETH Cash."""
     embed = make_econ_embed(
         "🔐 ECONOMY ADMIN CONSOLE",
         (
-            "Perintah manajemen saldo AETH Cash (khusus Administrator & Owner):\n\n"
+            "Perintah manajemen saldo AETH Cash (khusus Developer):\n\n"
             "`!econadmin addmoney @user <jumlah>`\n"
             "`!econadmin removemoney @user <jumlah>`\n"
             "`!econadmin setbalance @user <jumlah>`"
@@ -21,8 +21,8 @@ async def econadmin(ctx):
     await ctx.send(embed=embed)
 
 
-@econadmin.command(name="addmoney")
-@is_admin_or_owner()
+@econadmin.command(name="addmoney", hidden=True)
+@is_developer()
 async def econadmin_addmoney(ctx, member: discord.Member, jumlah: str):
     """Tambahkan AETH Cash ke Wallet pengguna."""
     if member.bot:
@@ -83,8 +83,8 @@ async def econadmin_addmoney(ctx, member: discord.Member, jumlah: str):
     await ctx.send(embed=embed)
 
 
-@econadmin.command(name="removemoney")
-@is_admin_or_owner()
+@econadmin.command(name="removemoney", hidden=True)
+@is_developer()
 async def econadmin_removemoney(ctx, member: discord.Member, jumlah: str):
     """Kurangi AETH Cash dari Wallet pengguna."""
     if member.bot:
@@ -151,8 +151,8 @@ async def econadmin_removemoney(ctx, member: discord.Member, jumlah: str):
     await ctx.send(embed=embed)
 
 
-@econadmin.command(name="setbalance")
-@is_admin_or_owner()
+@econadmin.command(name="setbalance", hidden=True)
+@is_developer()
 async def econadmin_setbalance(ctx, member: discord.Member, jumlah: str):
     """Atur saldo Wallet pengguna secara langsung."""
     if member.bot:
@@ -389,7 +389,7 @@ async def announceupdate(ctx, *, pesan: str):
 # OWNER-ONLY MODERATION COMMANDS
 # =========================================
 
-@bot.command(name="modstats")
+@bot.command(name="modstats", hidden=True)
 @is_developer()
 async def modstats(ctx):
     with get_db() as db:
@@ -413,7 +413,7 @@ async def modstats(ctx):
     )
 
 
-@bot.command(name="strikes")
+@bot.command(name="strikes", hidden=True)
 @is_developer()
 async def strikes(ctx, member: discord.Member):
     with get_db() as db:
@@ -430,7 +430,7 @@ async def strikes(ctx, member: discord.Member):
     )
 
 
-@bot.command(name="modhistory")
+@bot.command(name="modhistory", hidden=True)
 @is_developer()
 async def modhistory(ctx, member: discord.Member):
     with get_db() as db:
@@ -458,7 +458,7 @@ async def modhistory(ctx, member: discord.Member):
     )
 
 
-@bot.command(name="resetstrike")
+@bot.command(name="resetstrike", hidden=True)
 @is_developer()
 async def resetstrike(ctx, member: discord.Member):
     with get_db() as db:
@@ -527,88 +527,624 @@ class DevTimeLevelModal(discord.ui.Modal, title="⏱️ Atur Jam / Level Owner (
         )
 
 
+class DevServerInspectView(discord.ui.View):
+    def __init__(self, guild_id: int):
+        super().__init__(timeout=180)
+        self.guild_id = guild_id
+
+    @discord.ui.button(label="🔗 Buat Invite Darurat (1 Jam)", style=discord.ButtonStyle.primary, row=0)
+    async def make_invite(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        guild = bot.get_guild(self.guild_id)
+        if guild is None:
+            return await interaction.response.send_message("❌ Server tidak ditemukan.", ephemeral=True)
+        target_ch = next(
+            (c for c in guild.text_channels if c.permissions_for(guild.me).create_instant_invite),
+            None,
+        )
+        if target_ch is None:
+            return await interaction.response.send_message("❌ Bot tidak punya izin `Create Instant Invite` di server ini.", ephemeral=True)
+        try:
+            inv = await target_ch.create_invite(max_age=3600, max_uses=1, reason="Developer Emergency Inspect")
+            await interaction.response.send_message(f"🔗 Invite darurat **{guild.name}** (1x pakai, 1 jam):\n{inv.url}", ephemeral=(interaction.guild is not None))
+        except Exception as err:
+            await interaction.response.send_message(f"❌ Gagal membuat invite: `{err}`", ephemeral=True)
+
+    @discord.ui.button(label="🛡️ Toggle Auto-Detect", style=discord.ButtonStyle.secondary, row=0)
+    async def toggle_ad(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        new_st = not is_auto_detect_enabled(self.guild_id)
+        set_auto_detect(self.guild_id, new_st)
+        lbl = "🟢 AKTIF" if new_st else "🔴 NONAKTIF"
+        await interaction.response.send_message(f"🛡️ Auto-Detect untuk server `{self.guild_id}` diubah menjadi **{lbl}**.", ephemeral=(interaction.guild is not None))
+
+
+class DevServerInspectModal(discord.ui.Modal, title="🔍 Inspeksi Detail Server"):
+    server_id = discord.ui.TextInput(
+        label="Server ID",
+        placeholder="Masukkan ID server (kosongkan jika di dalam server)",
+        max_length=24,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        try:
+            gid = int(self.server_id.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ Server ID harus berupa angka.", ephemeral=True)
+        guild = bot.get_guild(gid)
+        if guild is None:
+            return await interaction.response.send_message(f"❌ Bot tidak berada di server `{gid}`.", ephemeral=True)
+
+        owner_str = f"{guild.owner} (`{guild.owner_id}`)" if guild.owner else f"`{guild.owner_id}`"
+        pref = get_guild_prefix(gid)
+        mode_str = "✨ Full Mode" if is_full_feature_enabled(gid) else "⚪ Standard Mode"
+        ad_str = "🟢 ON" if is_auto_detect_enabled(gid) else "🔴 OFF"
+        bl_str = "🚫 BLACKLISTED" if is_server_blacklisted(gid) else "🟢 Aman"
+        up_row = get_update_channel_setting(gid)
+        up_ch = f"<#{up_row['channel_id']}> ({'ON' if up_row['enabled'] else 'OFF'})" if up_row and up_row["channel_id"] else "Belum diatur"
+
+        embed = discord.Embed(
+            title=f"🔍 SNAPSHOT SERVER • {guild.name}",
+            description=(
+                f"{UI_DIVIDER}\n"
+                f"• **Server ID:** `{guild.id}`\n"
+                f"• **Owner:** {owner_str}\n"
+                f"• **Total Member:** `{guild.member_count}`\n"
+                f"• **Channel Teks / Voice:** `{len(guild.text_channels)}` / `{len(guild.voice_channels)}`\n"
+                f"• **Prefix Aktif:** `{pref}`\n"
+                f"• **Mode Fitur:** {mode_str}\n"
+                f"• **Auto-Detect Toxic:** {ad_str}\n"
+                f"• **Status Blacklist:** {bl_str}\n"
+                f"• **Channel Update:** {up_ch}\n"
+                f"{UI_DIVIDER}"
+            ),
+            color=discord.Color.from_rgb(56, 189, 248),
+            timestamp=now_utc(),
+        )
+        await interaction.response.send_message(embed=embed, view=DevServerInspectView(gid), ephemeral=(interaction.guild is not None))
+
+
+class DevSendMessageModal(discord.ui.Modal, title="✉️ Kirim Pesan Atas Nama Bot"):
+    channel_id = discord.ui.TextInput(
+        label="Channel ID Tujuan",
+        placeholder="Masukkan ID channel teks tujuan",
+        max_length=24,
+        required=True,
+    )
+    pesan = discord.ui.TextInput(
+        label="Isi Pesan",
+        style=discord.TextStyle.paragraph,
+        placeholder="Tulis pesan yang ingin dikirim bot ke channel tersebut...",
+        max_length=1800,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        try:
+            cid = int(self.channel_id.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ Channel ID harus berupa angka.", ephemeral=True)
+        ch = bot.get_channel(cid)
+        if ch is None:
+            try:
+                ch = await bot.fetch_channel(cid)
+            except Exception:
+                ch = None
+        if ch is None or not hasattr(ch, "send"):
+            return await interaction.response.send_message(f"❌ Channel `{cid}` tidak ditemukan atau tidak bisa dikirimi pesan.", ephemeral=True)
+        try:
+            await ch.send(self.pesan.value.strip())
+            g_name = getattr(getattr(ch, "guild", None), "name", "DM")
+            await interaction.response.send_message(f"✅ Pesan berhasil dikirim ke **#{getattr(ch, 'name', cid)}** ({g_name}).", ephemeral=(interaction.guild is not None))
+        except Exception as err:
+            await interaction.response.send_message(f"❌ Gagal mengirim pesan: `{err}`", ephemeral=True)
+
+
+class DevLeaveConfirmView(discord.ui.View):
+    def __init__(self, guild_id: int, guild_name: str):
+        super().__init__(timeout=60)
+        self.guild_id = guild_id
+        self.guild_name = guild_name
+
+    @discord.ui.button(label="✅ Ya, Keluar dari Server", style=discord.ButtonStyle.danger, row=0)
+    async def confirm_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        guild = bot.get_guild(self.guild_id)
+        if guild is None:
+            return await interaction.response.edit_message(content="❌ Bot sudah tidak berada di server itu.", view=None)
+        await guild.leave()
+        await interaction.response.edit_message(content=f"🚪 Bot berhasil keluar dari **{self.guild_name}** (`{self.guild_id}`).", view=None)
+
+    @discord.ui.button(label="✖️ Batal", style=discord.ButtonStyle.secondary, row=0)
+    async def cancel_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        await interaction.response.edit_message(content="Dibatalkan.", view=None)
+
+
+class DevLeaveGuildModal(discord.ui.Modal, title="🚪 Keluar dari Server (Leave Guild)"):
+    server_id = discord.ui.TextInput(
+        label="Server ID Target",
+        placeholder="Masukkan ID server yang ingin ditinggalkan bot",
+        max_length=24,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        try:
+            gid = int(self.server_id.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ Server ID harus berupa angka.", ephemeral=True)
+        guild = bot.get_guild(gid)
+        if guild is None:
+            return await interaction.response.send_message(f"❌ Bot tidak berada di server `{gid}`.", ephemeral=True)
+        await interaction.response.send_message(
+            f"⚠️ Yakin ingin menyuruh ΛΞTHERBØT keluar dari **{guild.name}** (`{gid}`, `{guild.member_count}` member)?",
+            view=DevLeaveConfirmView(gid, guild.name),
+            ephemeral=(interaction.guild is not None),
+        )
+
+
+class DevUserQuickFixView(discord.ui.View):
+    def __init__(self, target_user_id: int):
+        super().__init__(timeout=180)
+        self.target_user_id = int(target_user_id)
+
+    @discord.ui.button(label="🎣 Reset CD Fish", style=discord.ButtonStyle.secondary, row=0)
+    async def reset_fish_cd(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        uid = str(self.target_user_id)
+        with get_db_immediate() as db:
+            db.execute("UPDATE fish_profiles SET last_fish_at = NULL, updated_at = ? WHERE user_id = ?", (now_utc().isoformat(), uid))
+        await interaction.response.send_message(f"✅ Cooldown mancing untuk `{uid}` berhasil direset.", ephemeral=(interaction.guild is not None))
+
+    @discord.ui.button(label="🎁 Reset CD Daily", style=discord.ButtonStyle.secondary, row=0)
+    async def reset_daily_cd(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        uid = str(self.target_user_id)
+        with get_db_immediate() as db:
+            db.execute("DELETE FROM economy_cooldowns WHERE user_id = ? AND command_name = 'daily'", (uid,))
+        await interaction.response.send_message(f"✅ Cooldown `!daily` untuk `{uid}` berhasil direset.", ephemeral=(interaction.guild is not None))
+
+    @discord.ui.button(label="🔧 Full Durability Joran", style=discord.ButtonStyle.success, row=0)
+    async def fix_rod_dur(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        uid = str(self.target_user_id)
+        with get_db_immediate() as db:
+            fp = db.execute("SELECT rod_key FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+            if not fp:
+                return await interaction.response.send_message(f"ℹ️ User `{uid}` belum memiliki profil mancing.", ephemeral=True)
+            rk = fp["rod_key"] if fp["rod_key"] in FISH_RODS else "basic"
+            max_dur = int(FISH_RODS[rk]["max_durability"])
+            db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (max_dur, now_utc().isoformat(), uid))
+        await interaction.response.send_message(f"✅ Durability joran **{FISH_RODS[rk]['name']}** milik `{uid}` dipulihkan ke `{max_dur}/{max_dur}`.", ephemeral=(interaction.guild is not None))
+
+
+class DevServerListView(discord.ui.View):
+    PER_PAGE = 8
+
+    def __init__(self, page: int = 0):
+        super().__init__(timeout=180)
+        self.page = max(0, int(page))
+        self._sync_nav()
+
+    def _guilds_sorted(self):
+        return sorted(bot.guilds, key=lambda g: g.member_count or 0, reverse=True)
+
+    def _sync_nav(self):
+        self.clear_items()
+        guilds = self._guilds_sorted()
+        total_pages = max(1, (len(guilds) + self.PER_PAGE - 1) // self.PER_PAGE)
+        self.page = max(0, min(self.page, total_pages - 1))
+
+        prev_btn = discord.ui.Button(label="◀️ Prev", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=0)
+        prev_btn.callback = self._on_prev
+        self.add_item(prev_btn)
+
+        next_btn = discord.ui.Button(label="▶️ Next", style=discord.ButtonStyle.secondary, disabled=(self.page >= total_pages - 1), row=0)
+        next_btn.callback = self._on_next
+        self.add_item(next_btn)
+
+    async def _on_prev(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        self.page -= 1
+        self._sync_nav()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_next(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        self.page += 1
+        self._sync_nav()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    def build_embed(self) -> discord.Embed:
+        guilds = self._guilds_sorted()
+        total_pages = max(1, (len(guilds) + self.PER_PAGE - 1) // self.PER_PAGE)
+        start = self.page * self.PER_PAGE
+        chunk = guilds[start:start + self.PER_PAGE]
+        lines = []
+        for idx, g in enumerate(chunk, start=start + 1):
+            bl = "🚫" if is_server_blacklisted(g.id) else "🟢"
+            mode = "Full" if is_full_feature_enabled(g.id) else "Std"
+            pref = get_guild_prefix(g.id)
+            lines.append(
+                f"{bl} **`#{idx}` {discord.utils.escape_markdown(g.name)}**\n"
+                f"　└ ID: `{g.id}` • Member: `{g.member_count}` • Prefix: `{pref}` • Mode: **{mode}**"
+            )
+        embed = discord.Embed(
+            title=f"📋 DAFTAR SERVER ΛΞTHERBØT ({len(guilds)})",
+            description=(f"{UI_DIVIDER}\n" + ("\n".join(lines) if lines else "Tidak ada server.") + f"\n{UI_DIVIDER}"),
+            color=discord.Color.from_rgb(56, 189, 248),
+            timestamp=now_utc(),
+        )
+        embed.set_footer(text=f"Halaman {self.page + 1}/{total_pages} • Diurutkan berdasarkan jumlah member")
+        return embed
+
+
+class DevUserLookupModal(discord.ui.Modal, title="🔎 Remote Lookup Data Member"):
+    user_id = discord.ui.TextInput(
+        label="User ID Member",
+        placeholder="Masukkan Discord User ID",
+        max_length=24,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        try:
+            uid_int = int(self.user_id.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ User ID harus berupa angka.", ephemeral=True)
+        uid = str(uid_int)
+        with get_db() as db:
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            fp = db.execute("SELECT rod_key, skill_level, total_caught, durability FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+            mus_rows = db.execute("SELECT fish_key, qty FROM user_fish_museum WHERE user_id = ? AND qty > 0", (uid,)).fetchall()
+            clan_row = db.execute("SELECT c.tag, c.name FROM clan_members cm JOIN clans c ON c.id = cm.clan_id WHERE cm.user_id = ? LIMIT 1", (uid,)).fetchone()
+            streak_cnt = int(db.execute("SELECT COUNT(*) FROM pair_streaks WHERE (user1_id = ? OR user2_id = ?) AND streak_count > 0", (uid, uid)).fetchone()[0] or 0)
+            rep_cnt = int(db.execute("SELECT COUNT(*) FROM user_reputations WHERE target_user_id = ?", (uid,)).fetchone()[0] or 0)
+            bag_cnt = int(db.execute("SELECT COALESCE(SUM(qty), 0) FROM fish_inventory WHERE user_id = ? AND qty > 0", (uid,)).fetchone()[0] or 0)
+
+        w = int(acc["wallet"] or 0) if acc else 0
+        b = int(acc["bank"] or 0) if acc else 0
+        mus_qty = sum(int(r["qty"] or 0) for r in mus_rows)
+        mus_val = sum(int(FISH_SPECIES.get(r["fish_key"], {}).get("price", 0)) * int(r["qty"] or 0) for r in mus_rows)
+        eq_t = get_user_equipped_title(uid_int)
+        t_str = f"{eq_t['emoji']} {eq_t['label']}" if eq_t else "Tidak ada"
+        clan_str = f"[{clan_row['tag']}] {clan_row['name']}" if clan_row else "Tidak ada"
+        rod_str = f"{fp['rod_key']} (Lv.{fp['skill_level']} • {fp['total_caught']} ikan • Dur {fp['durability']})" if fp else "Belum mancing"
+
+        usr = bot.get_user(uid_int)
+        uname = str(usr) if usr else f"User #{uid}"
+        embed = discord.Embed(
+            title=f"🔎 REMOTE LOOKUP • {uname}",
+            description=(
+                f"{UI_DIVIDER}\n"
+                f"• **User ID:** `{uid}`\n"
+                f"• **Wallet:** **{format_cash(w)}** | **Bank:** **{format_cash(b)}**\n"
+                f"• **Total Kekayaan:** **{format_cash(w + b)}**\n"
+                f"• **Mancing:** `{rod_str}`\n"
+                f"• **Tas Ikan:** `{bag_cnt}` ekor | **Museum:** `{mus_qty}` ikan ({format_cash(mus_val)})\n"
+                f"• **Clan:** {clan_str} | **Gelar:** {t_str}\n"
+                f"• **Streak Aktif:** `{streak_cnt}` pasangan | **Reputasi:** `+{rep_cnt}`\n"
+                f"{UI_DIVIDER}"
+            ),
+            color=discord.Color.from_rgb(168, 85, 247),
+            timestamp=now_utc(),
+        )
+        await interaction.response.send_message(embed=embed, view=DevUserQuickFixView(uid_int), ephemeral=(interaction.guild is not None))
+
+
+class DevGlobalBroadcastModal(discord.ui.Modal, title="📢 Broadcast Global ΛΞTHERBØT"):
+    judul = discord.ui.TextInput(
+        label="Judul Pengumuman",
+        placeholder="Contoh: Update Sistem & Maintenance",
+        max_length=100,
+        required=True,
+    )
+    isi = discord.ui.TextInput(
+        label="Isi Pengumuman",
+        style=discord.TextStyle.paragraph,
+        placeholder="Tulis isi pengumuman yang akan dikirim ke semua server...",
+        max_length=1800,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer.", ephemeral=True)
+        await interaction.response.defer(ephemeral=(interaction.guild is not None))
+
+        rows = get_all_enabled_update_channels()
+        if not rows:
+            return await interaction.followup.send("Belum ada server yang mengaktifkan channel update (`!updatechannel set`).", ephemeral=(interaction.guild is not None))
+
+        embed = discord.Embed(
+            title=f"📢 {self.judul.value.strip()}",
+            description=f"{self.isi.value.strip()}\n{UI_DIVIDER}",
+            color=discord.Color.from_rgb(139, 92, 246),
+            timestamp=now_utc(),
+        )
+        embed.set_footer(text=f"ΛΞTHERBØT • GLOBAL BROADCAST • Oleh {OWNER_USERNAME}")
+
+        sent_ok = 0
+        sent_fail = 0
+        for row in rows:
+            gid = int(row["guild_id"])
+            cid = int(row["channel_id"])
+            if is_server_blacklisted(gid):
+                continue
+            guild = bot.get_guild(gid)
+            if guild is None:
+                sent_fail += 1
+                continue
+            ch = guild.get_channel(cid)
+            if ch is None:
+                sent_fail += 1
+                continue
+            try:
+                await ch.send(embed=embed)
+                sent_ok += 1
+            except Exception:
+                sent_fail += 1
+
+        report = make_econ_embed(
+            "📢 BROADCAST GLOBAL SELESAI",
+            f"✅ Terkirim: **{sent_ok} server**\n⚠️ Gagal / tidak ada akses: **{sent_fail} server**",
+            ECON_COLOR_PRIMARY,
+        )
+        await interaction.followup.send(embed=report, ephemeral=(interaction.guild is not None))
+
+
 class DevConsoleView(discord.ui.View):
-    def __init__(self, current_guild_id: int | None = None):
+    def __init__(self, current_guild_id: int | None = None, page: str = "overview"):
         super().__init__(timeout=300)
         self.current_guild_id = current_guild_id
+        self.page = page if page in ("overview", "server", "system", "shortcuts") else "overview"
         self._sync_buttons()
+
+    def _make_page_btn(self, page_key: str, label: str, row: int = 0):
+        btn = discord.ui.Button(
+            label=label,
+            style=discord.ButtonStyle.primary if self.page == page_key else discord.ButtonStyle.secondary,
+            row=row,
+        )
+        async def _cb(interaction: discord.Interaction):
+            if int(interaction.user.id) != int(OWNER_USER_ID):
+                return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+            self.page = page_key
+            self._sync_buttons()
+            await interaction.response.edit_message(embed=self.build_embed(), view=self)
+        btn.callback = _cb
+        return btn
 
     def _sync_buttons(self):
         self.clear_items()
+        # Row 0: Navigasi Kategori / Halaman
+        self.add_item(self._make_page_btn("overview", "🏠 Overview", row=0))
+        self.add_item(self._make_page_btn("server", "🌐 Server & Aman", row=0))
+        self.add_item(self._make_page_btn("system", "🛠️ Kontrol & Sistem", row=0))
+        self.add_item(self._make_page_btn("shortcuts", "⌨️ Shortcut", row=0))
 
-        btn_stability = discord.ui.Button(label="🛡️ Stability & Backup", style=discord.ButtonStyle.success, row=0)
-        btn_stability.callback = self._on_stability_check
-        self.add_item(btn_stability)
+        # Row 1-2: Tombol Aksi Sesuai Halaman Aktif
+        if self.page == "overview":
+            btn_stability = discord.ui.Button(label="🛡️ Stability & Backup", style=discord.ButtonStyle.success, row=1)
+            btn_stability.callback = self._on_stability_check
+            self.add_item(btn_stability)
 
-        btn_remote = discord.ui.Button(label="🎛️ Kontrol Server & Bot", style=discord.ButtonStyle.primary, row=0)
-        btn_remote.callback = self._on_remote
-        self.add_item(btn_remote)
+            btn_stats = discord.ui.Button(label="📊 Status Sistem", style=discord.ButtonStyle.secondary, row=1)
+            btn_stats.callback = self._on_sys_stats
+            self.add_item(btn_stats)
 
-        btn_bl = discord.ui.Button(label="🚫 Daftar Blacklist", style=discord.ButtonStyle.secondary, row=1)
-        btn_bl.callback = self._on_blacklist_list
-        self.add_item(btn_bl)
+            btn_srvlist = discord.ui.Button(label="📋 Daftar Server", style=discord.ButtonStyle.primary, row=1)
+            btn_srvlist.callback = self._on_server_list
+            self.add_item(btn_srvlist)
 
-        m_on = is_maintenance_mode()
-        btn_maint = discord.ui.Button(
-            label="🛠️ Maintenance: ON" if m_on else "🛠️ Maintenance: OFF",
-            style=discord.ButtonStyle.danger if m_on else discord.ButtonStyle.secondary,
-            row=1,
-        )
-        btn_maint.callback = self._on_toggle_maintenance
-        self.add_item(btn_maint)
+        elif self.page == "server":
+            btn_remote = discord.ui.Button(label="🎛️ Kontrol Server & Bot", style=discord.ButtonStyle.primary, row=1)
+            btn_remote.callback = self._on_remote
+            self.add_item(btn_remote)
 
-        btn_time = discord.ui.Button(label="⏱️ Atur Jam / Level", style=discord.ButtonStyle.secondary, row=1)
-        btn_time.callback = self._on_time_level
-        self.add_item(btn_time)
+            btn_settings = discord.ui.Button(label="⚙️ Pengaturan Server (DM)", style=discord.ButtonStyle.primary, row=1)
+            btn_settings.callback = self._on_dev_settings
+            self.add_item(btn_settings)
 
-        btn_settings = discord.ui.Button(label="⚙️ Pengaturan Server (DM)", style=discord.ButtonStyle.primary, row=2)
-        btn_settings.callback = self._on_dev_settings
-        self.add_item(btn_settings)
+            btn_bl = discord.ui.Button(label="🚫 Daftar Blacklist", style=discord.ButtonStyle.secondary, row=2)
+            btn_bl.callback = self._on_blacklist_list
+            self.add_item(btn_bl)
 
-        btn_sync = discord.ui.Button(label="🔥 Sync Emoji Api & Cincin", style=discord.ButtonStyle.secondary, row=2)
-        btn_sync.callback = self._on_sync_emojis
-        self.add_item(btn_sync)
+            m_on = is_maintenance_mode()
+            btn_maint = discord.ui.Button(
+                label="🛠️ Maintenance: ON" if m_on else "🛠️ Maintenance: OFF",
+                style=discord.ButtonStyle.danger if m_on else discord.ButtonStyle.secondary,
+                row=2,
+            )
+            btn_maint.callback = self._on_toggle_maintenance
+            self.add_item(btn_maint)
 
-        btn_stats = discord.ui.Button(label="📊 Status Sistem", style=discord.ButtonStyle.secondary, row=2)
-        btn_stats.callback = self._on_sys_stats
-        self.add_item(btn_stats)
+            btn_bcast = discord.ui.Button(label="📢 Broadcast Global", style=discord.ButtonStyle.success, row=2)
+            btn_bcast.callback = self._on_global_broadcast
+            self.add_item(btn_bcast)
+
+            btn_inspect = discord.ui.Button(label="🔍 Inspeksi Server", style=discord.ButtonStyle.secondary, row=1)
+            btn_inspect.callback = self._on_inspect_server
+            self.add_item(btn_inspect)
+
+            btn_sendmsg = discord.ui.Button(label="✉️ Kirim Pesan Bot", style=discord.ButtonStyle.secondary, row=1)
+            btn_sendmsg.callback = self._on_send_bot_msg
+            self.add_item(btn_sendmsg)
+
+            btn_leave = discord.ui.Button(label="🚪 Keluar Server", style=discord.ButtonStyle.danger, row=2)
+            btn_leave.callback = self._on_leave_guild
+            self.add_item(btn_leave)
+
+        elif self.page == "system":
+            dp_on = is_dev_privacy_enabled()
+            btn_priv = discord.ui.Button(
+                label="🔒 Dev Privacy: ON" if dp_on else "🔓 Dev Privacy: OFF",
+                style=discord.ButtonStyle.success if dp_on else discord.ButtonStyle.secondary,
+                row=1,
+            )
+            btn_priv.callback = self._on_toggle_dev_privacy
+            self.add_item(btn_priv)
+
+            btn_time = discord.ui.Button(label="⏱️ Atur Jam / Level", style=discord.ButtonStyle.secondary, row=1)
+            btn_time.callback = self._on_time_level
+            self.add_item(btn_time)
+
+            btn_syncslash = discord.ui.Button(label="🔄 Sync Slash Cmd", style=discord.ButtonStyle.primary, row=1)
+            btn_syncslash.callback = self._on_sync_slash
+            self.add_item(btn_syncslash)
+
+            btn_sync = discord.ui.Button(label="🔥 Sync Emoji Api & Cincin", style=discord.ButtonStyle.secondary, row=2)
+            btn_sync.callback = self._on_sync_emojis
+            self.add_item(btn_sync)
+
+            btn_stability = discord.ui.Button(label="🛡️ Stability & Backup", style=discord.ButtonStyle.success, row=2)
+            btn_stability.callback = self._on_stability_check
+            self.add_item(btn_stability)
+
+            btn_lookup = discord.ui.Button(label="🔎 Lookup User ID", style=discord.ButtonStyle.primary, row=2)
+            btn_lookup.callback = self._on_user_lookup
+            self.add_item(btn_lookup)
+
+    async def _on_server_list(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        v = DevServerListView(page=0)
+        await interaction.response.send_message(embed=v.build_embed(), view=v, ephemeral=(interaction.guild is not None))
+
+    async def _on_sync_slash(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        await interaction.response.defer(ephemeral=(interaction.guild is not None))
+        try:
+            synced = await bot.tree.sync()
+            await interaction.followup.send(f"✅ Sinkronisasi selesai: **{len(synced)}** Slash Command aktif.", ephemeral=(interaction.guild is not None))
+        except Exception as err:
+            await interaction.followup.send(f"❌ Gagal sync slash command: `{err}`", ephemeral=(interaction.guild is not None))
+
+    async def _on_inspect_server(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        await interaction.response.send_modal(DevServerInspectModal())
+
+    async def _on_send_bot_msg(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        await interaction.response.send_modal(DevSendMessageModal())
+
+    async def _on_leave_guild(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        await interaction.response.send_modal(DevLeaveGuildModal())
+
+    async def _on_user_lookup(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
+        await interaction.response.send_modal(DevUserLookupModal())
+
+    async def _on_global_broadcast(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        await interaction.response.send_modal(DevGlobalBroadcastModal())
+
+    async def _on_toggle_dev_privacy(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        set_dev_privacy_enabled(not is_dev_privacy_enabled())
+        self._sync_buttons()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     def build_embed(self) -> discord.Embed:
-        m_txt = "🔴 **ON** (Hanya Developer yang bisa akses)" if is_maintenance_mode() else "🟢 **OFF** (Normal)"
+        m_txt = "🔴 **ON** (Terkunci)" if is_maintenance_mode() else "🟢 **OFF** (Normal)"
+        dp_txt = "🔒 **ON** (Privat)" if is_dev_privacy_enabled() else "🔓 **OFF** (Publik)"
         bl_count = len(_BLACKLISTED_GUILDS_CACHE)
-        embed = discord.Embed(
-            title="⌘ ΛΞTHERBØT • DEVELOPER CONSOLE",
-            description=(
+        page_titles = {
+            "overview": "⌘ DEVELOPER CONSOLE • OVERVIEW",
+            "server": "⌘ DEVELOPER CONSOLE • SERVER & KEAMANAN",
+            "system": "⌘ DEVELOPER CONSOLE • KONTROL & SISTEM",
+            "shortcuts": "⌘ DEVELOPER CONSOLE • SHORTCUT PERINTAH",
+        }
+
+        if self.page == "overview":
+            desc = (
                 f"Selamat datang, **{OWNER_USERNAME}**.\n"
-                f"Akses Developer terverifikasi (`OWNER_USER_ID` only — aktif di **DM & Server**).\n\n"
+                f"Panel khusus Developer (`OWNER_USER_ID` only — aktif di **DM & Server**).\n"
                 f"{UI_DIVIDER}\n"
-                f"• **Total Server:** `{len(bot.guilds)}` • **Server Blacklist:** `{bl_count}`\n"
+                f"**📡 RINGKASAN STATUS BOT**\n"
+                f"• **Total Server:** `{len(bot.guilds)}` server\n"
+                f"• **Server Blacklist:** `{bl_count}` server\n"
                 f"• **Maintenance Mode:** {m_txt}\n"
-                f"• **Ping:** `{round(bot.latency * 1000)} ms`\n"
+                f"• **Dev Privacy Mode:** {dp_txt}\n"
+                f"• **Latensi / Ping:** `{round(bot.latency * 1000)} ms`\n"
+                f"{UI_DIVIDER}\n"
+                f"Pilih kategori di baris tombol paling atas untuk berpindah halaman."
+            )
+            embed = discord.Embed(title=page_titles[self.page], description=desc, color=discord.Color.dark_purple(), timestamp=now_utc())
+            embed.set_footer(text="Halaman 1/4 • Overview • PRIVATE DEVELOPER CONSOLE")
+            return embed
+
+        if self.page == "server":
+            desc = (
+                f"Kelola server, akses bot, blacklist, dan mode maintenance langsung dari DM.\n"
+                f"{UI_DIVIDER}\n"
+                f"• **🎛️ Kontrol Server & Bot** — remote kontrol / kick bot / manajemen server\n"
+                f"• **⚙️ Pengaturan Server (DM)** — ubah mode Full Feature & setting server\n"
+                f"• **🚫 Daftar Blacklist** — lihat `{bl_count}` server yang diblokir\n"
+                f"• **🛠️ Maintenance Mode** — saat ini {m_txt}\n"
+                f"• **📢 Broadcast Global** — kirim pengumuman ke semua channel update server\n"
                 f"{UI_DIVIDER}"
-            ),
-            color=discord.Color.dark_purple(),
-            timestamp=now_utc()
+            )
+            embed = discord.Embed(title=page_titles[self.page], description=desc, color=discord.Color.from_rgb(88, 101, 242), timestamp=now_utc())
+            embed.set_footer(text="Halaman 2/4 • Server & Keamanan • PRIVATE DEVELOPER CONSOLE")
+            return embed
+
+        if self.page == "system":
+            desc = (
+                f"Atur privasi akun Developer, jam voice/level, sinkronisasi emoji, dan audit sistem.\n"
+                f"{UI_DIVIDER}\n"
+                f"• **🔒 Dev Privacy Mode** — saat ini {dp_txt}\n"
+                f"• **⏱️ Atur Jam / Level** — set manual durasi voice & level member\n"
+                f"• **🔥 Sync Emoji Api & Cincin** — sinkron ulang custom application emoji\n"
+                f"• **🛡️ Stability & Backup** — cek kesehatan modul, SQLite & backup DB\n"
+                f"{UI_DIVIDER}"
+            )
+            embed = discord.Embed(title=page_titles[self.page], description=desc, color=discord.Color.from_rgb(16, 185, 129), timestamp=now_utc())
+            embed.set_footer(text="Halaman 3/4 • Kontrol & Sistem • PRIVATE DEVELOPER CONSOLE")
+            return embed
+
+        desc = (
+            f"Daftar perintah rahasia Developer (dikelompokkan per kategori).\n"
+            f"{UI_DIVIDER}\n"
+            f"**🌐 Server & Keamanan**\n"
+            f"`!dmcontrol [id]` • `!devsettings [id]` • `!fullfeature` • `!blacklistserver <id>` • `!unblacklistserver <id>`\n"
+            f"{UI_DIVIDER}\n"
+            f"**🛠️ Privasi, Waktu & Level**\n"
+            f"`!devprivacy [on/off]` • `!econadmin` • `!settime` • `!addtime` • `!setlevel [@user] <lvl>`\n"
+            f"{UI_DIVIDER}\n"
+            f"**📊 Diagnostik & Sistem**\n"
+            f"`!dev` • `!devcheck` • `!syncfire` • `!resetleaderboard` • `!announceupdate`\n"
+            f"{UI_DIVIDER}"
         )
-        embed.add_field(
-            name="🎛️ Semua Fitur Developer (1 Menu Terpusat)",
-            value=(
-                "• **🛡️ Stability & Backup** — audit 150+ command, SQLite, permission & backup DB\n"
-                "• **🎛️ Kontrol Server & Bot** — remote server, kick bot, atau kelola server dari DM\n"
-                "• **🚫 Daftar Blacklist & 🛠️ Maintenance** — blokir server / kunci akses sementara\n"
-                "• **⏱️ Atur Jam / Level & 🔥 Sync Emoji** — kelola voice, level & emoji animasi"
-            ),
-            inline=False
-        )
-        embed.add_field(
-            name="⌨️ Shortcut Perintah Rahasia Developer",
-            value=(
-                "`!devcheck` • `!fullfeature` • `!dmcontrol [id]` • `!devsettings`\n"
-                "`!blacklistserver <id>` • `!unblacklistserver <id>` • `!settime` • `!setlevel` • `!syncfire`"
-            ),
-            inline=False
-        )
-        embed.set_footer(text="ΛΞTHERBØT • PRIVATE DEVELOPER CONSOLE (OWNER ONLY)")
+        embed = discord.Embed(title=page_titles[self.page], description=desc, color=discord.Color.from_rgb(168, 85, 247), timestamp=now_utc())
+        embed.set_footer(text="Halaman 4/4 • Shortcut Perintah • PRIVATE DEVELOPER CONSOLE")
         return embed
 
     async def _on_remote(self, interaction: discord.Interaction):
@@ -890,7 +1426,7 @@ async def developer_command_error(ctx, error):
         )
 
 
-@bot.command(name="maintenance", aliases=["maint"])
+@bot.command(name="maintenance", aliases=["maint"], hidden=True)
 @is_developer()
 async def toggle_maintenance_cmd(ctx, mode: str = None):
     """[Developer] Aktifkan/matikan Mode Maintenance: !maintenance [on|off]"""
@@ -3663,3 +4199,19 @@ async def voicerole_remove(ctx, member: discord.Member):
         f"{member.mention} dikembalikan menjadi **👤 Member** di Voice Log.",
         ECON_COLOR_DARK,
     ))
+
+
+@bot.command(name="devprivacy", hidden=True)
+async def devprivacy_command(ctx, mode: str = "status"):
+    """Toggle mode privasi akun Developer (on/off/status)."""
+    if int(ctx.author.id) != int(OWNER_USER_ID):
+        return
+    m = (mode or "status").strip().casefold()
+    if m in ("on", "enable", "aktif", "1"):
+        set_dev_privacy_enabled(True)
+        return await ctx.send(embed=make_econ_embed("🔒 DEV PRIVACY: ON", "Data profil, saldo, koleksi, dan interaksi langsungmu sekarang disembunyikan dari member lain.", ECON_COLOR_PRIMARY))
+    if m in ("off", "disable", "nonaktif", "0"):
+        set_dev_privacy_enabled(False)
+        return await ctx.send(embed=make_econ_embed("🔓 DEV PRIVACY: OFF", "Data akunmu sekarang dapat dilihat seperti member biasa.", ECON_COLOR_DARK))
+    status_txt = "🟢 **AKTIF (Privat)**" if is_dev_privacy_enabled() else "⚪ **NONAKTIF (Publik)**"
+    await ctx.send(embed=make_econ_embed("🔒 STATUS DEV PRIVACY", f"Mode saat ini: {status_txt}\nGunakan `!devprivacy on` atau `!devprivacy off`.", ECON_COLOR_PRIMARY))
