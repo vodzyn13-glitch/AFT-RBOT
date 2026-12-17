@@ -727,7 +727,12 @@ async def shop_rods_command(ctx):
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
     embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_rods")
     view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_rods")
-    await ctx.send(embed=embed, view=view)
+    sfile = build_shop_category_attachment(ctx.author.id, "fish_rods")
+    if sfile is not None:
+        embed.set_image(url=f"attachment://{sfile.filename}")
+        await ctx.send(embed=embed, file=sfile, view=view)
+    else:
+        await ctx.send(embed=embed, view=view)
 
 
 @shop_command.command(name="umpan", aliases=["bait", "fish"])
@@ -2377,10 +2382,10 @@ class RingShowcaseButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         embed = _build_ring_catalog_embed(self.ring_key)
         new_view = RingCatalogView(self.ring_key)
-        ring_buf = generate_rings_showcase_png(self.ring_key)
+        ring_buf = generate_single_ring_png(self.ring_key)
         if ring_buf is not None:
-            rfile = discord.File(ring_buf, filename="rings_showcase.png")
-            embed.set_image(url="attachment://rings_showcase.png")
+            rfile = discord.File(ring_buf, filename="ring_detail.png")
+            embed.set_image(url="attachment://ring_detail.png")
             await interaction.response.edit_message(embed=embed, attachments=[rfile], view=new_view)
         else:
             await interaction.response.edit_message(embed=embed, view=new_view)
@@ -2401,10 +2406,10 @@ async def rings_command(ctx):
     default_key = "silver"
     embed = _build_ring_catalog_embed(default_key)
     view = RingCatalogView(default_key)
-    ring_buf = generate_rings_showcase_png(default_key)
+    ring_buf = generate_single_ring_png(default_key)
     if ring_buf is not None:
-        rfile = discord.File(ring_buf, filename="rings_showcase.png")
-        embed.set_image(url="attachment://rings_showcase.png")
+        rfile = discord.File(ring_buf, filename="ring_detail.png")
+        embed.set_image(url="attachment://ring_detail.png")
         await ctx.send(embed=embed, file=rfile, view=view)
     else:
         await ctx.send(embed=embed, view=view)
@@ -4191,29 +4196,71 @@ async def fish_rod(ctx, target_rod: str = None):
     cur_idx = FISH_ROD_ORDER.index(cur_rod_key)
 
     if target_rod is None:
-        lines = []
         from streak_emojis import get_fish_rod_emoji
-        for idx, rk in enumerate(FISH_ROD_ORDER):
-            r = FISH_RODS[rk]
-            r_emo = get_fish_rod_emoji(rk, r["emoji"])
-            status = "✅ **DIMILIKI**" if idx <= cur_idx else f"💰 **{format_cash(r['price'])}**"
-            lines.append(f"{r_emo} **{r['name']}** (`{rk}`) — {status}\n   🔧 Durability: `{r['max_durability']}` • Repair: `{format_cash(r['repair_cost'])}`\n   *{r['desc']}*")
-        next_hint = (
-            f"\nKetik `!fish rod {FISH_ROD_ORDER[cur_idx + 1]}` untuk upgrade ke tier berikutnya!"
-            if cur_idx + 1 < len(FISH_ROD_ORDER)
-            else "\n👑 Kamu sudah memiliki joran tier tertinggi!"
-        )
-        emb = make_econ_embed(
-            "🎣 TIERING JORAN PANCING",
-            "\n\n".join(lines) + next_hint,
-            color=ECON_COLOR_PRIMARY,
-        )
-        rod_buf = generate_rods_showcase_png(cur_rod_key)
+
+        def _build_rod_detail_embed(selected_key: str) -> discord.Embed:
+            s_idx = FISH_ROD_ORDER.index(selected_key) if selected_key in FISH_ROD_ORDER else 0
+            r = FISH_RODS[selected_key]
+            r_emo = get_fish_rod_emoji(selected_key, r["emoji"])
+            status = "🟢 **SEDANG DIPAKAI**" if selected_key == cur_rod_key else ("✅ **DIMILIKI**" if s_idx <= cur_idx else f"💰 **{format_cash(r['price'])}**")
+            wt = r.get("weights", {})
+            next_hint = (
+                f"\n\nKetik `!fish rod {selected_key}` untuk upgrade ke joran ini!"
+                if s_idx > cur_idx
+                else ("\n\n👑 Kamu sudah memiliki joran ini!" if s_idx == cur_idx else "")
+            )
+            e = make_econ_embed(
+                f"{r_emo} DETAIL JORAN • {r['name'].upper()}",
+                (
+                    f"**Kode:** `{selected_key}` | **Status:** {status}\n"
+                    f"**Durability:** `{r['max_durability']} cast` • **Repair:** `{format_cash(r['repair_cost'])}`\n"
+                    f"**Drop Rate:** Rare `{wt.get('rare', 0)}%` • Epic `{wt.get('epic', 0)}%` • Mythic `{wt.get('mythic', 0)}%` • Legend `{wt.get('legendary', 0)}%`\n"
+                    f"*{r['desc']}*{next_hint}"
+                ),
+                color=ECON_COLOR_PRIMARY,
+            )
+            summary = [
+                f"{'▶ ' if k == selected_key else ''}{get_fish_rod_emoji(k, FISH_RODS[k]['emoji'])} **{FISH_RODS[k]['name']}** (`{k}`) — {'Milikmu' if i <= cur_idx else format_cash(FISH_RODS[k]['price'])}"
+                for i, k in enumerate(FISH_ROD_ORDER)
+            ]
+            e.add_field(name="Daftar Tier Joran", value="\n".join(summary), inline=False)
+            return e
+
+        class _RodCatalogButton(discord.ui.Button):
+            def __init__(self, r_key: str, active_key: str):
+                r_meta = FISH_RODS[r_key]
+                super().__init__(
+                    label=r_key.title(),
+                    emoji=get_fish_rod_emoji(r_key, r_meta["emoji"]),
+                    style=discord.ButtonStyle.primary if r_key == active_key else discord.ButtonStyle.secondary,
+                )
+                self.r_key = r_key
+
+            async def callback(self, interaction: discord.Interaction):
+                new_emb = _build_rod_detail_embed(self.r_key)
+                new_view = _RodCatalogView(self.r_key)
+                rbuf = generate_single_rod_png(self.r_key, cur_rod_key)
+                if rbuf is not None:
+                    rf = discord.File(rbuf, filename="rod_detail.png")
+                    new_emb.set_image(url="attachment://rod_detail.png")
+                    await interaction.response.edit_message(embed=new_emb, attachments=[rf], view=new_view)
+                else:
+                    await interaction.response.edit_message(embed=new_emb, view=new_view)
+
+        class _RodCatalogView(discord.ui.View):
+            def __init__(self, active_key: str):
+                super().__init__(timeout=180)
+                for k in FISH_ROD_ORDER:
+                    self.add_item(_RodCatalogButton(k, active_key))
+
+        emb = _build_rod_detail_embed(cur_rod_key)
+        rview = _RodCatalogView(cur_rod_key)
+        rod_buf = generate_single_rod_png(cur_rod_key, cur_rod_key)
         if rod_buf is not None:
-            rod_file = discord.File(rod_buf, filename="rods_showcase.png")
-            emb.set_image(url="attachment://rods_showcase.png")
-            return await ctx.send(embed=emb, file=rod_file)
-        return await ctx.send(embed=emb)
+            rod_file = discord.File(rod_buf, filename="rod_detail.png")
+            emb.set_image(url="attachment://rod_detail.png")
+            return await ctx.send(embed=emb, file=rod_file, view=rview)
+        return await ctx.send(embed=emb, view=rview)
 
     rk = target_rod.strip().casefold()
     if rk in {"next", "upgrade", "up"}:
@@ -5449,9 +5496,9 @@ class TradeSessionView(discord.ui.View):
 
             # Swap Shop Items
             for pid in oa["items"]:
-                db.execute("UPDATE shop_purchases SET user_id = ? WHERE id = ?", (uid_b, pid))
+                db.execute("UPDATE shop_purchases SET user_id = ?, updated_at = ? WHERE id = ?", (uid_b, now_iso, pid))
             for pid in ob["items"]:
-                db.execute("UPDATE shop_purchases SET user_id = ? WHERE id = ?", (uid_a, pid))
+                db.execute("UPDATE shop_purchases SET user_id = ?, updated_at = ? WHERE id = ?", (uid_a, now_iso, pid))
 
         return True, "OK"
 
@@ -5506,18 +5553,39 @@ class TradeSessionView(discord.ui.View):
             self.confirmed[side] = True
             if self.confirmed["a"] and self.confirmed["b"]:
                 await interaction.response.defer()
-                ok, msg = await asyncio.to_thread(self._execute_atomic_swap)
+                try:
+                    ok, msg = await asyncio.to_thread(self._execute_atomic_swap)
+                except Exception as exc:
+                    logger.exception("Barter _execute_atomic_swap error: %s", exc)
+                    ok, msg = False, "Terjadi gangguan database saat menukar item. Silakan coba konfirmasi ulang."
                 if not ok:
                     self.confirmed = {"a": False, "b": False}
-                    await interaction.edit_original_response(embed=self.build_embed(), view=self)
+                    try:
+                        await interaction.edit_original_response(embed=self.build_embed(), view=self)
+                    except discord.HTTPException:
+                        if self.message is not None:
+                            try:
+                                await self.message.edit(embed=self.build_embed(), view=self)
+                            except discord.HTTPException:
+                                pass
                     return await interaction.followup.send(f"❌ Trade gagal: {msg}", ephemeral=True)
                 self._cleanup()
                 _barter_vol = max(int(self.offers["a"]["cash"]), int(self.offers["b"]["cash"]))
-                asyncio.create_task(check_and_log_suspicious_tx(
-                    bot, self.user_a.id, self.user_b.id, _barter_vol, "barter", interaction.guild,
-                    extra_note=f"Ikan A:{len(self.offers['a']['fish'])} B:{len(self.offers['b']['fish'])}"
-                ))
-                return await interaction.edit_original_response(embed=self.build_embed(completed=True), view=self)
+                if _barter_vol > 0:
+                    asyncio.create_task(check_and_log_suspicious_tx(
+                        bot, self.user_a.id, self.user_b.id, _barter_vol, "barter", interaction.guild,
+                        extra_note=f"Ikan A:{len(self.offers['a']['fish'])} B:{len(self.offers['b']['fish'])}"
+                    ))
+                done_emb = self.build_embed(completed=True)
+                try:
+                    return await interaction.edit_original_response(embed=done_emb, view=self)
+                except discord.HTTPException:
+                    if self.message is not None:
+                        try:
+                            await self.message.edit(embed=done_emb, view=self)
+                        except discord.HTTPException:
+                            pass
+                    return await interaction.followup.send(embed=done_emb)
             await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     @discord.ui.button(label="Batalkan", emoji="❌", style=discord.ButtonStyle.danger, row=1)
@@ -5544,6 +5612,11 @@ class TradeRequestView(discord.ui.View):
             return await interaction.response.send_message(f"⛔ Hanya {self.user_b.mention} yang bisa menerima trade ini.", ephemeral=True)
         if self.resolved:
             return
+        if self.user_a.id in _ACTIVE_TRADES or self.user_b.id in _ACTIVE_TRADES:
+            return await interaction.response.send_message(
+                "⚠️ Salah satu dari kalian masih memiliki sesi trade aktif yang belum selesai.",
+                ephemeral=True,
+            )
         self.resolved = True
         _ACTIVE_TRADES.add(self.user_a.id)
         _ACTIVE_TRADES.add(self.user_b.id)
