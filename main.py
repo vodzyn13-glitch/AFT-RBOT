@@ -49,7 +49,7 @@ COMMAND_INTENT_KEYWORDS = {
 # Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "ticketadmin", "suggestadmin",
-    "announceupdate", "fullfeature", "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
+    "announceupdate", "fullfeature", "dev", "devsettings", "devcheck", "syncfire", "econadmin", "settime", "addtime", "setlevel",
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
@@ -97,6 +97,52 @@ def _auto_detect_command_name(bot_instance: commands.Bot, invoked: str) -> str |
                 return target
 
     return None
+
+
+_DEV_ERROR_ALERT_COOLDOWN: dict[tuple[str, str], float] = {}
+
+
+async def _notify_dev_command_error(ctx, error):
+    try:
+        import traceback
+        cmd_name = ctx.command.qualified_name if getattr(ctx, "command", None) else (getattr(ctx, "invoked_with", None) or "unknown")
+        err_type = type(error).__name__
+        cd_key = (str(cmd_name), err_type)
+        now_ts = time.monotonic()
+        if now_ts - _DEV_ERROR_ALERT_COOLDOWN.get(cd_key, 0.0) < 15.0:
+            return
+        _DEV_ERROR_ALERT_COOLDOWN[cd_key] = now_ts
+
+        owner = bot.get_user(int(OWNER_USER_ID))
+        if owner is None:
+            owner = await bot.fetch_user(int(OWNER_USER_ID))
+        if owner is None:
+            return
+
+        orig = getattr(error, "original", error)
+        tb_text = "".join(traceback.format_exception(type(orig), orig, orig.__traceback__))
+        if len(tb_text) > 1000:
+            tb_text = tb_text[-1000:]
+
+        guild_str = f"{ctx.guild.name} (`{ctx.guild.id}`)" if ctx.guild else "DM"
+        author_str = f"{ctx.author} (`{ctx.author.id}`)"
+        embed = discord.Embed(
+            title="🚨 AUTO ERROR ALERT • ΛΞTHERBØT",
+            description=(
+                f"**Command:** `!{cmd_name}`\n"
+                f"**User:** {author_str}\n"
+                f"**Server:** {guild_str}\n"
+                f"**Error:** `{err_type}: {str(orig)[:200]}`\n"
+                f"{UI_DIVIDER}\n"
+                f"```py\n{tb_text}\n```"
+            ),
+            color=discord.Color.red(),
+            timestamp=now_utc(),
+        )
+        embed.set_footer(text="Auto Error Alert • Cooldown 15s per command/error")
+        await owner.send(embed=embed)
+    except Exception:
+        pass
 
 
 @bot.event
@@ -182,12 +228,7 @@ async def on_command_error(ctx, error):
                 except Exception:
                     pass
             return
-        if ctx.command and ctx.command.name.casefold() in {
-            "dev", "devsettings", "devcheck", "syncfire", "settime", "addtime", "setlevel",
-            "modstats", "strikes", "modhistory", "resetstrike",
-            "announceupdate", "fullfeature", "resetleaderboard"
-        }:
-            await developer_denied(ctx)
+        # Silently ignore CheckFailure on developer-only commands so they stay completely hidden
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
@@ -204,6 +245,7 @@ async def on_command_error(ctx, error):
     await ctx.send(
         "Terjadi kesalahan saat menjalankan perintah."
     )
+    asyncio.create_task(_notify_dev_command_error(ctx, error))
 
 
 # =========================================
@@ -215,6 +257,7 @@ if __name__ == "__main__":
     load_blacklisted_guilds_cache()
     load_blocked_users_cache()
     load_guild_prefixes_cache()
+    load_dev_privacy_cache()
     register_hidden_short_aliases(bot)
     setup_dev_diagnostics(bot, OWNER_USER_ID)
     setup_spam_block_handlers(bot)
