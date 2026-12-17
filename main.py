@@ -34,7 +34,7 @@ COMMAND_INTENT_KEYWORDS = {
     "koin": "coinflip", "flip": "coinflip", "lempar": "coinflip",
     "dadu": "dice", "kocok": "dice",
     "rolet": "roulette", "roda": "roulette",
-    "spin": "slot", "putar": "slot", "mesin": "slot",
+    "putar": "slot", "mesin": "slot",
     "kartu": "blackjack",
     "kuis": "trivia", "tebak": "trivia",
     "cincin": "rings",
@@ -49,7 +49,8 @@ COMMAND_INTENT_KEYWORDS = {
 # Command sensitif tidak dijalankan otomatis lewat tebakan typo
 _AUTO_DETECT_PROTECTED = {
     "econadmin", "ticketadmin", "suggestadmin",
-    "announceupdate", "fullfeature", "dev", "devsettings", "devcheck", "syncfire", "econadmin", "settime", "addtime", "setlevel",
+    "announceupdate", "fullfeature", "dev", "devsettings", "devcheck", "syncfire",
+    "settime", "addtime", "setlevel",
     "blacklistserver", "unblacklistserver", "blacklistlist",
     "remotebots", "resetleaderboard", "resetstrike",
     "gstart", "gend", "greroll", "divorce", "autodetect",
