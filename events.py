@@ -500,6 +500,7 @@ async def on_ready():
 
 @bot.event
 async def on_guild_join(guild: discord.Guild):
+    set_auto_detect(guild.id, False)
     if is_auto_brand_enabled(guild.id):
         await sync_bot_guild_nickname(guild)
 
@@ -580,8 +581,8 @@ async def on_message(message):
 # AUTO DETECT CONTROL
 # =========================================
 
-@bot.command(name="autodetect")
-@commands.has_permissions(administrator=True)
+@bot.command(name="autodetect", hidden=True)
+@is_developer()
 async def autodetect(ctx, mode: str = "status"):
     if ctx.guild is None:
         return await ctx.send(
@@ -783,6 +784,13 @@ async def process_stock_market():
     global _last_stock_broadcast_at
     try:
         alerts = update_stock_market_prices(force=False)
+        for ex in process_stock_limit_orders():
+            try:
+                u = bot.get_user(int(ex["user_id"])) or await bot.fetch_user(int(ex["user_id"]))
+                if u:
+                    await u.send(f"✅ **Auto-Sell Limit Tercapai!** Menjual **{ex['shares']} lembar {ex['symbol']}** @ **{format_cash(ex['price'])}** → **+{format_cash(ex['proceeds'])}** masuk ke Wallet.")
+            except Exception:
+                pass
         if not alerts:
             return
 
