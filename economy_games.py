@@ -3532,7 +3532,7 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
         weights["uncommon"] = int(weights.get("uncommon", 0) * 1.40) + 4
         weights["rare"] = int(weights.get("rare", 0) * 1.40) + 3
         if weights.get("mythic", 0) > 0:
-            weights["mythic"] = int(weights["mythic"] * 1.15) + 1
+            weights["mythic"] = int(weights.get("mythic", 0) * 1.15) + 1
     elif bait_key == "bait_mythic":
         if weights.get("trash", 0) > 0:
             weights["trash"] = 1
@@ -3664,7 +3664,7 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
     d_casts = int(prof.get("daily_casts") or 0)
     embed.add_field(name="📦 Kapasitas Tas", value=f"**{total_qty}/{FISH_BAG_CAPACITY} item**", inline=True)
     embed.add_field(name="🛍️ Nilai Jual Shop", value=f"**{format_cash(total_val)}**", inline=True)
-    embed.add_field(name="🔧 Durability & Kuota", value=f"Joran: **{cur_dur}/{max_dur}** • Harian: **{d_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
+    embed.add_field(name="🔧 Durability & Kuota", value=f"Joran: **{cur_dur}/{max_dur}** • Harian: **{d_casts}x (Unlimited)**", inline=True)
     return embed
 
 
@@ -3708,16 +3708,6 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                         color=ECON_COLOR_DARK,
                     )
                     return await target_ctx_or_interaction.send(embed=cd_embed)
-
-            if daily_casts >= FISH_DAILY_CAST_LIMIT:
-                limit_embed = make_econ_embed(
-                    "⚡ KUOTA MANCING HARIAN HABIS",
-                    f"Kamu sudah memancing **{daily_casts}/{FISH_DAILY_CAST_LIMIT}x** hari ini.\nKuota akan direset otomatis pukul **00:00 WIB**.",
-                    color=ECON_COLOR_ERROR,
-                )
-                if is_inter:
-                    return await target_ctx_or_interaction.response.send_message(embed=limit_embed, ephemeral=True)
-                return await target_ctx_or_interaction.send(embed=limit_embed)
 
             _, cur_bag_qty, cur_bag_val = get_user_fish_bag_summary(user.id, db=db)
             if cur_bag_qty >= FISH_BAG_CAPACITY:
@@ -3866,7 +3856,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             color=ECON_COLOR_DANGER,
         )
         embed.add_field(name="🔧 Durability", value=f"**{durability}/{max_dur}**", inline=True)
-        embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
+        embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}x (Unlimited)**", inline=True)
         embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}**", inline=True)
         view = FishView(user.id)
         if is_inter:
@@ -3890,7 +3880,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     )
     embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}** ({format_cash(bag_val)})", inline=True)
     embed.add_field(name="🔧 Durability", value=f"**{durability}/{max_dur}**", inline=True)
-    embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}**", inline=True)
+    embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}x (Unlimited)**", inline=True)
 
     catch_file = None
     if catch["rarity"] in ("rare", "epic", "mythic", "legendary"):
