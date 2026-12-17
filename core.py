@@ -121,11 +121,21 @@ SHOP_ITEMS = {
         "requires_input": True,
         "consumable": True,
     },
+    "streak_freeze": {
+        "name": "Streak Freeze (+1)",
+        "emoji": "🧊",
+        "description": "Tambah +1 Streak Freeze ke semua Pair Streak aktifmu di server ini.",
+        "input_label": "",
+        "input_placeholder": "",
+        "requires_input": False,
+        "consumable": True,
+    },
 }
 
 DEFAULT_SHOP_PRICES = {
     "couple_gift": {1: 3000, 3: 3000, 7: 3000, 30: 3000},
     "spin_ticket": {1: 5000, 3: 5000, 7: 5000, 30: 5000},
+    "streak_freeze": {1: 15000, 3: 15000, 7: 15000, 30: 15000},
     "work_booster": {1: 7500, 3: 18000, 7: 38000, 30: 120000},
     "voice_booster": {1: 10000, 3: 25000, 7: 55000, 30: 175000},
     "lucky_charm": {1: 12000, 3: 30000, 7: 65000, 30: 210000},
@@ -943,6 +953,20 @@ def init_database():
             updated_at TEXT NOT NULL,
             PRIMARY KEY (user_id, season_key)
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS user_equipped_titles (
+            user_id TEXT PRIMARY KEY,
+            title_key TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS stock_limit_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            guild_id TEXT,
+            symbol TEXT NOT NULL,
+            target_price INTEGER NOT NULL,
+            shares INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
         try:
             db.execute("ALTER TABLE marriages ADD COLUMN ring_key TEXT NOT NULL DEFAULT 'silver'")
         except sqlite3.OperationalError:
@@ -1096,8 +1120,8 @@ def is_auto_detect_enabled(guild_id):
             (str(guild_id),)
         ).fetchone()
 
-    # Existing servers default to ON.
-    return bool(row["auto_detect_enabled"]) if row else True
+    # New/unconfigured servers default to OFF until enabled by Developer.
+    return bool(row["auto_detect_enabled"]) if row else False
 
 
 def set_update_channel(guild_id, channel_id, enabled=True):
@@ -3052,6 +3076,22 @@ async def execute_shop_purchase(
                             "Beli Extra Spin Ticket (Reset Cooldown !spin)",
                             guild_id=gid, timestamp=now_iso
                         )
+                    elif item_key == "streak_freeze":
+                        cur_s = db.execute(
+                            "SELECT COUNT(*) FROM pair_streaks WHERE guild_id = ? AND (user1_id = ? OR user2_id = ?) AND streak_count > 0",
+                            (str(gid or ""), uid, uid),
+                        ).fetchone()[0]
+                        if int(cur_s or 0) <= 0:
+                            raise ValueError("Kamu belum memiliki Pair Streak aktif di server ini. Mulai dulu dengan `!streak @pasangan`.")
+                        db.execute(
+                            "UPDATE pair_streaks SET freeze_count = freeze_count + 1, updated_at = ? WHERE guild_id = ? AND (user1_id = ? OR user2_id = ?) AND streak_count > 0",
+                            (now_iso, str(gid or ""), uid, uid),
+                        )
+                        _log_econ_tx(
+                            db, uid, "shop_purchase", -price, w_after, b_after,
+                            "Beli Streak Freeze (+1 untuk semua streak aktif di server)",
+                            guild_id=gid, timestamp=now_iso
+                        )
                     elif item_key == "couple_gift":
                         mar = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
                         if not mar:
@@ -3521,22 +3561,23 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
             base_p = int(r["base_price"])
             cur_p = int(r["current_price"])
             held = shares_by_sym.get(sym, 0)
-            demand_boost = min(0.25, held / 250.0)
+            # Tekanan beli lebih terasa agar akumulasi saham ikut mengerek harga
+            demand_boost = min(0.85, held / 120.0)
 
             if sym == "AETH":
-                score = min(1.5, (tx_cnt / 18.0) * 0.55 + (tx_vol / 80000.0) * 0.45 + (voice_now / 6.0) * 0.35 + demand_boost)
+                score = min(2.2, (tx_cnt / 15.0) * 0.65 + (tx_vol / 60000.0) * 0.50 + (voice_now / 5.0) * 0.40 + demand_boost)
             elif sym == "VOX":
-                score = min(1.5, (voice_now / 4.0) * 0.70 + (voice_logs_cnt / 8.0) * 0.45 + demand_boost)
+                score = min(2.2, (voice_now / 3.0) * 0.75 + (voice_logs_cnt / 6.0) * 0.55 + demand_boost)
             elif sym == "CHAOS":
-                score = min(1.5, (games_cnt / 12.0) * 0.65 + (games_vol / 50000.0) * 0.50 + demand_boost)
+                score = min(2.2, (games_cnt / 10.0) * 0.70 + (games_vol / 40000.0) * 0.55 + demand_boost)
             else:  # LOVE
-                score = min(1.5, (couple_cnt / 4.0) * 0.60 + (couple_bank_tot / 200000.0) * 0.45 + demand_boost)
+                score = min(2.2, (couple_cnt / 3.0) * 0.65 + (couple_bank_tot / 150000.0) * 0.50 + demand_boost)
 
-            # Target price dari aktivitas riil: sepi -> 0.75x base_price; ramai -> 2.15x base_price
-            target_mult = 0.75 + score * 0.93
+            # Target price lebih luas: sepi -> 0.90x base; ramai -> hingga ~5.7x base (tidak macet di 1k-2k)
+            target_mult = 0.90 + score * 2.20
             target_p = int(base_p * target_mult)
 
-            # Trend Regime (Bullish / Bearish / Sideways) selama 20-40 menit
+            # Trend Regime (Bullish / Bearish / Sideways) selama 20-45 menit
             trend_bias = float(r["trend_bias"] or 0.0) if "trend_bias" in r.keys() else 0.0
             trend_until_raw = r["trend_until"] if "trend_until" in r.keys() else None
             need_new_trend = True
@@ -3546,28 +3587,34 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
                         need_new_trend = False
                 except ValueError:
                     need_new_trend = True
+            event_shock = 0.0
             if need_new_trend:
-                # Aktivitas tinggi memperbesar peluang trend Bullish
-                bull_w = 45 + int(min(30, score * 20))
-                bear_w = 35 - int(min(15, score * 10))
+                # Peluang Bull lebih tinggi agar pasar sehat dan punya tren naik yang nyata
+                bull_w = 52 + int(min(28, score * 14))
+                bear_w = 28 - int(min(12, score * 6))
                 side_w = 20
                 regime = SECURE_RNG.choices(["bull", "bear", "side"], weights=[bull_w, bear_w, side_w], k=1)[0]
                 if regime == "bull":
-                    trend_bias = round(SECURE_RNG.uniform(0.018, 0.040), 4)
+                    trend_bias = round(SECURE_RNG.uniform(0.025, 0.065), 4)
+                    if SECURE_RNG.random() < 0.25:
+                        event_shock = SECURE_RNG.uniform(0.08, 0.22)  # Rally / breakout event
                 elif regime == "bear":
-                    trend_bias = round(SECURE_RNG.uniform(-0.038, -0.015), 4)
+                    trend_bias = round(SECURE_RNG.uniform(-0.045, -0.015), 4)
+                    if SECURE_RNG.random() < 0.15:
+                        event_shock = -SECURE_RNG.uniform(0.06, 0.14)  # Koreksi singkat
                 else:
-                    trend_bias = 0.0
-                trend_until_raw = (now + timedelta(minutes=SECURE_RNG.randint(20, 40))).isoformat()
+                    trend_bias = round(SECURE_RNG.uniform(-0.008, 0.012), 4)
+                trend_until_raw = (now + timedelta(minutes=SECURE_RNG.randint(20, 45))).isoformat()
 
-            # Volatility Random Walk + Trend Bias + Tarikan Halus ke Target Aktivitas
-            vol = float(STOCK_DEFS.get(sym, {}).get("volatility", 0.05))
-            walk_pct = SECURE_RNG.uniform(-vol, vol)
-            activity_pull = max(-0.08, min(0.08, ((target_p - cur_p) / max(1, cur_p)) * 0.25))
-            change_pct = max(-0.18, min(0.22, walk_pct + trend_bias + activity_pull))
+            # Volatility Random Walk + Trend Bias + Tarikan Lembut ke Target (tidak menekan breakout)
+            vol = float(STOCK_DEFS.get(sym, {}).get("volatility", 0.055))
+            walk_pct = SECURE_RNG.uniform(-vol * 0.85, vol * 1.15)
+            activity_pull = max(-0.045, min(0.055, ((target_p - cur_p) / max(1, cur_p)) * 0.10))
+            change_pct = max(-0.18, min(0.30, walk_pct + trend_bias + activity_pull + event_shock))
 
-            min_floor = max(100, int(base_p * 0.35))
-            new_p = max(min_floor, int(round(cur_p * (1.0 + change_pct))))
+            min_floor = max(250, int(base_p * 0.45))
+            max_cap = int(base_p * 12.0)  # batas sehat agar harga tetap realistis namun bisa naik jauh
+            new_p = max(min_floor, min(max_cap, int(round(cur_p * (1.0 + change_pct)))))
 
             last_alert_p = int(r["last_alert_price"] or cur_p)
             pct_from_alert = ((new_p - last_alert_p) / max(1, last_alert_p)) * 100.0
@@ -3579,7 +3626,7 @@ def update_stock_market_prices(force: bool = False) -> list[dict]:
 
             new_alert_p = last_alert_p
             new_alert_at = r["last_alert_at"]
-            if can_alert and abs(pct_from_alert) >= STOCK_ALERT_THRESHOLD_PCT:
+            if can_alert and (abs(pct_from_alert) >= STOCK_ALERT_THRESHOLD_PCT or abs(event_shock) >= 0.08):
                 new_alert_p = new_p
                 new_alert_at = now_iso
                 alerts.append({
@@ -5922,7 +5969,7 @@ HELP_CATEGORIES = [
         "afk", "birthday", "poll", "pollclose", "suggest", "serverstats", "status"
     ]),
     ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server, styling channel, pengumuman server, moderasi & konfigurasi admin.", [
-        "buildserver", "stylechannels", "announceupdate", "updatechannel", "econadmin",
+        "buildserver", "stylechannels", "announceupdate", "updatechannel",
         "ticketadmin", "suggestadmin", "levelreward", "rolepanel", "tempvoice",
         "setprefix", "audit", "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
     ]),
@@ -6352,7 +6399,7 @@ def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[
         "serverbl", "unblacklistserver", "unblserver", "serverunbl",
         "blacklistlist", "bllist", "serverbllist", "remotebots", "dmcontrol",
         "servercontrol", "kickbot", "devsettings", "dmsettings", "serversettings",
-        "syncfire", "syncapi",
+        "syncfire", "syncapi", "econadmin", "ea", "devprivacy", "maintenance", "maint", "modstats", "strikes", "modhistory", "resetstrike",
     }
     results = []
     seen = set()
@@ -6582,6 +6629,23 @@ class DashboardHelpButton(discord.ui.Button):
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
 
+class DashboardDevButton(discord.ui.Button):
+    def __init__(self, row: int = 1):
+        super().__init__(label="⌘ Panel Developer", style=discord.ButtonStyle.primary, row=row)
+
+    async def callback(self, interaction: discord.Interaction):
+        if int(interaction.user.id) != int(OWNER_USER_ID):
+            return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        from admin import DevConsoleView
+        gid = interaction.guild.id if interaction.guild else None
+        view = DevConsoleView(current_guild_id=gid, page="overview")
+        await interaction.response.send_message(
+            embed=view.build_embed(),
+            view=view,
+            ephemeral=(interaction.guild is not None),
+        )
+
+
 class DashboardView(discord.ui.View):
     def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context):
         super().__init__(timeout=300)
@@ -6594,6 +6658,8 @@ class DashboardView(discord.ui.View):
         self.add_item(DashboardActionButton("🏆 Leaderboard", "leaderboard", discord.ButtonStyle.secondary, row=0))
         self.add_item(DashboardSearchButton(row=1))
         self.add_item(DashboardHelpButton(row=1))
+        if orig_ctx.author.id == int(OWNER_USER_ID):
+            self.add_item(DashboardDevButton(row=1))
 
 
 class AetherHelp(commands.HelpCommand):
@@ -6763,7 +6829,7 @@ bot = AetherBot(
 @bot.command(name="setprefix", aliases=["prefix"])
 @is_admin_or_owner()
 async def setprefix_command(ctx, prefix_baru: str = None):
-    """Atur prefix bot khusus server ini. Contoh: !setprefix ? atau !setprefix reset"""
+    """Atur prefix bot khusus server ini (huruf, angka, atau simbol seperti ! ? . $ 1 a). Contoh: !setprefix ? atau !setprefix reset"""
     if ctx.guild is None:
         return await ctx.send("❌ Perintah ini hanya bisa digunakan di dalam server.")
     current = get_guild_prefix(ctx.guild.id)
@@ -6773,7 +6839,7 @@ async def setprefix_command(ctx, prefix_baru: str = None):
             description=(
                 f"{UI_DIVIDER}\n"
                 f"Prefix aktif di **{discord.utils.escape_markdown(ctx.guild.name)}**: `{current}`\n\n"
-                f"Cara ubah: `{current}setprefix <prefix_baru>` (1–5 karakter, tanpa spasi)\n"
+                f"Cara ubah: `{current}setprefix <prefix_baru>` (1–5 karakter huruf/angka/simbol, tanpa spasi)\n"
                 f"Reset ke default (`!`): `{current}setprefix reset`\n"
                 f"{UI_DIVIDER}"
             ),
@@ -7392,6 +7458,7 @@ def generate_balance_card_png(
     voice_earned: int,
     voice_cap: int,
     theme_key: str = "obsidian",
+    title_text: str = "",
 ) -> io.BytesIO | None:
     try:
         from PIL import Image, ImageDraw
@@ -7466,6 +7533,13 @@ def generate_balance_card_png(
 
     clean_name = "".join(ch for ch in (display_name or "MEMBER") if ord(ch) < 0x10000)[:24].upper()
     draw.text((46, 384), "CARDHOLDER", font=f_sub, fill=(*acc, 220))
+    if title_text:
+        clean_title = "".join(ch for ch in str(title_text) if ord(ch) < 0x10000).strip()[:24].upper()
+        if clean_title:
+            tw = int(draw.textlength(clean_title, font=f_sub)) + 20
+            px0 = 158
+            draw.rounded_rectangle([px0, 380, min(W - 240, px0 + tw), 401], radius=8, fill=(*acc, 55), outline=(*acc, 210), width=1)
+            draw.text((px0 + 10, 383), clean_title, font=f_sub, fill=(*txt, 255))
     draw.text((46, 404), clean_name, font=f_big, fill=(*txt, 255))
     draw.text((W - 230, 406), f"THEME: {th['name'].upper()}", font=f_sub, fill=(*txt, 175))
 
@@ -7754,7 +7828,473 @@ def debit_balance(user_id, amount: int, description: str = "Pembayaran", guild_i
     return True, ""
 
 
+
+# =========================================
+# ACHIEVEMENT TITLES (EQUIPPED TITLE SYSTEM)
+# =========================================
+
+ACHIEVEMENT_TITLES = {
+    "cyber_citizen": {
+        "label": "Cyber Citizen",
+        "emoji": "💠",
+        "req": "Terbuka otomatis untuk semua member",
+        "color": (56, 189, 248),
+    },
+    "raja_samudra": {
+        "label": "Raja Samudra",
+        "emoji": "🌊",
+        "req": "Total tangkapan >= 100 atau Fishing Skill Lv.10+",
+        "color": (34, 211, 238),
+    },
+    "kolektor_mythic": {
+        "label": "Kolektor Mythic",
+        "emoji": "🏛️",
+        "req": "Miliki ikan Mythic atau Legendary di Museum / Tas",
+        "color": (192, 132, 252),
+    },
+    "boss_slayer": {
+        "label": "Boss Slayer",
+        "emoji": "⚔️",
+        "req": "Menang Turnamen Mancing minimal 1x atau punya 3+ Badge",
+        "color": (251, 146, 60),
+    },
+    "sultan_aeth": {
+        "label": "Sultan AETH",
+        "emoji": "💎",
+        "req": "Total kekayaan >= 1.000.000 AETH",
+        "color": (52, 211, 153),
+    },
+    "aeth_sovereign": {
+        "label": "AETH Sovereign",
+        "emoji": "👑",
+        "req": "Total kekayaan >= 5.000.000 AETH",
+        "color": (253, 224, 71),
+    },
+    "trusted_legend": {
+        "label": "Trusted Legend",
+        "emoji": "⭐",
+        "req": "Kumpulkan minimal 10 Reputasi (!rep)",
+        "color": (250, 204, 21),
+    },
+    "vanguard_clan": {
+        "label": "Vanguard Clan",
+        "emoji": "🛡️",
+        "req": "Tergabung di dalam sebuah Clan",
+        "color": (129, 140, 248),
+    },
+    "season_champion": {
+        "label": "Season Champion",
+        "emoji": "🔥",
+        "req": "Klaim hingga Tier 10 Season Pass",
+        "color": (244, 114, 182),
+    },
+}
+
+
+def get_user_unlocked_titles(user_id: int) -> list[str]:
+    uid = str(user_id)
+    unlocked = ["cyber_citizen"]
+    with get_db() as db:
+        fp = db.execute("SELECT skill_level, total_caught FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+        if fp and (int(fp["total_caught"] or 0) >= 100 or int(fp["skill_level"] or 1) >= 10):
+            unlocked.append("raja_samudra")
+
+        rare_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") in ("mythic", "legendary")]
+        if rare_keys:
+            ph = ",".join("?" for _ in rare_keys)
+            has_mus = db.execute(f"SELECT 1 FROM user_fish_museum WHERE user_id = ? AND fish_key IN ({ph}) LIMIT 1", [uid] + rare_keys).fetchone()
+            has_inv = db.execute(f"SELECT 1 FROM fish_inventory WHERE user_id = ? AND qty > 0 AND fish_key IN ({ph}) LIMIT 1", [uid] + rare_keys).fetchone()
+            if has_mus or has_inv:
+                unlocked.append("kolektor_mythic")
+
+        win_row = db.execute("SELECT wins FROM user_tournament_wins WHERE user_id = ?", (uid,)).fetchone()
+        badge_cnt = int(db.execute("SELECT COUNT(*) FROM user_achievements WHERE user_id = ?", (uid,)).fetchone()[0] or 0)
+        if (win_row and int(win_row["wins"] or 0) >= 1) or badge_cnt >= 3:
+            unlocked.append("boss_slayer")
+
+        acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        total_wealth = (int(acc["wallet"] or 0) + int(acc["bank"] or 0)) if acc else 0
+        if total_wealth >= 1_000_000:
+            unlocked.append("sultan_aeth")
+        if total_wealth >= 5_000_000:
+            unlocked.append("aeth_sovereign")
+
+        rep_cnt = int(db.execute("SELECT COUNT(*) FROM user_reputations WHERE target_user_id = ?", (uid,)).fetchone()[0] or 0)
+        if rep_cnt >= 10:
+            unlocked.append("trusted_legend")
+
+        in_clan = db.execute("SELECT 1 FROM clan_members WHERE user_id = ? LIMIT 1", (uid,)).fetchone()
+        if in_clan:
+            unlocked.append("vanguard_clan")
+
+        sp = db.execute("SELECT MAX(claimed_tier) FROM season_pass_progress WHERE user_id = ?", (uid,)).fetchone()
+        if sp and int(sp[0] or 0) >= 10:
+            unlocked.append("season_champion")
+
+    return unlocked
+
+
+def get_user_equipped_title(user_id: int) -> dict | None:
+    uid = str(user_id)
+    with get_db() as db:
+        row = db.execute("SELECT title_key FROM user_equipped_titles WHERE user_id = ?", (uid,)).fetchone()
+    if not row:
+        return None
+    tkey = str(row["title_key"])
+    if tkey not in ACHIEVEMENT_TITLES:
+        return None
+    return {"key": tkey, **ACHIEVEMENT_TITLES[tkey]}
+
+
+def set_user_equipped_title(user_id: int, title_key: str | None):
+    uid = str(user_id)
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        if not title_key:
+            db.execute("DELETE FROM user_equipped_titles WHERE user_id = ?", (uid,))
+        else:
+            db.execute(
+                """INSERT INTO user_equipped_titles (user_id, title_key, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET title_key = excluded.title_key, updated_at = excluded.updated_at""",
+                (uid, str(title_key), now_iso),
+            )
+
+
+# =========================================
+# VISUAL SHOWCASE PNG: FISHING RODS & RINGS
+# =========================================
+
+def generate_rods_showcase_png(cur_rod_key: str = "basic") -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+
+    W, H = 1120, 680
+    img = Image.new("RGBA", (W, H), (7, 10, 24, 255))
+    draw = ImageDraw.Draw(img)
+
+    for y in range(H):
+        t = y / H
+        r = int(8 + 18 * t)
+        g = int(12 + 12 * t)
+        b = int(30 + 34 * t)
+        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.ellipse([W - 420, -140, W + 140, 340], fill=(56, 189, 248, 34))
+    od.ellipse([-140, H - 300, 360, H + 120], fill=(168, 85, 247, 30))
+    img.alpha_composite(ov)
+
+    f_hdr = _pil_font(28, bold=True)
+    f_sub = _pil_font(15, bold=False)
+    f_name = _pil_font(19, bold=True)
+    f_meta = _pil_font(14, bold=True)
+    f_tiny = _pil_font(12, bold=False)
+
+    draw.rounded_rectangle([22, 18, W - 22, 92], radius=16, fill=(14, 20, 44, 225), outline=(56, 189, 248, 195), width=2)
+    draw.text((44, 30), "AETHERBOT // FISHING ROD TIER SHOWCASE", font=f_hdr, fill=(240, 249, 255, 255))
+    draw.text((46, 63), f"Perbandingan {len(FISH_ROD_ORDER)} Tier Joran Pancing  •  Gunakan !fish rod <kode> untuk upgrade", font=f_sub, fill=(148, 163, 184, 255))
+
+    cur_idx = FISH_ROD_ORDER.index(cur_rod_key) if cur_rod_key in FISH_ROD_ORDER else 0
+    tier_colors = [
+        (148, 163, 184),
+        (56, 189, 248),
+        (96, 165, 250),
+        (192, 132, 252),
+        (232, 121, 249),
+        (45, 212, 191),
+        (253, 224, 71),
+    ]
+
+    cols = 4
+    card_w, card_h = 256, 254
+    gap_x, gap_y = 18, 22
+    start_x, start_y = 22, 118
+
+    for idx, rk in enumerate(FISH_ROD_ORDER):
+        rinfo = FISH_RODS[rk]
+        col_i = idx % cols
+        row_i = idx // cols
+        x0 = start_x + col_i * (card_w + gap_x)
+        y0 = start_y + row_i * (card_h + gap_y)
+        if row_i == 1:
+            x0 += (card_w + gap_x) // 2  # center 3 cards on row 2
+
+        acc = tier_colors[idx % len(tier_colors)]
+        is_current = (rk == cur_rod_key)
+        is_owned = (idx <= cur_idx)
+        border_a = 255 if is_current else (200 if is_owned else 135)
+        bw = 3 if is_current else 2
+
+        draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=16, fill=(15, 23, 42, 228), outline=(*acc, border_a), width=bw)
+        draw.rounded_rectangle([x0 + 8, y0 + 8, x0 + card_w - 8, y0 + 42], radius=10, fill=(*acc, 48))
+
+        badge_txt = "DIPAKAI" if is_current else ("DIMILIKI" if is_owned else f"TIER {idx + 1}")
+        draw.text((x0 + 16, y0 + 16), f"{badge_txt}  •  {rk.upper()}", font=f_meta, fill=(*acc, 255))
+
+        # Geometric rod emblem
+        cx, cy = x0 + 36, y0 + 82
+        draw.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=(*acc, 42), outline=(*acc, 210), width=2)
+        draw.line([(cx - 10, cy + 12), (cx + 10, cy - 12)], fill=(*acc, 255), width=4)
+        draw.arc([cx + 2, cy - 14, cx + 16, cy + 4], 270, 90, fill=(248, 250, 252, 230), width=2)
+
+        rname = "".join(ch for ch in rinfo["name"] if ord(ch) < 0x10000)[:20]
+        draw.text((x0 + 66, y0 + 62), rname, font=f_name, fill=(248, 250, 252, 255))
+        price_str = "GRATIS" if int(rinfo["price"]) == 0 else format_cash(int(rinfo["price"]))
+        draw.text((x0 + 66, y0 + 88), price_str, font=f_meta, fill=(52, 211, 153, 255))
+
+        draw.line([(x0 + 16, y0 + 118), (x0 + card_w - 16, y0 + 118)], fill=(*acc, 85), width=1)
+        draw.text((x0 + 16, y0 + 128), f"Durability : {rinfo['max_durability']} cast", font=f_tiny, fill=(226, 232, 240, 255))
+        draw.text((x0 + 16, y0 + 148), f"Biaya Repair: {format_cash(int(rinfo['repair_cost']))}", font=f_tiny, fill=(226, 232, 240, 255))
+
+        wt = rinfo.get("weights", {})
+        rare_p = wt.get("rare", 0)
+        epic_p = wt.get("epic", 0)
+        myth_p = wt.get("mythic", 0)
+        leg_p = wt.get("legendary", 0)
+        draw.rounded_rectangle([x0 + 14, y0 + 174, x0 + card_w - 14, y0 + 238], radius=10, fill=(9, 13, 28, 210), outline=(*acc, 95), width=1)
+        draw.text((x0 + 24, y0 + 183), f"Rare: {rare_p}%   •   Epic: {epic_p}%", font=f_tiny, fill=(125, 211, 252, 255))
+        draw.text((x0 + 24, y0 + 204), f"Mythic: {myth_p}%   •   Legend: {leg_p}%", font=f_tiny, fill=(232, 121, 249, 255))
+        draw.text((x0 + 24, y0 + 222), f"Trash: {wt.get('trash', 0)}%", font=f_tiny, fill=(148, 163, 184, 255))
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG", optimize=True)
+    buf.seek(0)
+    return buf
+
+
+def generate_rings_showcase_png(active_key: str = "silver") -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+
+    rings = list(MARRIAGE_RING_ORDER)
+    n = len(rings)
+    cols = 4
+    rows = (n + cols - 1) // cols
+    card_w, card_h = 256, 200
+    gap_x, gap_y = 18, 18
+    W = 22 * 2 + cols * card_w + (cols - 1) * gap_x
+    H = 114 + rows * card_h + (rows - 1) * gap_y + 24
+
+    img = Image.new("RGBA", (W, H), (14, 8, 24, 255))
+    draw = ImageDraw.Draw(img)
+    for y in range(H):
+        t = y / H
+        r = int(16 + 24 * t)
+        g = int(8 + 10 * t)
+        b = int(28 + 30 * t)
+        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.ellipse([W - 420, -140, W + 120, 320], fill=(244, 114, 182, 34))
+    od.ellipse([-140, H - 280, 340, H + 100], fill=(168, 85, 247, 30))
+    img.alpha_composite(ov)
+
+    f_hdr = _pil_font(28, bold=True)
+    f_sub = _pil_font(15, bold=False)
+    f_name = _pil_font(17, bold=True)
+    f_meta = _pil_font(13, bold=True)
+    f_tiny = _pil_font(12, bold=False)
+
+    draw.rounded_rectangle([22, 18, W - 22, 92], radius=16, fill=(28, 14, 42, 225), outline=(244, 114, 182, 200), width=2)
+    draw.text((44, 30), "AETHERBOT // WEDDING RING COLLECTION", font=f_hdr, fill=(253, 242, 248, 255))
+    draw.text((46, 63), f"{n} Tier Cincin Pernikahan  •  Gunakan !marry @user <kode> atau !upgradering <kode>", font=f_sub, fill=(216, 180, 254, 255))
+
+    palette = [
+        (217, 119, 6), (52, 211, 153), (244, 114, 182), (203, 213, 225),
+        (192, 132, 252), (56, 189, 248), (250, 204, 21), (251, 113, 133),
+        (34, 211, 238), (232, 121, 249), (253, 224, 71), (129, 140, 248),
+    ]
+
+    for idx, rk in enumerate(rings):
+        info = MARRIAGE_RINGS[rk]
+        col_i = idx % cols
+        row_i = idx // cols
+        x0 = 22 + col_i * (card_w + gap_x)
+        y0 = 112 + row_i * (card_h + gap_y)
+        acc = palette[idx % len(palette)]
+        is_active = (rk == active_key)
+
+        draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=15, fill=(22, 14, 36, 230), outline=(*acc, 255 if is_active else 155), width=3 if is_active else 2)
+        draw.rounded_rectangle([x0 + 8, y0 + 8, x0 + card_w - 8, y0 + 36], radius=9, fill=(*acc, 48))
+        tag = "PILIHAN" if is_active else f"TIER {idx + 1}"
+        draw.text((x0 + 16, y0 + 14), f"{tag}  •  {rk.upper()}", font=f_meta, fill=(*acc, 255))
+
+        # Geometric ring & gem emblem
+        cx, cy = x0 + 36, y0 + 74
+        draw.ellipse([cx - 16, cy - 10, cx + 16, cy + 20], outline=(*acc, 255), width=4)
+        draw.polygon([(cx, cy - 22), (cx - 9, cy - 11), (cx + 9, cy - 11)], fill=(255, 255, 255, 240), outline=(*acc, 255))
+
+        rname = "".join(ch for ch in info["name"].replace(" Ring", "") if ord(ch) < 0x10000)[:20]
+        draw.text((x0 + 62, y0 + 54), rname, font=f_name, fill=(255, 247, 252, 255))
+        draw.text((x0 + 62, y0 + 78), format_cash(int(info["price"])), font=f_meta, fill=(253, 224, 71, 255))
+
+        draw.rounded_rectangle([x0 + 14, y0 + 108, x0 + card_w - 14, y0 + card_h - 14], radius=10, fill=(12, 8, 22, 215), outline=(*acc, 95), width=1)
+        draw.text((x0 + 24, y0 + 118), f"Daily/Work Bonus : +{info.get('daily_work_pct', 0)}%", font=f_tiny, fill=(134, 239, 172, 255))
+        draw.text((x0 + 24, y0 + 139), f"Voice Reward     : +{info.get('voice_pct', 0)}%", font=f_tiny, fill=(125, 211, 252, 255))
+        draw.text((x0 + 24, y0 + 160), f"Game Win Bonus   : +{info.get('game_win_pct', 0)}%", font=f_tiny, fill=(249, 168, 212, 255))
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG", optimize=True)
+    buf.seek(0)
+    return buf
+
+
+
+# =========================================
+# DEVELOPER PRIVACY / STEALTH MODE
+# =========================================
+
+_DEV_PRIVACY_CACHE: bool = True
+
+
+def load_dev_privacy_cache():
+    global _DEV_PRIVACY_CACHE
+    try:
+        with get_db() as db:
+            row = db.execute("SELECT value FROM bot_global_settings WHERE key = 'dev_privacy_mode'").fetchone()
+            if row is not None:
+                _DEV_PRIVACY_CACHE = (str(row["value"]) != "0")
+    except Exception:
+        pass
+
+
+def is_dev_privacy_enabled() -> bool:
+    return bool(_DEV_PRIVACY_CACHE)
+
+
+def set_dev_privacy_enabled(enabled: bool):
+    global _DEV_PRIVACY_CACHE
+    _DEV_PRIVACY_CACHE = bool(enabled)
+    with get_db_immediate() as db:
+        db.execute(
+            "INSERT INTO bot_global_settings (key, value) VALUES ('dev_privacy_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("1" if enabled else "0",),
+        )
+
+
+_DEV_PEEK_COOLDOWN: dict[int, float] = {}
+
+
+async def _send_dev_peek_alert(viewer_label: str, viewer_id: int):
+    try:
+        owner = bot.get_user(int(OWNER_USER_ID))
+        if owner is None:
+            owner = await bot.fetch_user(int(OWNER_USER_ID))
+        if owner is None:
+            return
+        emb = discord.Embed(
+            title="👁️ LOG INTIPAN AKUN DEV",
+            description=f"**{viewer_label}** (`{viewer_id}`) baru saja mencoba melihat profil/saldo/koleksimu.\n🔒 Status: **Diblokir oleh Dev Privacy Mode**.",
+            color=0x334155,
+            timestamp=now_utc(),
+        )
+        await owner.send(embed=emb)
+    except Exception:
+        pass
+
+
+def is_dev_private(viewer, target) -> bool:
+    if not _DEV_PRIVACY_CACHE or target is None:
+        return False
+    try:
+        target_id = int(target.id) if hasattr(target, "id") else int(target)
+        viewer_id = int(viewer.id) if hasattr(viewer, "id") else int(viewer)
+        dev_id = int(OWNER_USER_ID)
+    except (TypeError, ValueError):
+        return False
+    if target_id == dev_id and viewer_id != dev_id:
+        try:
+            now_m = time.monotonic()
+            if now_m - _DEV_PEEK_COOLDOWN.get(viewer_id, 0.0) >= 30.0:
+                _DEV_PEEK_COOLDOWN[viewer_id] = now_m
+                v_label = str(getattr(viewer, "display_name", None) or viewer)
+                asyncio.get_running_loop().create_task(_send_dev_peek_alert(v_label, viewer_id))
+        except Exception:
+            pass
+        return True
+    return False
+
+
+def make_dev_private_embed() -> discord.Embed:
+    return discord.Embed(
+        title="🔒 DATA DILINDUNGI",
+        description="Informasi akun Developer bersifat **privat** dan tidak dapat diakses.",
+        color=0x1E293B,
+    )
+
+
+
+def process_stock_limit_orders() -> list[dict]:
+    """Eksekusi otomatis order limit jual saham yang target harganya sudah tercapai."""
+    executed = []
+    now_iso = now_utc().isoformat()
+    with get_db_immediate() as db:
+        orders = db.execute(
+            """SELECT o.id, o.user_id, o.guild_id, o.symbol, o.target_price, o.shares, m.current_price
+            FROM stock_limit_orders o
+            JOIN stock_market m ON m.symbol = o.symbol
+            WHERE m.current_price >= o.target_price"""
+        ).fetchall()
+        for o in orders:
+            oid = int(o["id"])
+            uid = str(o["user_id"])
+            gid = o["guild_id"]
+            sym = o["symbol"]
+            req_shares = int(o["shares"])
+            cur_p = int(o["current_price"])
+
+            port = db.execute("SELECT shares, avg_buy_price FROM stock_portfolios WHERE user_id = ? AND symbol = ?", (uid, sym)).fetchone()
+            held = int(port["shares"]) if port else 0
+            sell_qty = min(req_shares, held)
+            if sell_qty <= 0:
+                db.execute("DELETE FROM stock_limit_orders WHERE id = ?", (oid,))
+                continue
+
+            proceeds = cur_p * sell_qty
+            rem = held - sell_qty
+            _ensure_econ_account_tx(db, uid, now_iso)
+            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (proceeds, now_iso, uid))
+            if rem <= 0:
+                db.execute("DELETE FROM stock_portfolios WHERE user_id = ? AND symbol = ?", (uid, sym))
+            else:
+                db.execute("UPDATE stock_portfolios SET shares = ?, updated_at = ? WHERE user_id = ? AND symbol = ?", (rem, now_iso, uid, sym))
+            db.execute("DELETE FROM stock_limit_orders WHERE id = ?", (oid,))
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(db, uid, "stock_sell", proceeds, int(acc["wallet"]), int(acc["bank"]), f"Auto-Sell Limit {sell_qty} {sym} @ {cur_p}", guild_id=gid, timestamp=now_iso)
+            executed.append({"user_id": uid, "symbol": sym, "shares": sell_qty, "price": cur_p, "proceeds": proceeds})
+    return executed
+
+
+
+
+async def send_dev_private_notice(target):
+    emb = make_dev_private_embed()
+    if isinstance(target, discord.Interaction):
+        if target.response.is_done():
+            return await target.followup.send(embed=emb, ephemeral=True)
+        return await target.response.send_message(embed=emb, ephemeral=True)
+    # Prefix command: send via DM so only the caller sees it; fallback auto-delete 5s
+    if getattr(target, "guild", None) is not None:
+        try:
+            await target.author.send(embed=emb)
+            try:
+                await target.message.delete()
+            except Exception:
+                pass
+            return
+        except Exception:
+            pass
+    return await target.send(embed=emb, delete_after=5)
+
+
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-]
+        ]
