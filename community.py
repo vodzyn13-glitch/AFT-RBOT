@@ -3384,7 +3384,7 @@ async def suggest_command(ctx, *, saran: str):
         db.execute("UPDATE suggestions SET message_id = ? WHERE id = ?", (str(msg.id), sid))
 
     if target_ch.id != ctx.channel.id:
-        await ctx.send(embed=make_econ_embed("✅ SARAN TERKIRIM", f"Saran `#`{sid} berhasil dikirim ke {target_ch.mention}!", color=ECON_COLOR_ACCENT))
+        await ctx.send(embed=make_econ_embed("✅ SARAN TERKIRIM", f"Saran `#{sid}` berhasil dikirim ke {target_ch.mention}!", color=ECON_COLOR_ACCENT))
 
 
 @bot.group(name="suggestadmin", invoke_without_command=True)
@@ -3823,7 +3823,7 @@ def get_intro_settings(guild_id: int) -> dict:
     try:
         with get_db() as db:
             row = db.execute(
-                "SELECT channel_id, auto_on_join FROM intro_settings WHERE guild_id = ?",
+                "SELECT channel_id, auto_on_join, sticky_enabled, sticky_message_id FROM intro_settings WHERE guild_id = ?",
                 (str(guild_id),)
             ).fetchone()
         if not row:
