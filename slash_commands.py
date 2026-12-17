@@ -307,7 +307,6 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_bio(interaction: discord.Interaction, teks: str | None = None):
         await _run_prefix_command(interaction, "bio", teks=teks)
 
-
     @tree.command(name="voicetime", description="Lihat total waktu voice Anda atau member lain")
     @app_commands.describe(member="Member yang ingin dicek (opsional)")
     async def slash_voicetime(interaction: discord.Interaction, member: discord.Member | None = None):
@@ -386,6 +385,10 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="shop", description="Buka katalog AETH Cash Shop")
     async def slash_shop(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "shop")
+
+    @tree.command(name="sellfish", description="Jual seluruh hasil pancing di tas ke AETH Cash Shop")
+    async def slash_sellfish(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "sellfish")
 
     @tree.command(name="buy", description="Beli item dari AETH Cash Shop")
     @app_commands.describe(
@@ -478,11 +481,14 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="marry", description="Lamar member menjadi pasangan resmi")
     @app_commands.describe(pasangan="Member yang ingin dilamar", kode_cincin="Kode cincin (opsional)")
     @app_commands.choices(kode_cincin=[
-        app_commands.Choice(name="Silver Promise (100K)", value="silver"),
-        app_commands.Choice(name="Amethyst Cyber (250K)", value="amethyst"),
-        app_commands.Choice(name="Obsidian Eclipse (500K)", value="obsidian"),
-        app_commands.Choice(name="Celestial Starlight (750K)", value="celestial"),
-        app_commands.Choice(name="Eternal Royal Crown (1M)", value="eternal"),
+        app_commands.Choice(name="Jade Ring", value="jade"),
+        app_commands.Choice(name="Rose Ring", value="rose"),
+        app_commands.Choice(name="Silver Promise", value="silver"),
+        app_commands.Choice(name="Amethyst Cyber", value="amethyst"),
+        app_commands.Choice(name="Obsidian Eclipse", value="obsidian"),
+        app_commands.Choice(name="Celestial Starlight", value="celestial"),
+        app_commands.Choice(name="Eternal Royal Crown", value="eternal"),
+        app_commands.Choice(name="Mythic Ring", value="mythic"),
     ])
     async def slash_marry(interaction: discord.Interaction, pasangan: discord.Member, kode_cincin: str | None = None):
         await _run_prefix_command(interaction, "marry", pasangan, kode_cincin)
@@ -490,10 +496,14 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="upgradering", description="Upgrade cincin pernikahan ke tier lebih tinggi")
     @app_commands.describe(kode_cincin="Kode cincin baru")
     @app_commands.choices(kode_cincin=[
-        app_commands.Choice(name="Amethyst Cyber (250K)", value="amethyst"),
-        app_commands.Choice(name="Obsidian Eclipse (500K)", value="obsidian"),
-        app_commands.Choice(name="Celestial Starlight (750K)", value="celestial"),
-        app_commands.Choice(name="Eternal Royal Crown (1M)", value="eternal"),
+        app_commands.Choice(name="Jade Ring", value="jade"),
+        app_commands.Choice(name="Rose Ring", value="rose"),
+        app_commands.Choice(name="Silver Promise", value="silver"),
+        app_commands.Choice(name="Amethyst Cyber", value="amethyst"),
+        app_commands.Choice(name="Obsidian Eclipse", value="obsidian"),
+        app_commands.Choice(name="Celestial Starlight", value="celestial"),
+        app_commands.Choice(name="Eternal Royal Crown", value="eternal"),
+        app_commands.Choice(name="Mythic Ring", value="mythic"),
     ])
     async def slash_upgradering(interaction: discord.Interaction, kode_cincin: str):
         await _run_prefix_command(interaction, "upgradering", kode_cincin)
@@ -761,11 +771,15 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_greroll(interaction: discord.Interaction, giveaway_id: str):
         await _run_prefix_command(interaction, "greroll", giveaway_id)
 
-    @tree.command(name="autodetect", description="[Admin] Atur auto-moderasi kata toxic")
+    @tree.command(name="autodetect", description="[Dev] Atur auto-moderasi kata toxic")
     @app_commands.default_permissions(administrator=True)
-    @app_commands.choices(mode=[app_commands.Choice(name="ON", value="on"), app_commands.Choice(name="OFF", value="off")])
-    async def slash_autodetect(interaction: discord.Interaction, mode: str | None = None):
-        await _run_prefix_command(interaction, "autodetect", mode)
+    @app_commands.choices(mode=[
+        app_commands.Choice(name="Status", value="status"),
+        app_commands.Choice(name="ON", value="on"),
+        app_commands.Choice(name="OFF", value="off"),
+    ])
+    async def slash_autodetect(interaction: discord.Interaction, mode: str = "status"):
+        await _run_prefix_command(interaction, "autodetect", mode or "status")
 
     @tree.command(name="modstats", description="[Admin] Lihat statistik moderasi server")
     @app_commands.default_permissions(administrator=True)
@@ -983,6 +997,30 @@ def setup_slash_commands(bot_instance: commands.Bot):
         else:
             await _run_prefix_command(interaction, "stock channel", str(channel.id))
 
+    @stock_group.command(name="testalert", description="[Admin/Dev] Kirim tes broadcast FOMO saham")
+    async def slash_stock_testalert(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "stock testalert")
+
+    @stock_group.command(name="limit", description="Pasang target jual otomatis (Auto-Sell Limit)")
+    @app_commands.describe(kode="Kode saham", target_harga="Harga target jual", jumlah="Jumlah lembar atau 'all'")
+    @app_commands.choices(kode=[
+        app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
+        app_commands.Choice(name="VOX — Vox Voice Corp", value="VOX"),
+        app_commands.Choice(name="CHAOS — Chaos Gaming Ltd", value="CHAOS"),
+        app_commands.Choice(name="LOVE — Eternal Ring Co.", value="LOVE"),
+    ])
+    async def slash_stock_limit(interaction: discord.Interaction, kode: str, target_harga: int, jumlah: str = "all"):
+        await _run_prefix_command(interaction, "stock limit", kode, target_harga, jumlah)
+
+    @stock_group.command(name="limits", description="Lihat daftar order Auto-Sell Limit milikmu")
+    async def slash_stock_limits(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "stock limits")
+
+    @stock_group.command(name="cancel", description="Batalkan order Auto-Sell Limit berdasarkan ID")
+    @app_commands.describe(order_id="ID order limit yang ingin dibatalkan")
+    async def slash_stock_cancel(interaction: discord.Interaction, order_id: int):
+        await _run_prefix_command(interaction, "stock cancel", order_id)
+
     tree.add_command(stock_group)
 
     trade_group = app_commands.Group(name="trade", description="Eksekusi jual/beli saham & cek portofolio")
@@ -1120,7 +1158,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @app_commands.describe(member="Member yang ingin diberi reputasi", catatan="Catatan singkat (opsional)")
     async def slash_rep(interaction: discord.Interaction, member: discord.Member, catatan: str | None = None):
         if catatan:
-            await _run_prefix_command(interaction, "rep", member, catatan)
+            await _run_prefix_command(interaction, "rep", member, catatan=catatan)
         else:
             await _run_prefix_command(interaction, "rep", member)
 
@@ -1150,7 +1188,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @clan_group.command(name="create", description="Buat Clan baru (biaya 15.000 AETH)")
     @app_commands.describe(tag="TAG Clan 2-5 huruf/angka", nama="Nama Clan")
     async def slash_clan_create(interaction: discord.Interaction, tag: str, nama: str):
-        await _run_prefix_command(interaction, "clan create", tag, nama)
+        await _run_prefix_command(interaction, "clan create", tag, nama=nama)
 
     @clan_group.command(name="join", description="Gabung ke Clan yang sudah ada")
     @app_commands.describe(tag="TAG Clan yang ingin dimasuki")
