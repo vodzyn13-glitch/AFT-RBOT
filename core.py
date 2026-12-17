@@ -4366,7 +4366,13 @@ class _ShopRingSelect(discord.ui.Select):
             ),
             color=ECON_COLOR_GOLD,
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        ring_buf = generate_single_ring_png(r_key)
+        if ring_buf is not None:
+            rfile = discord.File(ring_buf, filename="ring_detail.png")
+            embed.set_image(url="attachment://ring_detail.png")
+            await interaction.response.send_message(embed=embed, file=rfile, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish", "fish_rods", "fish_bag", "fish_prices"]
@@ -4391,7 +4397,12 @@ class _ShopPageNavButton(discord.ui.Button):
         view.category = SHOP_CATEGORY_ORDER[next_idx]
         view._rebuild_components()
         embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
-        await interaction.response.edit_message(embed=embed, view=view)
+        sfile = build_shop_category_attachment(interaction.user.id, view.category)
+        if sfile is not None:
+            embed.set_image(url=f"attachment://{sfile.filename}")
+            await interaction.response.edit_message(embed=embed, attachments=[sfile], view=view)
+        else:
+            await interaction.response.edit_message(embed=embed, attachments=[], view=view)
 
 
 class _ShopCategoryButton(discord.ui.Button):
@@ -4409,7 +4420,12 @@ class _ShopCategoryButton(discord.ui.Button):
         view.category = self.cat_key
         view._rebuild_components()
         embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=self.cat_key)
-        await interaction.response.edit_message(embed=embed, view=view)
+        sfile = build_shop_category_attachment(interaction.user.id, self.cat_key)
+        if sfile is not None:
+            embed.set_image(url=f"attachment://{sfile.filename}")
+            await interaction.response.edit_message(embed=embed, attachments=[sfile], view=view)
+        else:
+            await interaction.response.edit_message(embed=embed, attachments=[], view=view)
 
 
 class ShopCatalogView(discord.ui.View):
@@ -6965,11 +6981,10 @@ async def check_and_log_suspicious_tx(
             reasons.append(f"Aktivitas 1 jam tinggi ({recent_cnt}x / {format_cash(recent_vol)})")
         if sender_lvl <= 2 and amt >= 250_000:
             reasons.append(f"Akun level rendah (Lv.{sender_lvl}) kirim {format_cash(amt)}")
-        if extra_note:
-            reasons.append(extra_note)
-
         if not reasons:
             return
+        if extra_note:
+            reasons.append(extra_note)
 
         detail_str = " • ".join(reasons)
         with get_db_immediate() as db:
@@ -7335,6 +7350,9 @@ def generate_museum_card_png(
         }
         base_dir = os.path.dirname(os.path.abspath(__file__))
         art_dirs = [
+            os.path.join(base_dir, "assets"),
+            os.path.join("/data/app", "assets"),
+            "assets",
             base_dir,
             os.path.join(base_dir, "assets", "legend_fish"),
             os.path.join(base_dir, "assets", "rare_fish"),
@@ -8035,11 +8053,20 @@ def generate_rods_showcase_png(cur_rod_key: str = "basic") -> io.BytesIO | None:
         badge_txt = "DIPAKAI" if is_current else ("DIMILIKI" if is_owned else f"TIER {idx + 1}")
         draw.text((x0 + 16, y0 + 16), f"{badge_txt}  •  {rk.upper()}", font=f_meta, fill=(*acc, 255))
 
-        # Geometric rod emblem
-        cx, cy = x0 + 36, y0 + 82
-        draw.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=(*acc, 42), outline=(*acc, 210), width=2)
-        draw.line([(cx - 10, cy + 12), (cx + 10, cy - 12)], fill=(*acc, 255), width=4)
-        draw.arc([cx + 2, cy - 14, cx + 16, cy + 4], 270, 90, fill=(248, 250, 252, 230), width=2)
+        # Custom rod thumbnail if available, fallback geometric emblem
+        _rd_art = _load_rod_artwork(rk)
+        if _rd_art is not None:
+            _th_h = 62
+            _th_w = int(_th_h * _rd_art.width / _rd_art.height)
+            _th = _rd_art.resize((_th_w, _th_h), Image.Resampling.LANCZOS)
+            _mask = Image.new("L", _th.size, 0)
+            ImageDraw.Draw(_mask).rounded_rectangle([0, 0, _th.width, _th.height], radius=8, fill=255)
+            img.paste(_th, (x0 + 14, y0 + 50), _mask)
+        else:
+            cx, cy = x0 + 36, y0 + 82
+            draw.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=(*acc, 42), outline=(*acc, 210), width=2)
+            draw.line([(cx - 10, cy + 12), (cx + 10, cy - 12)], fill=(*acc, 255), width=4)
+            draw.arc([cx + 2, cy - 14, cx + 16, cy + 4], 270, 90, fill=(248, 250, 252, 230), width=2)
 
         rname = "".join(ch for ch in rinfo["name"] if ord(ch) < 0x10000)[:20]
         draw.text((x0 + 66, y0 + 62), rname, font=f_name, fill=(248, 250, 252, 255))
@@ -8126,10 +8153,19 @@ def generate_rings_showcase_png(active_key: str = "silver") -> io.BytesIO | None
         tag = "PILIHAN" if is_active else f"TIER {idx + 1}"
         draw.text((x0 + 16, y0 + 14), f"{tag}  •  {rk.upper()}", font=f_meta, fill=(*acc, 255))
 
-        # Geometric ring & gem emblem
-        cx, cy = x0 + 36, y0 + 74
-        draw.ellipse([cx - 16, cy - 10, cx + 16, cy + 20], outline=(*acc, 255), width=4)
-        draw.polygon([(cx, cy - 22), (cx - 9, cy - 11), (cx + 9, cy - 11)], fill=(255, 255, 255, 240), outline=(*acc, 255))
+        # Custom ring thumbnail if available, fallback geometric emblem
+        _r_art = _load_ring_artwork(rk)
+        if _r_art is not None:
+            _th_sz = 46
+            _th = _r_art.resize((_th_sz, int(_th_sz * _r_art.height / _r_art.width)), Image.Resampling.LANCZOS)
+            _th = _th.crop((0, 0, _th_sz, min(_th_sz + 8, _th.height)))
+            _mask = Image.new("L", _th.size, 0)
+            ImageDraw.Draw(_mask).rounded_rectangle([0, 0, _th.width, _th.height], radius=8, fill=255)
+            img.paste(_th, (x0 + 12, y0 + 46), _mask)
+        else:
+            cx, cy = x0 + 36, y0 + 74
+            draw.ellipse([cx - 16, cy - 10, cx + 16, cy + 20], outline=(*acc, 255), width=4)
+            draw.polygon([(cx, cy - 22), (cx - 9, cy - 11), (cx + 9, cy - 11)], fill=(255, 255, 255, 240), outline=(*acc, 255))
 
         rname = "".join(ch for ch in info["name"].replace(" Ring", "") if ord(ch) < 0x10000)[:20]
         draw.text((x0 + 62, y0 + 54), rname, font=f_name, fill=(255, 247, 252, 255))
@@ -8144,6 +8180,285 @@ def generate_rings_showcase_png(active_key: str = "silver") -> io.BytesIO | None
     img.convert("RGB").save(buf, format="PNG", optimize=True)
     buf.seek(0)
     return buf
+
+
+def _load_rod_artwork(rod_key: str):
+    """Cari file PNG joran custom di folder flat maupun assets/rods/."""
+    import os
+    fname = f"rod_{str(rod_key).strip().lower()}.png"
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(base_dir, "assets", fname),
+        os.path.join(base_dir, "assets", "rods", fname),
+        os.path.join(base_dir, fname),
+        os.path.join("/data/app", "assets", fname),
+        os.path.join("/data/app", "assets", "rods", fname),
+        os.path.join("/data/app", fname),
+        os.path.join("assets", fname),
+        os.path.join("assets", "rods", fname),
+        fname,
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            try:
+                from PIL import Image
+                return Image.open(p).convert("RGBA")
+            except Exception:
+                continue
+    return None
+
+
+def generate_single_rod_png(rod_key: str, cur_rod_key: str = "basic") -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+    if rod_key not in FISH_RODS:
+        rod_key = "basic"
+    rinfo = FISH_RODS[rod_key]
+    idx = FISH_ROD_ORDER.index(rod_key) if rod_key in FISH_ROD_ORDER else 0
+    cur_idx = FISH_ROD_ORDER.index(cur_rod_key) if cur_rod_key in FISH_ROD_ORDER else 0
+
+    tier_colors = [
+        (148, 163, 184),
+        (56, 189, 248),
+        (96, 165, 250),
+        (192, 132, 252),
+        (232, 121, 249),
+        (45, 212, 191),
+        (253, 224, 71),
+    ]
+    acc = tier_colors[idx % len(tier_colors)]
+
+    W, H = 860, 420
+    img = Image.new("RGBA", (W, H), (8, 11, 26, 255))
+    draw = ImageDraw.Draw(img)
+    for y in range(H):
+        t = y / H
+        draw.line([(0, y), (W, y)], fill=(int(8 + 16 * t), int(12 + 12 * t), int(28 + 30 * t), 255))
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.ellipse([20, 30, 380, 390], fill=(*acc, 42))
+    od.ellipse([W - 300, -100, W + 120, 260], fill=(*acc, 28))
+    img.alpha_composite(ov)
+
+    f_badge = _pil_font(15, bold=True)
+    f_title = _pil_font(34, bold=True)
+    f_price = _pil_font(22, bold=True)
+    f_stat = _pil_font(16, bold=True)
+    f_sub = _pil_font(14, bold=False)
+
+    draw.rounded_rectangle([18, 18, W - 18, H - 18], radius=22, fill=(14, 21, 42, 215), outline=(*acc, 225), width=3)
+
+    draw.rounded_rectangle([38, 38, 316, H - 38], radius=18, fill=(9, 14, 30, 225), outline=(*acc, 160), width=2)
+    rod_art = _load_rod_artwork(rod_key)
+    if rod_art is not None:
+        inner_w, inner_h = 266, 326
+        scale = min(inner_w / rod_art.width, inner_h / rod_art.height)
+        nw, nh = int(rod_art.width * scale), int(rod_art.height * scale)
+        art_resized = rod_art.resize((nw, nh), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (nw, nh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, nw, nh], radius=14, fill=255)
+        px = 38 + (278 - nw) // 2
+        py = 38 + (344 - nh) // 2
+        img.paste(art_resized, (px, py), mask)
+    else:
+        cx, cy = 177, 200
+        for rad, alpha in [(96, 26), (72, 42), (52, 62)]:
+            draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(*acc, alpha), outline=(*acc, min(255, alpha + 90)), width=2)
+        draw.line([(cx - 56, cy + 78), (cx + 52, cy - 82)], fill=(*acc, 255), width=10)
+        draw.line([(cx - 56, cy + 78), (cx - 26, cy + 32)], fill=(241, 245, 249, 235), width=14)
+        draw.ellipse([cx - 32, cy + 28, cx - 2, cy + 58], fill=(30, 41, 59, 255), outline=(253, 224, 71, 240), width=3)
+        draw.line([(cx + 52, cy - 82), (cx + 72, cy + 16)], fill=(224, 242, 254, 220), width=2)
+        draw.arc([cx + 56, cy + 10, cx + 80, cy + 40], 0, 190, fill=(248, 250, 252, 245), width=3)
+        for sx, sy, sr in [(cx + 78, cy - 68, 7), (cx - 72, cy - 42, 5), (cx + 68, cy + 74, 5)]:
+            draw.line([(sx - sr, sy), (sx + sr, sy)], fill=(255, 255, 255, 220), width=2)
+            draw.line([(sx, sy - sr), (sx, sy + sr)], fill=(255, 255, 255, 220), width=2)
+        draw.text((cx - 54, H - 72), f"TIER {idx + 1} / {len(FISH_ROD_ORDER)}", font=f_badge, fill=(*acc, 255))
+
+    rx = 348
+    status = "DIPAKAI" if rod_key == cur_rod_key else ("DIMILIKI" if idx <= cur_idx else "TERSEDIA")
+    draw.rounded_rectangle([rx, 42, rx + 210, 74], radius=10, fill=(*acc, 48), outline=(*acc, 180), width=1)
+    draw.text((rx + 14, 49), f"{status}  •  {rod_key.upper()}", font=f_badge, fill=(*acc, 255))
+
+    rname = "".join(ch for ch in rinfo["name"] if ord(ch) < 0x10000)[:22]
+    draw.text((rx, 90), rname, font=f_title, fill=(248, 250, 252, 255))
+    price_str = "GRATIS" if int(rinfo["price"]) == 0 else format_cash(int(rinfo["price"]))
+    draw.text((rx, 138), price_str, font=f_price, fill=(52, 211, 153, 255))
+
+    draw.line([(rx, 176), (W - 42, 176)], fill=(*acc, 95), width=2)
+    draw.text((rx, 190), f"Durability : {rinfo['max_durability']} cast", font=f_stat, fill=(226, 232, 240, 255))
+    draw.text((rx + 235, 190), f"Repair : {format_cash(int(rinfo['repair_cost']))}", font=f_stat, fill=(226, 232, 240, 255))
+
+    wt = rinfo.get("weights", {})
+    stats = [
+        ("RARE", f"{wt.get('rare', 0)}%", (125, 211, 252)),
+        ("EPIC", f"{wt.get('epic', 0)}%", (192, 132, 252)),
+        ("MYTHIC", f"{wt.get('mythic', 0)}%", (232, 121, 249)),
+        ("LEGEND", f"{wt.get('legendary', 0)}%", (253, 224, 71)),
+    ]
+    box_w = 108
+    for i, (lbl, val, col) in enumerate(stats):
+        bx = rx + i * (box_w + 10)
+        draw.rounded_rectangle([bx, 232, bx + box_w, 300], radius=12, fill=(10, 15, 32, 225), outline=(*col, 150), width=2)
+        draw.text((bx + 12, 242), lbl, font=f_sub, fill=(148, 163, 184, 255))
+        draw.text((bx + 12, 265), val, font=f_stat, fill=(*col, 255))
+
+    desc = "".join(ch for ch in str(rinfo.get("desc", "")) if ord(ch) < 0x10000)[:58]
+    draw.text((rx, 318), desc, font=f_sub, fill=(203, 213, 225, 255))
+    draw.rounded_rectangle([rx, 350, W - 42, 386], radius=10, fill=(10, 15, 32, 215), outline=(*acc, 80), width=1)
+    draw.text((rx + 14, 359), f"Upgrade: !fish rod {rod_key}  •  Trash rate: {wt.get('trash', 0)}%", font=f_sub, fill=(148, 163, 184, 255))
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG", optimize=True)
+    buf.seek(0)
+    return buf
+
+
+def _load_ring_artwork(ring_key: str):
+    """Cari file PNG cincin custom di folder flat maupun assets/rings/."""
+    import os
+    fname = f"ring_{str(ring_key).strip().lower()}.png"
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(base_dir, "assets", fname),
+        os.path.join(base_dir, "assets", "rings", fname),
+        os.path.join(base_dir, fname),
+        os.path.join("/data/app", "assets", fname),
+        os.path.join("/data/app", "assets", "rings", fname),
+        os.path.join("/data/app", fname),
+        os.path.join("assets", fname),
+        os.path.join("assets", "rings", fname),
+        fname,
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            try:
+                from PIL import Image
+                return Image.open(p).convert("RGBA")
+            except Exception:
+                continue
+    return None
+
+
+def generate_single_ring_png(ring_key: str) -> io.BytesIO | None:
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+    if ring_key not in MARRIAGE_RINGS:
+        ring_key = "silver"
+    info = MARRIAGE_RINGS[ring_key]
+    idx = MARRIAGE_RING_ORDER.index(ring_key) if ring_key in MARRIAGE_RING_ORDER else 0
+
+    palette = [
+        (217, 119, 6), (52, 211, 153), (244, 114, 182), (203, 213, 225),
+        (192, 132, 252), (56, 189, 248), (250, 204, 21), (251, 113, 133),
+        (34, 211, 238), (232, 121, 249), (253, 224, 71), (129, 140, 248),
+    ]
+    acc = palette[idx % len(palette)]
+
+    W, H = 860, 420
+    img = Image.new("RGBA", (W, H), (14, 8, 24, 255))
+    draw = ImageDraw.Draw(img)
+    for y in range(H):
+        t = y / H
+        draw.line([(0, y), (W, y)], fill=(int(16 + 24 * t), int(8 + 10 * t), int(28 + 30 * t), 255))
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.ellipse([20, 30, 380, 390], fill=(*acc, 44))
+    od.ellipse([W - 300, -100, W + 120, 260], fill=(*acc, 28))
+    img.alpha_composite(ov)
+
+    f_badge = _pil_font(15, bold=True)
+    f_title = _pil_font(34, bold=True)
+    f_price = _pil_font(22, bold=True)
+    f_stat = _pil_font(17, bold=True)
+    f_sub = _pil_font(14, bold=False)
+
+    draw.rounded_rectangle([18, 18, W - 18, H - 18], radius=22, fill=(24, 14, 38, 220), outline=(*acc, 225), width=3)
+
+    draw.rounded_rectangle([38, 38, 316, H - 38], radius=18, fill=(14, 8, 24, 230), outline=(*acc, 160), width=2)
+    art = _load_ring_artwork(ring_key)
+    if art is not None:
+        inner_w, inner_h = 266, 304
+        scale = min(inner_w / art.width, inner_h / art.height)
+        nw, nh = int(art.width * scale), int(art.height * scale)
+        art_resized = art.resize((nw, nh), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (nw, nh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, nw, nh], radius=14, fill=255)
+        px = 38 + (278 - nw) // 2
+        py = 44 + (304 - nh) // 2
+        img.paste(art_resized, (px, py), mask)
+        draw.text((124, H - 66), f"TIER {idx + 1} / {len(MARRIAGE_RING_ORDER)}", font=f_badge, fill=(*acc, 255))
+    else:
+        cx, cy = 177, 212
+        for rad, alpha in [(98, 26), (74, 42), (54, 58)]:
+            draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(*acc, alpha))
+        draw.ellipse([cx - 58, cy - 30, cx + 58, cy + 74], outline=(*acc, 255), width=14)
+        draw.ellipse([cx - 48, cy - 20, cx + 48, cy + 64], outline=(255, 255, 255, 110), width=2)
+        gem_pts = [(cx, cy - 82), (cx - 32, cy - 46), (cx - 18, cy - 22), (cx + 18, cy - 22), (cx + 32, cy - 46)]
+        draw.polygon(gem_pts, fill=(255, 255, 255, 245), outline=(*acc, 255))
+        draw.polygon([(cx, cy - 82), (cx - 14, cy - 46), (cx + 14, cy - 46)], fill=(*acc, 110))
+        draw.line([(cx - 32, cy - 46), (cx + 32, cy - 46)], fill=(*acc, 220), width=2)
+        for sx, sy, sr in [(cx + 68, cy - 64, 9), (cx - 72, cy - 38, 6), (cx + 66, cy + 56, 6)]:
+            draw.line([(sx - sr, sy), (sx + sr, sy)], fill=(255, 255, 255, 235), width=2)
+            draw.line([(sx, sy - sr), (sx, sy + sr)], fill=(255, 255, 255, 235), width=2)
+        draw.text((cx - 56, H - 72), f"TIER {idx + 1} / {len(MARRIAGE_RING_ORDER)}", font=f_badge, fill=(*acc, 255))
+
+    rx = 348
+    draw.rounded_rectangle([rx, 42, rx + 210, 74], radius=10, fill=(*acc, 48), outline=(*acc, 180), width=1)
+    draw.text((rx + 14, 49), f"CINCIN  •  {ring_key.upper()}", font=f_badge, fill=(*acc, 255))
+
+    rname = "".join(ch for ch in info["name"] if ord(ch) < 0x10000)[:22]
+    draw.text((rx, 90), rname, font=f_title, fill=(255, 247, 252, 255))
+    draw.text((rx, 138), format_cash(int(info["price"])), font=f_price, fill=(253, 224, 71, 255))
+
+    draw.line([(rx, 176), (W - 42, 176)], fill=(*acc, 95), width=2)
+    shape_txt = "".join(ch for ch in str(info.get("shape") or info.get("art") or "") if ord(ch) < 0x10000)[:48]
+    draw.text((rx, 190), f"Desain : {shape_txt}", font=f_sub, fill=(233, 213, 255, 255))
+
+    bonuses = [
+        ("DAILY / WORK", f"+{info.get('daily_work_pct', 0)}%", (134, 239, 172)),
+        ("VOICE REWARD", f"+{info.get('voice_pct', 0)}%", (125, 211, 252)),
+        ("GAME WIN", f"+{info.get('game_win_pct', 0)}%", (249, 168, 212)),
+    ]
+    bw = 148
+    for i, (lbl, val, col) in enumerate(bonuses):
+        bx = rx + i * (bw + 12)
+        draw.rounded_rectangle([bx, 232, bx + bw, 312], radius=12, fill=(12, 8, 22, 225), outline=(*col, 165), width=2)
+        draw.text((bx + 14, 244), lbl, font=f_sub, fill=(216, 180, 254, 255))
+        draw.text((bx + 14, 270), val, font=f_title, fill=(*col, 255))
+
+    draw.rounded_rectangle([rx, 336, W - 42, 384], radius=10, fill=(12, 8, 22, 220), outline=(*acc, 90), width=1)
+    draw.text((rx + 14, 351), f"!marry @pasangan {ring_key}   •   !upgradering {ring_key}", font=f_sub, fill=(233, 213, 255, 255))
+
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG", optimize=True)
+    buf.seek(0)
+    return buf
+
+
+def build_shop_category_attachment(user_id: int, category: str) -> discord.File | None:
+    if category == "rings":
+        rbuf = generate_rings_showcase_png("silver")
+        if rbuf is not None:
+            return discord.File(rbuf, filename="rings_showcase.png")
+    elif category == "fish_rods":
+        cur_rod_key = "basic"
+        try:
+            with get_db() as db:
+                row = db.execute("SELECT rod_key FROM fish_profiles WHERE user_id = ?", (str(user_id),)).fetchone()
+                if row and row["rod_key"] in FISH_RODS:
+                    cur_rod_key = row["rod_key"]
+        except Exception:
+            pass
+        rbuf = generate_rods_showcase_png(cur_rod_key)
+        if rbuf is not None:
+            return discord.File(rbuf, filename="rods_showcase.png")
+    return None
 
 
 
