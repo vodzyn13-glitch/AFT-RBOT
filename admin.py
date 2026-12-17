@@ -1173,16 +1173,6 @@ class DevConsoleView(discord.ui.View):
             ephemeral=(interaction.guild is not None)
         )
 
-    async def _on_toggle_full_feature(self, interaction: discord.Interaction):
-        if not await self._check_owner(interaction):
-            return
-        new_state = not is_full_feature_enabled(self.guild.id)
-        set_full_feature(self.guild.id, new_state)
-        mode_lbl = "ON (Full Feature)" if new_state else "OFF (Standard Mode)"
-        self.last_action_note = f"✨ **Full Fitur** di **{self.guild.name}** diubah menjadi **{mode_lbl}**."
-        self._refresh_components()
-        await interaction.response.edit_message(embed=self.build_embed(), view=self)
-
     async def _on_toggle_maintenance(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
             return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
@@ -1472,7 +1462,10 @@ async def updatechannel_error(ctx, error):
 @announceupdate.error
 async def announceupdate_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
-        return await developer_denied(ctx)
+        return await send_econ_error(
+            ctx,
+            "🔒 Hanya Administrator server atau Owner bot yang dapat mengirim pengumuman update."
+        )
     if isinstance(error, commands.MissingRequiredArgument):
         return await send_econ_error(
             ctx,
@@ -1490,7 +1483,7 @@ async def econadmin_error(ctx, error):
     if isinstance(error, commands.CheckFailure):
         return await send_econ_error(
             ctx,
-            "🔒 Akses ditolak. Perintah ini hanya untuk Administrator server atau Owner bot."
+            "🔒 Akses ditolak. Perintah ini khusus Developer ΛΞTHERBØT."
         )
 
     if isinstance(error, commands.MissingRequiredArgument):
@@ -1507,16 +1500,6 @@ async def econadmin_error(ctx, error):
 
     logger.exception("EconAdmin command error: %s", error)
     await send_econ_error(ctx, "Terjadi kesalahan saat menjalankan perintah admin economy.")
-
-
-
-
-    logger.exception("Auto Detect command error: %s", error)
-    await ctx.send(
-        "Terjadi kesalahan saat mengatur Auto Detect."
-    )
-
-
 
 
 # =========================================
@@ -2100,8 +2083,6 @@ async def stylechannels_undo(ctx):
     ))
 
 
-
-
 # =========================================
 # SERVER BLACKLIST COMMANDS (OWNER ONLY)
 # =========================================
@@ -2200,8 +2181,6 @@ async def blacklist_list_command(ctx):
         "\n".join(lines[:20]),
         color=discord.Color.from_rgb(200, 35, 65)
     ))
-
-
 
 
 # =========================================
@@ -2953,6 +2932,16 @@ class DevSettingsView(discord.ui.View):
                 db.execute("DELETE FROM active_voice WHERE guild_id = ?", (gid_str,))
             self.last_action_note = f"🚫 **{self.guild.name}** dimasukkan ke Blacklist."
         load_blacklisted_guilds_cache()
+        self._refresh_components()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_toggle_full_feature(self, interaction: discord.Interaction):
+        if not await self._check_owner(interaction):
+            return
+        new_state = not is_full_feature_enabled(self.guild.id)
+        set_full_feature(self.guild.id, new_state)
+        mode_lbl = "ON (Full Feature)" if new_state else "OFF (Standard Mode)"
+        self.last_action_note = f"✨ **Full Fitur** di **{self.guild.name}** diubah menjadi **{mode_lbl}**."
         self._refresh_components()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
