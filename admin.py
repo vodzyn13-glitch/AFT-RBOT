@@ -4219,8 +4219,15 @@ async def devprivacy_command(ctx, mode: str = "status"):
 
 @bot.command(name="spawnfish", aliases=["devfish", "addfish"], hidden=True)
 @is_developer()
-async def spawnfish_command(ctx, fish_query: str = None, qty: int = 1):
+async def spawnfish_command(ctx, *, raw_args: str = ""):
     """[DEV] Spawn ikan langsung ke tas pribadi Developer (fish_inventory)."""
+    parts = (raw_args or "").strip().split()
+    qty = 1
+    if len(parts) >= 2 and parts[-1].lstrip("-").isdigit():
+        qty = int(parts[-1])
+        fish_query = " ".join(parts[:-1])
+    else:
+        fish_query = " ".join(parts)
     if not fish_query:
         # Tampilkan daftar singkat key ikan berdasarkan rarity
         by_rar: dict[str, list[str]] = {}
