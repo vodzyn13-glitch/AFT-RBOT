@@ -785,6 +785,59 @@ def init_database():
             PRIMARY KEY (user_id, fish_key)
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS user_fish_codex (
+            user_id TEXT NOT NULL,
+            fish_key TEXT NOT NULL,
+            first_caught_at TEXT NOT NULL,
+            catch_count INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (user_id, fish_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS season_boss_stats (
+            season_key TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            total_damage INTEGER NOT NULL DEFAULT 0,
+            kills_joined INTEGER NOT NULL DEFAULT 0,
+            mvp_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (season_key, user_id)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS season_reward_claims (
+            season_key TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            category TEXT NOT NULL,
+            rank INTEGER NOT NULL,
+            amount INTEGER NOT NULL,
+            claimed_at TEXT NOT NULL,
+            PRIMARY KEY (season_key, user_id, category)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS user_owned_atm_themes (
+            user_id TEXT NOT NULL,
+            theme_key TEXT NOT NULL,
+            purchased_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, theme_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS shop_extra_items (
+            user_id TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            qty INTEGER NOT NULL DEFAULT 0,
+            active_until TEXT,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, item_key)
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS crate_pity (
+            user_id TEXT PRIMARY KEY,
+            pity_count INTEGER NOT NULL DEFAULT 0,
+            total_pulls INTEGER NOT NULL DEFAULT 0,
+            daily_date TEXT,
+            daily_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""")
+
         db.execute("""CREATE TABLE IF NOT EXISTS fish_shop_buffs (
             user_id TEXT PRIMARY KEY,
             bait_key TEXT,
@@ -3499,18 +3552,21 @@ FISH_SPECIES = {
     "prism_dolphin": {"name": "Lumba-lumba Prisma", "emoji": "🐬", "rarity": "rare", "price": 5200, "xp": 60},
     "thunder_ray": {"name": "Pari Halilintar", "emoji": "🐟", "rarity": "rare", "price": 5800, "xp": 65},
     "amethyst_octo": {"name": "Gurita Amethyst", "emoji": "🐙", "rarity": "rare", "price": 6500, "xp": 70},
+    "neon_seahorse": {"name": "Kuda Laut Neon", "emoji": "🪸", "rarity": "rare", "price": 7500, "xp": 78},
     # Epic (5)
     "star_whale": {"name": "Paus Bintang", "emoji": "🐋", "rarity": "epic", "price": 15000, "xp": 120},
     "lava_angler": {"name": "Anglerfish Magma", "emoji": "🏮", "rarity": "epic", "price": 18500, "xp": 135},
     "frost_narwhal": {"name": "Narwhal Es", "emoji": "🦄", "rarity": "epic", "price": 21000, "xp": 145},
     "sea_dragon": {"name": "Naga Laut Mini", "emoji": "🐉", "rarity": "epic", "price": 25000, "xp": 160},
     "crimson_hydra": {"name": "Hydra Samudra", "emoji": "🐍", "rarity": "epic", "price": 28000, "xp": 175},
+    "storm_kraken": {"name": "Kraken Badai", "emoji": "⛈️", "rarity": "epic", "price": 32000, "xp": 195},
     # Mythic (5)
     "poseidon_crown": {"name": "Mahkota Poseidon", "emoji": "👑", "rarity": "mythic", "price": 75000, "xp": 350},
     "abyss_leviathan": {"name": "Leviathan Abyss", "emoji": "🌊", "rarity": "mythic", "price": 95000, "xp": 420},
     "void_pearl": {"name": "Mutiara Void", "emoji": "💎", "rarity": "mythic", "price": 120000, "xp": 500},
     "golden_kraken": {"name": "Kraken Emas", "emoji": "🐙", "rarity": "mythic", "price": 145000, "xp": 580},
     "celestial_phoenix_fish": {"name": "Koi Phoenix Kosmik", "emoji": "🔥", "rarity": "mythic", "price": 180000, "xp": 650},
+    "eclipse_serpent": {"name": "Ular Laut Gerhana", "emoji": "🐍", "rarity": "mythic", "price": 220000, "xp": 780},
     # Legendary (6)
     "aether_god_whale": {"name": "Paus Dewa Aether", "emoji": "🐳", "rarity": "legendary", "price": 500000, "xp": 1200},
     "neptune_serpent": {"name": "Ular Laut Neptunus", "emoji": "🐍", "rarity": "legendary", "price": 625000, "xp": 1400},
@@ -4434,7 +4490,7 @@ class _ShopRingSelect(discord.ui.Select):
             await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-SHOP_CATEGORY_ORDER = ["boosters", "rings", "fish", "fish_rods", "fish_bag", "fish_prices"]
+SHOP_CATEGORY_ORDER = ["boosters", "rings", "atm_themes", "fish", "fish_rods", "fish_bag", "fish_prices"]
 UI_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 SHOP_DIVIDER = UI_DIVIDER
 
@@ -4487,6 +4543,65 @@ class _ShopCategoryButton(discord.ui.Button):
             await interaction.response.edit_message(embed=embed, attachments=[], view=view)
 
 
+class _ShopAtmThemeSelect(discord.ui.Select):
+    def __init__(self, author_id: int, row: int = 0):
+        owned = get_owned_atm_themes(author_id)
+        opts = []
+        for k, meta in ATM_CARD_THEMES.items():
+            price = int(meta.get("price", 0))
+            if k in owned:
+                desc = "Sudah dimiliki • Pilih untuk langsung pakai"
+                em = "✅"
+            else:
+                desc = f"Beli permanen • {format_cash(price)}"
+                em = "🎨"
+            opts.append(discord.SelectOption(label=meta["name"], value=k, description=desc[:100], emoji=em))
+        super().__init__(placeholder="🎨 Beli / Pasang Tema Kartu ATM...", options=opts[:25], min_values=1, max_values=1, row=row)
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ShopCatalogView = self.view
+        chosen = self.values[0]
+        meta = ATM_CARD_THEMES.get(chosen)
+        if not meta:
+            return await interaction.response.send_message("Tema tidak ditemukan.", ephemeral=True)
+        uid = str(interaction.user.id)
+        now_iso = now_utc().isoformat()
+        gid = str(interaction.guild.id) if interaction.guild else None
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                owned = get_owned_atm_themes(uid, db=db)
+                if chosen in owned:
+                    db.execute(
+                        """INSERT INTO user_atm_themes (user_id, theme_key, updated_at) VALUES (?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET theme_key=excluded.theme_key, updated_at=excluded.updated_at""",
+                        (uid, chosen, now_iso),
+                    )
+                    msg = f"✅ Tema Kartu ATM **{meta['name']}** langsung dipasang! Cek di `!balance`."
+                else:
+                    price = int(meta.get("price", 0))
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                    if int(acc["wallet"]) < price:
+                        return await interaction.response.send_message(
+                            f"💸 Wallet tidak cukup! Butuh **{format_cash(price)}** (Wallet: **{format_cash(int(acc['wallet']))}**).",
+                            ephemeral=True,
+                        )
+                    db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (price, now_iso, uid))
+                    db.execute("INSERT OR IGNORE INTO user_owned_atm_themes (user_id, theme_key, purchased_at) VALUES (?, ?, ?)", (uid, chosen, now_iso))
+                    db.execute(
+                        """INSERT INTO user_atm_themes (user_id, theme_key, updated_at) VALUES (?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET theme_key=excluded.theme_key, updated_at=excluded.updated_at""",
+                        (uid, chosen, now_iso),
+                    )
+                    na = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                    _log_econ_tx(db, uid, "atm_theme_buy", -price, int(na["wallet"]), int(na["bank"]), f"Beli Tema ATM {meta['name']}", guild_id=gid, timestamp=now_iso)
+                    msg = f"🎉 **BERHASIL MEMBELI {meta['name']}!** (`-{format_cash(price)}`)\nTema langsung terpasang & muncul di dropdown `!balance`."
+        view._rebuild_components()
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category="atm_themes")
+        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.followup.send(msg, ephemeral=True)
+
+
 class ShopCatalogView(discord.ui.View):
     def __init__(self, author_id: int, guild_id: int, category: str = "boosters"):
         super().__init__(timeout=180)
@@ -4509,6 +4624,8 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopBuyButton(row=2))
         elif self.category == "rings":
             self.add_item(_ShopRingSelect(row=0))
+        elif self.category == "atm_themes":
+            self.add_item(_ShopAtmThemeSelect(self.author_id, row=0))
         elif self.category == "fish":
             self.add_item(_ShopFishItemSelect(row=0))
         elif self.category == "fish_rods":
@@ -4520,6 +4637,7 @@ class ShopCatalogView(discord.ui.View):
         for ck, lbl, em, r_idx in [
             ("boosters", "Booster", "⚡", 3),
             ("rings", "Cincin", "💍", 3),
+            ("atm_themes", "Kartu ATM", "🎨", 3),
             ("fish", "Umpan & Buff", "🪱", 3),
             ("fish_rods", "Joran", "🎣", 4),
             ("fish_bag", "Tas Ikan", "🎒", 4),
@@ -4592,6 +4710,27 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         desc = header_strip + "Bonus permanen berdua (`!marry @user <kode>` / `!upgradering <kode>`)."
     elif category == "fish":
         desc = header_strip + "Pilih umpan, XP booster, atau lisensi kolektor di dropdown bawah."
+    elif category == "atm_themes":
+        owned = get_owned_atm_themes(member.id)
+        with get_db() as _tdb:
+            _cur_row = _tdb.execute("SELECT theme_key FROM user_atm_themes WHERE user_id = ?", (str(member.id),)).fetchone()
+        _cur_k = _cur_row["theme_key"] if (_cur_row and _cur_row["theme_key"] in ATM_CARD_THEMES) else "obsidian"
+        lines = []
+        for k, meta in ATM_CARD_THEMES.items():
+            price = int(meta.get("price", 0))
+            if k == _cur_k:
+                st = "✅ **Dipakai**"
+            elif k in owned:
+                st = "✅ **Dimiliki** *(siap pasang)*"
+            else:
+                st = f"💎 **{format_cash(price)}**"
+            lines.append(f"• **{meta['name']}** — {st}")
+        embed.add_field(
+            name=f"🎨 Katalog Tema Kartu ATM (!balance)\n{SHOP_DIVIDER}",
+            value="\n".join(lines) + "\n\n*Tema yang sudah dibeli akan otomatis muncul di pilihan `!balance`.*",
+            inline=False,
+        )
+
     elif category == "fish_rods":
         desc = header_strip + "Upgrade joran pancingmu hingga tier Divine, Transcendent, Primordial & Secret!"
     elif category == "fish_bag":
@@ -6194,7 +6333,7 @@ HELP_CATEGORIES = [
         "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "sellfish", "museum", "topmuseum", "lelang", "boss", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+        "fish", "sellfish", "codex", "museum", "topmuseum", "cuaca", "goldenhour", "seasonlb", "craft", "crate", "medali", "toko", "lelang", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
@@ -6915,7 +7054,7 @@ class DashboardView(discord.ui.View):
         self.add_item(DashboardActionButton("🏆 Leaderboard", "leaderboard", discord.ButtonStyle.secondary, row=0))
         self.add_item(DashboardSearchButton(row=1))
         self.add_item(DashboardHelpButton(row=1))
-        if orig_ctx.author.id == int(OWNER_USER_ID):
+        if orig_ctx.author.id == int(OWNER_USER_ID) and orig_ctx.guild is None:
             self.add_item(DashboardDevButton(row=1))
 
 
@@ -6955,6 +7094,7 @@ intents.guilds = True
 intents.members = True
 intents.voice_states = True
 intents.message_content = True
+intents.presences = True
 
 
 SHORT_COMMAND_ALIASES = {
@@ -7134,36 +7274,59 @@ SEA_WEATHER_MODES = {
         "key": "calm",
         "label": "🌤️ Laut Tenang",
         "desc": "Kondisi laut normal & stabil.",
+        "epic_mult": 1.0,
         "mythic_mult": 1.0,
         "sell_mult": 1.0,
         "xp_mult": 1.0,
+        "repair_mult": 1.0,
+        "boss_dmg_mult": 1.0,
     },
     "aether_tide": {
         "key": "aether_tide",
         "label": "🌊 Aether Tide",
-        "desc": "Peluang **Mythic & Legendary +50%**!",
+        "desc": "Peluang **Mythic +50%**, jual ikan **+10%** & XP **+20%**!",
+        "epic_mult": 1.15,
         "mythic_mult": 1.5,
         "sell_mult": 1.1,
         "xp_mult": 1.2,
+        "repair_mult": 1.0,
+        "boss_dmg_mult": 1.0,
     },
     "blood_moon": {
         "key": "blood_moon",
         "label": "🩸 Blood Moon",
-        "desc": "Nilai jual ikan **+35%** & peluang **Epic/Mythic +25%**!",
+        "desc": "Jual ikan **+35%**, **Epic/Mythic +25%**, & **DMG World Boss +15%**!",
+        "epic_mult": 1.25,
         "mythic_mult": 1.25,
         "sell_mult": 1.35,
         "xp_mult": 1.15,
+        "repair_mult": 1.0,
+        "boss_dmg_mult": 1.15,
     },
     "storm_surge": {
         "key": "storm_surge",
         "label": "⛈️ Storm Surge",
-        "desc": "**XP Mancing +60%** & peluang langka **+15%**!",
+        "desc": "**XP Mancing +60%**, **Epic/Kraken Badai +40%**, & Mythic **+15%**!",
+        "epic_mult": 1.4,
         "mythic_mult": 1.15,
         "sell_mult": 1.1,
         "xp_mult": 1.6,
+        "repair_mult": 1.0,
+        "boss_dmg_mult": 1.0,
+    },
+    "pasang_surut": {
+        "key": "pasang_surut",
+        "label": "🌙 Pasang Surut",
+        "desc": "**Diskon Repair Joran 50%** & **XP Mancing +20%**!",
+        "epic_mult": 1.05,
+        "mythic_mult": 1.0,
+        "sell_mult": 1.05,
+        "xp_mult": 1.2,
+        "repair_mult": 0.5,
+        "boss_dmg_mult": 1.0,
     },
 }
-_SEA_WEATHER_CYCLE = ["calm", "aether_tide", "calm", "blood_moon", "calm", "storm_surge"]
+_SEA_WEATHER_CYCLE = ["calm", "aether_tide", "pasang_surut", "blood_moon", "calm", "storm_surge"]
 
 
 def get_current_sea_weather() -> dict:
@@ -7174,6 +7337,29 @@ def get_current_sea_weather() -> dict:
     meta = dict(SEA_WEATHER_MODES[w_key])
     meta["remaining_seconds"] = max(60, rem_sec)
     return meta
+
+
+def get_golden_hour_info() -> dict:
+    """1x sehari window 15 menit acak (WIB) untuk harga jual ikan 2x lipat, hindari jam World Boss."""
+    import hashlib
+    now_jkt = datetime.now(JAKARTA)
+    date_str = now_jkt.strftime("%Y-%m-%d")
+    valid_hours = [10, 11, 12, 14, 15, 16, 17, 18, 19, 21, 22]
+    digest = hashlib.sha256(f"aether_gh_{date_str}".encode("utf-8")).digest()
+    gh_hour = valid_hours[digest[0] % len(valid_hours)]
+    gh_minute = (digest[1] % 4) * 10  # 00, 10, 20, atau 30 (selesai max :45)
+    start_dt = now_jkt.replace(hour=gh_hour, minute=gh_minute, second=0, microsecond=0)
+    end_dt = start_dt + timedelta(minutes=15)
+    active = start_dt <= now_jkt < end_dt
+    rem_sec = int((end_dt - now_jkt).total_seconds()) if active else 0
+    return {
+        "date_str": date_str,
+        "active": active,
+        "start_ts": int(start_dt.timestamp()),
+        "end_ts": int(end_dt.timestamp()),
+        "remaining_sec": max(0, rem_sec),
+        "sell_mult": 2.0 if active else 1.0,
+    }
 
 
 # =========================================
@@ -7582,16 +7768,19 @@ def generate_museum_card_png(
             "lumba-lumba prisma": "prism_dolphin",
             "pari halilintar": "thunder_ray",
             "gurita amethyst": "amethyst_octo",
+            "kuda laut neon": "neon_seahorse",
             "paus bintang": "star_whale",
             "anglerfish magma": "lava_angler",
             "narwhal es": "frost_narwhal",
             "naga laut mini": "sea_dragon",
             "hydra samudra": "crimson_hydra",
+            "kraken badai": "storm_kraken",
             "mahkota poseidon": "poseidon_crown",
             "leviathan abyss": "abyss_leviathan",
             "mutiara void": "void_pearl",
             "kraken emas": "golden_kraken",
             "koi phoenix kosmik": "celestial_phoenix_fish",
+            "ular laut gerhana": "eclipse_serpent",
             "pari seraphim": "seraphim_ray",
             "ubur-ubur aurelia": "aurelia_jelly",
             "marlin valkyrie": "valkyrie_marlin",
@@ -7722,15 +7911,26 @@ def generate_museum_card_png(
 # =========================================
 
 ATM_CARD_THEMES = {
-    "obsidian": {"name": "Obsidian Cyber", "c1": (10, 15, 32), "c2": (24, 38, 72), "accent": (56, 189, 248), "text": (248, 250, 252)},
-    "gold": {"name": "Imperial Gold", "c1": (18, 16, 14), "c2": (48, 38, 18), "accent": (250, 204, 21), "text": (254, 249, 195)},
-    "aurora": {"name": "Aurora Prism", "c1": (10, 30, 36), "c2": (36, 20, 68), "accent": (52, 211, 153), "text": (240, 253, 250)},
-    "crimson": {"name": "Crimson Syndicate", "c1": (24, 10, 18), "c2": (64, 16, 32), "accent": (244, 63, 94), "text": (255, 241, 242)},
-    "abyss": {"name": "Abyssal Ocean", "c1": (6, 20, 40), "c2": (12, 58, 92), "accent": (34, 211, 238), "text": (236, 254, 255)},
-    "galaxy": {"name": "Cosmic Nebula", "c1": (18, 10, 42), "c2": (58, 22, 92), "accent": (192, 132, 252), "text": (250, 245, 255)},
-    "holo_mythic": {"name": "Mythic Holographic (1M+)", "c1": (24, 12, 46), "c2": (16, 56, 86), "accent": (232, 121, 249), "text": (250, 245, 255), "min_wealth": 1_000_000},
-    "sovereign_gold": {"name": "Sovereign Gold (5M+)", "c1": (14, 12, 10), "c2": (62, 44, 12), "accent": (253, 224, 71), "text": (254, 249, 195), "min_wealth": 5_000_000},
+    "obsidian": {"name": "Obsidian Cyber", "price": 0, "c1": (10, 15, 32), "c2": (24, 38, 72), "accent": (56, 189, 248), "text": (248, 250, 252)},
+    "gold": {"name": "Imperial Gold", "price": 75_000, "c1": (18, 16, 14), "c2": (48, 38, 18), "accent": (250, 204, 21), "text": (254, 249, 195)},
+    "aurora": {"name": "Aurora Prism", "price": 100_000, "c1": (10, 30, 36), "c2": (36, 20, 68), "accent": (52, 211, 153), "text": (240, 253, 250)},
+    "crimson": {"name": "Crimson Syndicate", "price": 150_000, "c1": (24, 10, 18), "c2": (64, 16, 32), "accent": (244, 63, 94), "text": (255, 241, 242)},
+    "abyss": {"name": "Abyssal Ocean", "price": 200_000, "c1": (6, 20, 40), "c2": (12, 58, 92), "accent": (34, 211, 238), "text": (236, 254, 255)},
+    "galaxy": {"name": "Cosmic Nebula", "price": 350_000, "c1": (18, 10, 42), "c2": (58, 22, 92), "accent": (192, 132, 252), "text": (250, 245, 255)},
+    "holo_mythic": {"name": "Mythic Holographic", "price": 1_000_000, "c1": (24, 12, 46), "c2": (16, 56, 86), "accent": (232, 121, 249), "text": (250, 245, 255)},
+    "sovereign_gold": {"name": "Sovereign Gold", "price": 3_000_000, "c1": (14, 12, 10), "c2": (62, 44, 12), "accent": (253, 224, 71), "text": (254, 249, 195)},
 }
+
+
+def get_owned_atm_themes(user_id: int | str, db=None) -> set[str]:
+    uid = str(user_id)
+    def _q(conn):
+        rows = conn.execute("SELECT theme_key FROM user_owned_atm_themes WHERE user_id = ?", (uid,)).fetchall()
+        return {"obsidian"} | {r["theme_key"] for r in rows if r["theme_key"] in ATM_CARD_THEMES}
+    if db is not None:
+        return _q(db)
+    with get_db() as _db:
+        return _q(_db)
 
 
 def generate_balance_card_png(
@@ -8129,6 +8329,204 @@ def get_current_season_key() -> str:
     return now_utc().astimezone(JAKARTA).strftime("%Y-%m")
 
 
+def get_previous_season_key() -> str:
+    now_jkt = now_utc().astimezone(JAKARTA)
+    first_of_month = now_jkt.replace(day=1)
+    prev_last = first_of_month - timedelta(days=1)
+    return prev_last.strftime("%Y-%m")
+
+
+CODEX_MILESTONES = [
+    (100, 25, "Dewa Samudra"),
+    (75, 15, "Master Pemburu Ikan"),
+    (50, 10, "Penjelajah Samudra"),
+    (25, 5, "Pemancing Pemula"),
+]
+
+SEASON_TOP3_REWARDS = {
+    1: 250000,
+    2: 150000,
+    3: 75000,
+}
+
+SEASON_TITLES = {
+    "boss": {1: "👑 Boss Slayer", 2: "⚔️ Raid Captain", 3: "🛡️ Vanguard"},
+    "codex": {1: "📖 Grand Collector", 2: "🐟 Master Angler", 3: "🎣 Ocean Scout"},
+    "aeth": {1: "💎 Emperor of AETH", 2: "🪙 Grand Tycoon", 3: "✨ High Roller"},
+}
+
+
+def record_fish_codex_catch(db, user_id: int | str, fish_key: str, now_iso: str) -> bool:
+    """Catat spesies ikan ke Fishing Codex permanen. Return True jika spesies BARU."""
+    uid = str(user_id)
+    existing = db.execute(
+        "SELECT 1 FROM user_fish_codex WHERE user_id = ? AND fish_key = ?",
+        (uid, fish_key),
+    ).fetchone()
+    if existing:
+        db.execute(
+            "UPDATE user_fish_codex SET catch_count = catch_count + 1 WHERE user_id = ? AND fish_key = ?",
+            (uid, fish_key),
+        )
+        return False
+    db.execute(
+        "INSERT INTO user_fish_codex (user_id, fish_key, first_caught_at, catch_count) VALUES (?, ?, ?, 1)",
+        (uid, fish_key, now_iso),
+    )
+    return True
+
+
+def get_fish_codex_stats(user_id: int | str, db=None) -> dict:
+    uid = str(user_id)
+    total = max(1, len(FISH_SPECIES))
+    def _q(conn):
+        rows = conn.execute(
+            "SELECT fish_key FROM user_fish_codex WHERE user_id = ?",
+            (uid,),
+        ).fetchall()
+        return {r["fish_key"] for r in rows if r["fish_key"] in FISH_SPECIES}
+    if db is not None:
+        caught_keys = _q(db)
+    else:
+        with get_db() as _db:
+            caught_keys = _q(_db)
+    count = len(caught_keys)
+    pct = (count / total) * 100.0
+    bonus_pct = 0
+    title = None
+    for req_pct, b_pct, t_name in CODEX_MILESTONES:
+        if pct >= req_pct:
+            bonus_pct = b_pct
+            title = t_name
+            break
+    next_ms = None
+    for req_pct, b_pct, t_name in reversed(CODEX_MILESTONES):
+        if pct < req_pct:
+            next_ms = (req_pct, b_pct, t_name)
+            break
+    return {
+        "count": count,
+        "total": total,
+        "pct": pct,
+        "bonus_pct": bonus_pct,
+        "title": title,
+        "next_milestone": next_ms,
+        "caught_keys": caught_keys,
+    }
+
+
+def record_season_boss_hit(db, user_id: int | str, dmg: int, now_iso: str):
+    if dmg <= 0:
+        return
+    skey = get_current_season_key()
+    db.execute(
+        """INSERT INTO season_boss_stats (season_key, user_id, total_damage, kills_joined, mvp_count, updated_at)
+        VALUES (?, ?, ?, 0, 0, ?)
+        ON CONFLICT(season_key, user_id) DO UPDATE SET
+            total_damage = total_damage + excluded.total_damage,
+            updated_at = excluded.updated_at""",
+        (skey, str(user_id), int(dmg), now_iso),
+    )
+
+
+def record_season_boss_kill(db, participant_uids: list, mvp_uid, now_iso: str):
+    skey = get_current_season_key()
+    for p_uid in participant_uids:
+        is_mvp = 1 if str(p_uid) == str(mvp_uid) else 0
+        db.execute(
+            """INSERT INTO season_boss_stats (season_key, user_id, total_damage, kills_joined, mvp_count, updated_at)
+            VALUES (?, ?, 0, 1, ?, ?)
+            ON CONFLICT(season_key, user_id) DO UPDATE SET
+                kills_joined = kills_joined + 1,
+                mvp_count = mvp_count + excluded.mvp_count,
+                updated_at = excluded.updated_at""",
+            (skey, str(p_uid), is_mvp, now_iso),
+        )
+
+
+def get_season_top_rows(db, category: str, season_key: str = None, limit: int = 5) -> list[dict]:
+    skey = season_key or get_current_season_key()
+    if category == "boss":
+        rows = db.execute(
+            """SELECT user_id, total_damage AS score, kills_joined, mvp_count
+            FROM season_boss_stats
+            WHERE season_key = ? AND total_damage > 0
+            ORDER BY total_damage DESC LIMIT ?""",
+            (skey, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    elif category == "codex":
+        rows = db.execute(
+            """SELECT user_id, COUNT(*) AS score
+            FROM user_fish_codex
+            GROUP BY user_id
+            ORDER BY score DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    elif category == "aeth":
+        rows = db.execute(
+            """SELECT user_id, (wallet + bank) AS score
+            FROM economy_accounts
+            WHERE (wallet + bank) > 0
+            ORDER BY score DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    return []
+
+
+def get_user_season_titles(user_id: int | str, db=None) -> list[str]:
+    uid = str(user_id)
+    def _q(conn):
+        titles = []
+        skey = get_current_season_key()
+        for cat in ("boss", "codex", "aeth"):
+            top3 = get_season_top_rows(conn, cat, season_key=skey, limit=3)
+            for idx, row in enumerate(top3, 1):
+                if str(row["user_id"]) == uid:
+                    t = SEASON_TITLES.get(cat, {}).get(idx)
+                    if t:
+                        titles.append(t)
+                    break
+        return titles
+    if db is not None:
+        return _q(db)
+    with get_db() as _db:
+        return _q(_db)
+
+
+SECRET_ACHIEVEMENTS = {
+    "secret_sial_5x": ("😵 Si Paling Sial", "Tarik sampah (Trash) 5x beruntun saat memancing.", 2500),
+    "secret_sultan_combo": ("🤑 Sultan Dadakan", "Jual ikan senilai ≥100.000 AETH saat Golden Hour.", 10000),
+    "secret_boss_lasthit": ("🗡️ Penyelamat Terakhir", "Memberikan pukulan terakhir (Last-Hit) ke World Boss.", 15000),
+}
+
+
+def try_unlock_secret_achievement(db, user_id: int | str, badge_key: str, now_iso: str) -> tuple[bool, str, int]:
+    """Unlock secret badge sekali seumur hidup. Return (unlocked_now, label, bonus_aeth)."""
+    if badge_key not in SECRET_ACHIEVEMENTS:
+        return (False, "", 0)
+    uid = str(user_id)
+    exists = db.execute(
+        "SELECT 1 FROM user_achievements WHERE user_id = ? AND badge_key = ?",
+        (uid, badge_key),
+    ).fetchone()
+    if exists:
+        return (False, "", 0)
+    label, _, bonus = SECRET_ACHIEVEMENTS[badge_key]
+    db.execute(
+        "INSERT INTO user_achievements (user_id, badge_key, unlocked_at) VALUES (?, ?, ?)",
+        (uid, badge_key, now_iso),
+    )
+    if bonus > 0:
+        _ensure_econ_account_tx(db, uid, now_iso)
+        db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (bonus, now_iso, uid))
+        acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+        _log_econ_tx(db, uid, "secret_badge", bonus, int(acc_r["wallet"]), int(acc_r["bank"]), f"Secret Badge: {label}", timestamp=now_iso)
+    return (True, label, bonus)
+
+
 def add_season_xp(user_id: int, amount: int, db=None):
     if amount <= 0:
         return
@@ -8338,109 +8736,145 @@ def generate_rods_showcase_png(cur_rod_key: str = "basic") -> io.BytesIO | None:
     except Exception:
         return None
 
-    W, H = 1120, 680
+    def _fit_text(draw_obj, text: str, max_w: int, start_size: int, min_size: int = 10, bold: bool = True):
+        sz = start_size
+        while sz > min_size:
+            fnt = _pil_font(sz, bold=bold)
+            bb = draw_obj.textbbox((0, 0), text, font=fnt)
+            if (bb[2] - bb[0]) <= max_w:
+                return fnt
+            sz -= 1
+        return _pil_font(min_size, bold=bold)
+
+    rods_list = list(FISH_ROD_ORDER)
+    n_rods = len(rods_list)
+    cols = 5 if n_rods >= 9 else 4
+    rows = (n_rods + cols - 1) // cols
+
+    card_w, card_h = 276, 286
+    gap_x, gap_y = 16, 18
+    pad_x, header_h, pad_b = 24, 114, 24
+
+    W = pad_x * 2 + cols * card_w + (cols - 1) * gap_x
+    H = header_h + rows * card_h + (rows - 1) * gap_y + pad_b
+
     img = Image.new("RGBA", (W, H), (7, 10, 24, 255))
     draw = ImageDraw.Draw(img)
 
     for y in range(H):
-        t = y / H
-        r = int(8 + 18 * t)
-        g = int(12 + 12 * t)
-        b = int(30 + 34 * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+        t = y / max(1, H)
+        draw.line([(0, y), (W, y)], fill=(int(8 + 16 * t), int(12 + 10 * t), int(28 + 34 * t), 255))
 
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
-    od.ellipse([W - 420, -140, W + 140, 340], fill=(56, 189, 248, 34))
-    od.ellipse([-140, H - 300, 360, H + 120], fill=(168, 85, 247, 30))
+    od.ellipse([W - 440, -140, W + 140, 340], fill=(56, 189, 248, 32))
+    od.ellipse([-140, H - 300, 380, H + 120], fill=(168, 85, 247, 28))
     img.alpha_composite(ov)
 
     f_hdr = _pil_font(28, bold=True)
     f_sub = _pil_font(15, bold=False)
-    f_name = _pil_font(19, bold=True)
-    f_meta = _pil_font(14, bold=True)
+    f_meta = _pil_font(13, bold=True)
     f_tiny = _pil_font(12, bold=False)
+    f_rate = _pil_font(11, bold=False)
 
-    draw.rounded_rectangle([22, 18, W - 22, 92], radius=16, fill=(14, 20, 44, 225), outline=(56, 189, 248, 195), width=2)
-    draw.text((44, 30), "AETHERBOT // FISHING ROD TIER SHOWCASE", font=f_hdr, fill=(240, 249, 255, 255))
-    draw.text((46, 63), f"Perbandingan {len(FISH_ROD_ORDER)} Tier Joran Pancing  •  Gunakan !fish rod <kode> untuk upgrade", font=f_sub, fill=(148, 163, 184, 255))
+    draw.rounded_rectangle([pad_x, 18, W - pad_x, 92], radius=16, fill=(14, 20, 44, 230), outline=(56, 189, 248, 195), width=2)
+    draw.text((pad_x + 22, 28), "AETHERBOT // FISHING ROD TIER SHOWCASE", font=f_hdr, fill=(240, 249, 255, 255))
+    draw.text((pad_x + 24, 62), f"Perbandingan {n_rods} Tier Joran Pancing  •  Gunakan !fish rod <kode> untuk upgrade", font=f_sub, fill=(148, 163, 184, 255))
 
-    cur_idx = FISH_ROD_ORDER.index(cur_rod_key) if cur_rod_key in FISH_ROD_ORDER else 0
+    cur_idx = rods_list.index(cur_rod_key) if cur_rod_key in rods_list else 0
     tier_colors = [
-        (148, 163, 184),
-        (56, 189, 248),
-        (96, 165, 250),
-        (192, 132, 252),
-        (232, 121, 249),
-        (45, 212, 191),
-        (253, 224, 71),
+        (148, 163, 184),  # basic
+        (56, 189, 248),   # carbon
+        (96, 165, 250),   # pro
+        (192, 132, 252),  # mythic
+        (232, 121, 249),  # celestial
+        (45, 212, 191),   # quantum
+        (253, 224, 71),   # sovereign
+        (125, 211, 252),  # divine_rod
+        (167, 139, 250),  # transcendent_rod
+        (251, 146, 60),   # primordial_rod
     ]
 
-    cols = 4
-    card_w, card_h = 256, 254
-    gap_x, gap_y = 18, 22
-    start_x, start_y = 22, 118
-
-    for idx, rk in enumerate(FISH_ROD_ORDER):
+    for idx, rk in enumerate(rods_list):
         rinfo = FISH_RODS[rk]
         col_i = idx % cols
         row_i = idx // cols
-        x0 = start_x + col_i * (card_w + gap_x)
-        y0 = start_y + row_i * (card_h + gap_y)
-        if row_i == 1:
-            x0 += (card_w + gap_x) // 2  # center 3 cards on row 2
+        x0 = pad_x + col_i * (card_w + gap_x)
+        y0 = header_h + row_i * (card_h + gap_y)
+
+        # Center last incomplete row if any
+        items_in_row = min(cols, n_rods - row_i * cols)
+        if items_in_row < cols:
+            row_w = items_in_row * card_w + (items_in_row - 1) * gap_x
+            x0 = (W - row_w) // 2 + col_i * (card_w + gap_x)
 
         acc = tier_colors[idx % len(tier_colors)]
         is_current = (rk == cur_rod_key)
         is_owned = (idx <= cur_idx)
-        border_a = 255 if is_current else (200 if is_owned else 135)
+        border_a = 255 if is_current else (205 if is_owned else 140)
         bw = 3 if is_current else 2
 
-        draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=16, fill=(15, 23, 42, 228), outline=(*acc, border_a), width=bw)
-        draw.rounded_rectangle([x0 + 8, y0 + 8, x0 + card_w - 8, y0 + 42], radius=10, fill=(*acc, 48))
+        draw.rounded_rectangle([x0, y0, x0 + card_w, y0 + card_h], radius=16, fill=(15, 23, 42, 232), outline=(*acc, border_a), width=bw)
+        pill_bg = (int(12 + acc[0] * 0.16), int(16 + acc[1] * 0.16), int(30 + acc[2] * 0.16), 255)
+        draw.rounded_rectangle([x0 + 8, y0 + 8, x0 + card_w - 8, y0 + 38], radius=9, fill=pill_bg, outline=(*acc, 160), width=1)
 
-        badge_txt = "DIPAKAI" if is_current else ("DIMILIKI" if is_owned else f"TIER {idx + 1}")
-        draw.text((x0 + 16, y0 + 16), f"{badge_txt}  •  {rk.upper()}", font=f_meta, fill=(*acc, 255))
+        badge_prefix = "DIPAKAI" if is_current else ("DIMILIKI" if is_owned else f"TIER {idx + 1}")
+        short_code = rk.replace("_rod", "").upper()
+        badge_txt = f"{badge_prefix} • {short_code}"
+        f_badge = _fit_text(draw, badge_txt, card_w - 30, 13, min_size=10, bold=True)
+        bb_b = draw.textbbox((0, 0), badge_txt, font=f_badge)
+        draw.text((x0 + (card_w - (bb_b[2] - bb_b[0])) // 2, y0 + 15), badge_txt, font=f_badge, fill=(*acc, 255))
 
-        # Custom rod thumbnail if available, fallback geometric emblem
+        # Rod thumbnail left, auto-fitted name + price right
         _rd_art = _load_rod_artwork(rk)
+        thumb_area_w = 56
+        text_x = x0 + 14 + thumb_area_w + 10
+        text_max_w = (x0 + card_w - 14) - text_x
+
         if _rd_art is not None:
-            _th_h = 62
-            _th_w = int(_th_h * _rd_art.width / _rd_art.height)
+            _th_h = 70
+            _th_w = min(thumb_area_w, int(_th_h * _rd_art.width / max(1, _rd_art.height)))
             _th = _rd_art.resize((_th_w, _th_h), Image.Resampling.LANCZOS)
             _mask = Image.new("L", _th.size, 0)
-            ImageDraw.Draw(_mask).rounded_rectangle([0, 0, _th.width, _th.height], radius=8, fill=255)
-            img.paste(_th, (x0 + 14, y0 + 50), _mask)
+            ImageDraw.Draw(_mask).rounded_rectangle([0, 0, _th.width - 1, _th.height - 1], radius=8, fill=255)
+            img.paste(_th, (x0 + 14 + (thumb_area_w - _th_w) // 2, y0 + 48), _mask)
         else:
-            cx, cy = x0 + 36, y0 + 82
-            draw.ellipse([cx - 20, cy - 20, cx + 20, cy + 20], fill=(*acc, 42), outline=(*acc, 210), width=2)
+            cx, cy = x0 + 14 + thumb_area_w // 2, y0 + 82
+            draw.ellipse([cx - 22, cy - 22, cx + 22, cy + 22], fill=(*acc, 42), outline=(*acc, 210), width=2)
             draw.line([(cx - 10, cy + 12), (cx + 10, cy - 12)], fill=(*acc, 255), width=4)
-            draw.arc([cx + 2, cy - 14, cx + 16, cy + 4], 270, 90, fill=(248, 250, 252, 230), width=2)
 
-        rname = "".join(ch for ch in rinfo["name"] if ord(ch) < 0x10000)[:20]
-        draw.text((x0 + 66, y0 + 62), rname, font=f_name, fill=(248, 250, 252, 255))
+        rname = "".join(ch for ch in rinfo["name"] if ord(ch) < 0x10000).strip()
+        f_rname = _fit_text(draw, rname, text_max_w, 17, min_size=11, bold=True)
+        draw.text((text_x, y0 + 58), rname, font=f_rname, fill=(248, 250, 252, 255))
+
         price_str = "GRATIS" if int(rinfo["price"]) == 0 else format_cash(int(rinfo["price"]))
-        draw.text((x0 + 66, y0 + 88), price_str, font=f_meta, fill=(52, 211, 153, 255))
+        f_price = _fit_text(draw, price_str, text_max_w, 13, min_size=10, bold=True)
+        draw.text((text_x, y0 + 86), price_str, font=f_price, fill=(52, 211, 153, 255))
 
-        draw.line([(x0 + 16, y0 + 118), (x0 + card_w - 16, y0 + 118)], fill=(*acc, 85), width=1)
-        draw.text((x0 + 16, y0 + 128), f"Durability : {rinfo['max_durability']} cast", font=f_tiny, fill=(226, 232, 240, 255))
-        draw.text((x0 + 16, y0 + 148), f"Biaya Repair: {format_cash(int(rinfo['repair_cost']))}", font=f_tiny, fill=(226, 232, 240, 255))
+        draw.line([(x0 + 14, y0 + 126), (x0 + card_w - 14, y0 + 126)], fill=(*acc, 85), width=1)
+        draw.text((x0 + 16, y0 + 134), f"Durability  : {rinfo['max_durability']} cast", font=f_tiny, fill=(226, 232, 240, 255))
+        draw.text((x0 + 16, y0 + 153), f"Repair      : {format_cash(int(rinfo['repair_cost']))}", font=f_tiny, fill=(226, 232, 240, 255))
 
         wt = rinfo.get("weights", {})
-        rare_p = wt.get("rare", 0)
-        epic_p = wt.get("epic", 0)
-        myth_p = wt.get("mythic", 0)
-        leg_p = wt.get("legendary", 0)
-        draw.rounded_rectangle([x0 + 14, y0 + 174, x0 + card_w - 14, y0 + 238], radius=10, fill=(9, 13, 28, 210), outline=(*acc, 95), width=1)
-        draw.text((x0 + 24, y0 + 183), f"Rare: {rare_p}%   •   Epic: {epic_p}%", font=f_tiny, fill=(125, 211, 252, 255))
-        draw.text((x0 + 24, y0 + 204), f"Mythic: {myth_p}%   •   Legend: {leg_p}%", font=f_tiny, fill=(232, 121, 249, 255))
-        draw.text((x0 + 24, y0 + 222), f"Trash: {wt.get('trash', 0)}%", font=f_tiny, fill=(148, 163, 184, 255))
+        box_y0, box_y1 = y0 + 178, y0 + card_h - 12
+        draw.rounded_rectangle([x0 + 12, box_y0, x0 + card_w - 12, box_y1], radius=10, fill=(9, 13, 28, 220), outline=(*acc, 95), width=1)
+
+        col_l = x0 + 22
+        col_r = x0 + card_w // 2 + 8
+        draw.text((col_l, box_y0 + 10), f"Rare   : {wt.get('rare', 0)}%", font=f_rate, fill=(125, 211, 252, 255))
+        draw.text((col_r, box_y0 + 10), f"Epic   : {wt.get('epic', 0)}%", font=f_rate, fill=(192, 132, 252, 255))
+        draw.text((col_l, box_y0 + 28), f"Mythic : {wt.get('mythic', 0)}%", font=f_rate, fill=(244, 114, 182, 255))
+        draw.text((col_r, box_y0 + 28), f"Legend : {wt.get('legendary', 0)}%", font=f_rate, fill=(253, 224, 71, 255))
+        draw.text((col_l, box_y0 + 46), f"Divine : {wt.get('divine', 0)}%", font=f_rate, fill=(147, 197, 253, 255))
+        draw.text((col_r, box_y0 + 46), f"Transc : {wt.get('transcendent', 0)}%", font=f_rate, fill=(196, 181, 253, 255))
+        draw.text((col_l, box_y0 + 64), f"Primor : {wt.get('primordial', 0)}%", font=f_rate, fill=(253, 186, 116, 255))
+        sec_val = wt.get("secret", 0)
+        draw.text((col_r, box_y0 + 64), f"Secret : {sec_val}%" if sec_val else f"Trash  : {wt.get('trash', 0)}%", font=f_rate, fill=(240, 171, 252, 255) if sec_val else (148, 163, 184, 255))
 
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="PNG", optimize=True)
     buf.seek(0)
     return buf
-
 
 def generate_rings_showcase_png(active_key: str = "silver") -> io.BytesIO | None:
     try:
