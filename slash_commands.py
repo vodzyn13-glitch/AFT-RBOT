@@ -4,6 +4,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from trial_access import (
+    is_guild_access_locked,
+    make_locked_server_embed,
+    make_request_access_view,
+)
 from core import (
     bot,
     OWNER_USER_ID,
@@ -234,6 +239,17 @@ def setup_slash_commands(bot_instance: commands.Bot):
             except discord.HTTPException:
                 pass
             return False
+        if interaction.guild_id and is_guild_access_locked(interaction.guild_id, bot_instance) and interaction.user.id != int(OWNER_USER_ID):
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(
+                        embed=make_locked_server_embed(interaction.guild_id),
+                        view=make_request_access_view(interaction.guild_id),
+                        ephemeral=True,
+                    )
+            except discord.HTTPException:
+                pass
+            return False
         if interaction.guild_id and not is_full_feature_enabled(interaction.guild_id) and interaction.user.id != int(OWNER_USER_ID):
             cmd = interaction.command
             root_name = (cmd.root_parent.name if getattr(cmd, "root_parent", None) else getattr(cmd, "name", "")).casefold()
@@ -261,6 +277,12 @@ def setup_slash_commands(bot_instance: commands.Bot):
         if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
             info = get_server_blacklist_info(interaction.guild_id)
             return await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
+        if interaction.guild_id and is_guild_access_locked(interaction.guild_id, bot_instance) and interaction.user.id != int(OWNER_USER_ID):
+            return await interaction.response.send_message(
+                embed=make_locked_server_embed(interaction.guild_id),
+                view=make_request_access_view(interaction.guild_id),
+                ephemeral=True,
+            )
 
         await interaction.response.defer()
         ctx = _SlashContext(bot_instance, interaction, "help", bot_instance.get_command("help"))
@@ -715,7 +737,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @voicerole_group.command(name="set", description="Atur label kustom Voice Log untuk member")
     @app_commands.describe(member="Member yang diatur", role_title="Label (contoh: Owner, Head Admin, Admin, VIP)")
     async def slash_vr_set(interaction: discord.Interaction, member: discord.Member, role_title: str):
-        await _run_prefix_command(interaction, "voicerole set", args=f"{member.mention} {role_title}")
+        await _run_prefix_command(interaction, "voicerole set", str(member.id), *role_title.split())
 
     @voicerole_group.command(name="owner", description="Tandai member sebagai Owner di Voice Log")
     async def slash_vr_owner(interaction: discord.Interaction, member: discord.Member):
@@ -781,35 +803,35 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_autodetect(interaction: discord.Interaction, mode: str = "status"):
         await _run_prefix_command(interaction, "autodetect", mode or "status")
 
-    @tree.command(name="modstats", description="[Admin] Lihat statistik moderasi server")
+    @tree.command(name="modstats", description="[Dev] Lihat statistik moderasi server")
     @app_commands.default_permissions(administrator=True)
     async def slash_modstats(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "modstats")
 
-    @tree.command(name="strikes", description="[Admin] Lihat jumlah strike toxic member")
+    @tree.command(name="strikes", description="[Dev] Lihat jumlah strike toxic member")
     @app_commands.default_permissions(administrator=True)
-    async def slash_strikes(interaction: discord.Interaction, member: discord.Member | None = None):
+    async def slash_strikes(interaction: discord.Interaction, member: discord.Member):
         await _run_prefix_command(interaction, "strikes", member)
 
-    @tree.command(name="modhistory", description="[Admin] Lihat riwayat log moderasi")
+    @tree.command(name="modhistory", description="[Dev] Lihat riwayat log moderasi")
     @app_commands.default_permissions(administrator=True)
-    async def slash_modhistory(interaction: discord.Interaction, member: discord.Member | None = None):
+    async def slash_modhistory(interaction: discord.Interaction, member: discord.Member):
         await _run_prefix_command(interaction, "modhistory", member)
 
-    @tree.command(name="resetstrike", description="[Admin] Reset strike toxic member")
+    @tree.command(name="resetstrike", description="[Dev] Reset strike toxic member")
     @app_commands.default_permissions(administrator=True)
     async def slash_resetstrike(interaction: discord.Interaction, member: discord.Member):
         await _run_prefix_command(interaction, "resetstrike", member)
 
     @tree.command(name="buildserver", description="[Admin] Bangun struktur channel/role server otomatis")
     @app_commands.default_permissions(administrator=True)
-    async def slash_buildserver(interaction: discord.Interaction, template: str | None = None, style: str | None = None):
-        await _run_prefix_command(interaction, "buildserver", template, style)
+    async def slash_buildserver(interaction: discord.Interaction, template: str = "komunitas", style: str = "cyber"):
+        await _run_prefix_command(interaction, "buildserver", template or "komunitas", style or "cyber")
 
     @tree.command(name="stylechannels", description="[Admin] Terapkan gaya dekorasi ke nama channel server")
     @app_commands.default_permissions(administrator=True)
-    async def slash_stylechannels(interaction: discord.Interaction, style: str | None = None):
-        await _run_prefix_command(interaction, "stylechannels", style)
+    async def slash_stylechannels(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "stylechannels")
 
     ss_group = app_commands.Group(
         name="serverstats",
