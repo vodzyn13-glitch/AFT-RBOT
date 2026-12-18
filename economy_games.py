@@ -97,7 +97,8 @@ def _build_balance_payload(target: discord.User | discord.Member, theme_key: str
         "💳 AETH BANK • QUANTUM ATM CARD",
         (
             f"Pemegang Kartu: **{discord.utils.escape_markdown(target.display_name)}** • Tema: **{th['name']}**\n"
-            f"🎧 Voice Sesi Aktif: **{voice_info['accumulated_seconds'] // 60}/30 menit**"
+            f"🎧 Voice Sesi Aktif: **{voice_info['accumulated_seconds'] // 60}/30 menit**\n"
+            f"🎨 *Beli tema kartu ATM baru di `!shop` → **Kartu ATM**.*"
         ),
         color=ECON_COLOR_PRIMARY,
     )
@@ -127,32 +128,31 @@ def _build_balance_payload(target: discord.User | discord.Member, theme_key: str
 
 
 class BalanceThemeSelect(discord.ui.Select):
-    def __init__(self, owner_id: int, current_theme: str):
+    def __init__(self, owner_id: int, current_theme: str, owned_keys: set[str]):
         self.owner_id = owner_id
         opts = [
             discord.SelectOption(
                 label=meta["name"],
                 value=k,
-                description=f"Ubah background kartu ATM ke tema {meta['name']}",
+                description="Tema sudah dimiliki • klik untuk pakai",
                 default=(k == current_theme),
                 emoji="🎨",
             )
             for k, meta in ATM_CARD_THEMES.items()
+            if k in owned_keys
         ]
-        super().__init__(placeholder="🎨 Pilih Background Kartu ATM...", options=opts, min_values=1, max_values=1)
+        super().__init__(placeholder="🎨 Ganti Tema Kartu ATM (Yang Dimiliki)...", options=opts[:25], min_values=1, max_values=1)
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user.id != self.owner_id:
             return await interaction.response.send_message("⛔ Hanya pemilik kartu yang dapat mengganti background ATM ini.", ephemeral=True)
         chosen = self.values[0]
-        req_wealth = int(ATM_CARD_THEMES.get(chosen, {}).get("min_wealth", 0))
-        if req_wealth > 0:
-            acc = get_econ_account(self.owner_id)
-            if int(acc.get("total", 0)) < req_wealth:
-                return await interaction.response.send_message(
-                    f"🔒 Tema **{ATM_CARD_THEMES[chosen]['name']}** terbuka jika Total Kekayaan mencapai **{format_cash(req_wealth)}**!",
-                    ephemeral=True,
-                )
+        owned = get_owned_atm_themes(self.owner_id)
+        if chosen not in owned:
+            return await interaction.response.send_message(
+                f"🔒 Tema ini belum kamu miliki. Beli dulu di `!shop` → **Kartu ATM**!",
+                ephemeral=True,
+            )
         _set_user_atm_theme(self.owner_id, chosen)
         embed, file = await asyncio.to_thread(_build_balance_payload, interaction.user, chosen)
         new_view = BalanceCardView(self.owner_id, chosen)
@@ -165,7 +165,10 @@ class BalanceThemeSelect(discord.ui.Select):
 class BalanceCardView(discord.ui.View):
     def __init__(self, owner_id: int, current_theme: str):
         super().__init__(timeout=180)
-        self.add_item(BalanceThemeSelect(owner_id, current_theme))
+        owned = get_owned_atm_themes(owner_id)
+        # Kosongkan dropdown jika belum beli tema tambahan di !shop
+        if len(owned) > 1:
+            self.add_item(BalanceThemeSelect(owner_id, current_theme, owned))
 
 
 @bot.command(name="balance", aliases=["bal"])
@@ -183,7 +186,9 @@ async def balance(ctx, member: discord.User = None):
     if file is not None:
         send_kw["file"] = file
     if target.id == ctx.author.id:
-        send_kw["view"] = BalanceCardView(ctx.author.id, t_key)
+        _bv = BalanceCardView(ctx.author.id, t_key)
+        if _bv.children:
+            send_kw["view"] = _bv
     await ctx.send(**send_kw)
 
 
@@ -3634,7 +3639,33 @@ def _get_or_create_fish_profile(db, uid: str, now_iso: str) -> dict:
     return prof
 
 
-def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> dict:
+_FISH_STREAK: dict[str, tuple[int, float]] = {}  # user_id -> (streak_count, last_ts)
+_TRASH_STREAK: dict[str, int] = {}  # user_id -> consecutive trash count
+_FISH_STREAK_WINDOW_SEC = 600  # 10 menit
+_GOLDEN_HOUR_ANNOUNCED: set[tuple[int, str]] = set()
+
+
+def _is_extra_buff_active(db, uid: str, item_key: str) -> bool:
+    row = db.execute("SELECT active_until FROM shop_extra_items WHERE user_id = ? AND item_key = ?", (str(uid), item_key)).fetchone()
+    if not row or not row["active_until"]:
+        return False
+    try:
+        return datetime.fromisoformat(row["active_until"]) > now_utc()
+    except Exception:
+        return False
+
+
+def _consume_rod_shield(db, uid: str) -> int:
+    """Kurangi 1 charge Asuransi Joran. Return sisa charge (>=0) jika terpakai, -1 jika tidak punya."""
+    row = db.execute("SELECT qty FROM shop_extra_items WHERE user_id = ? AND item_key = 'rod_shield'", (str(uid),)).fetchone()
+    if not row or int(row["qty"]) <= 0:
+        return -1
+    rem = int(row["qty"]) - 1
+    db.execute("UPDATE shop_extra_items SET qty = ?, updated_at = ? WHERE user_id = ? AND item_key = 'rod_shield'", (rem, now_utc().isoformat(), str(uid)))
+    return rem
+
+
+def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None, sea_weather: dict = None, lucky_surge: bool = False, lucky_potion: bool = False) -> dict:
     rod = FISH_RODS.get(rod_key, FISH_RODS["basic"])
     weights = dict(rod["weights"])
     luck_bonus = min(15, max(0, skill_level - 1))
@@ -3662,6 +3693,28 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
         weights["epic"] = int(weights.get("epic", 0) * 1.85) + 4
         weights["mythic"] = int(weights.get("mythic", 0) * 2.75) + 4
 
+    # Efek Cuaca Laut aktif (Epic / Mythic / Kraken Badai)
+    if sea_weather:
+        ep_m = float(sea_weather.get("epic_mult", 1.0))
+        my_m = float(sea_weather.get("mythic_mult", 1.0))
+        if ep_m != 1.0 and weights.get("epic", 0) > 0:
+            weights["epic"] = max(1, int(round(weights["epic"] * ep_m)))
+        if my_m != 1.0 and weights.get("mythic", 0) > 0:
+            weights["mythic"] = max(1, int(round(weights["mythic"] * my_m)))
+
+    # Combo / Hot Hand 10x: Lucky Surge (2x Epic & Mythic)
+    if lucky_surge:
+        if weights.get("epic", 0) > 0:
+            weights["epic"] = max(2, int(round(weights["epic"] * 2.0)))
+        if weights.get("mythic", 0) > 0:
+            weights["mythic"] = max(2, int(round(weights["mythic"] * 2.0)))
+
+    # Ramuan Keberuntungan: +20% Rare/Epic/Mythic selama 30 menit
+    if lucky_potion:
+        for rk in ("rare", "epic", "mythic"):
+            if weights.get(rk, 0) > 0:
+                weights[rk] = max(1, int(round(weights[rk] * 1.20)))
+
     # Kunci persentase tetap untuk tier langka (legendary, divine, transcendent, primordial, secret)
     fixed_tiers = ("legendary", "divine", "transcendent", "primordial", "secret")
     fixed_pcts = {k: float(rod["weights"].get(k, 0.0)) for k in fixed_tiers if float(rod["weights"].get(k, 0.0)) > 0}
@@ -3681,7 +3734,12 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
     chosen_rarity = SECURE_RNG.choices(tiers, weights=tier_weights, k=1)[0]
 
     candidates = [(k, v) for k, v in FISH_SPECIES.items() if v["rarity"] == chosen_rarity]
-    fish_key, fish_meta = SECURE_RNG.choice(candidates)
+    # Saat Storm Surge, peluang Kraken Badai di tier Epic lebih tinggi
+    if sea_weather and sea_weather.get("key") == "storm_surge" and chosen_rarity == "epic":
+        c_weights = [2.2 if k == "storm_kraken" else 1.0 for k, _ in candidates]
+        fish_key, fish_meta = SECURE_RNG.choices(candidates, weights=c_weights, k=1)[0]
+    else:
+        fish_key, fish_meta = SECURE_RNG.choice(candidates)
     return {"key": fish_key, **fish_meta}
 
 
@@ -3704,14 +3762,22 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
                 return await send_econ_error(target_ctx_or_interaction, msg)
 
             fbuffs = get_user_fish_buffs(user.id, db=db)
+            codex_stats = get_fish_codex_stats(user.id, db=db)
+            sea_w = get_current_sea_weather()
+            gh_info = get_golden_hour_info()
+            gh_sell_mult = float(gh_info.get("sell_mult", 1.0))
+            weather_sell_mult = float(sea_w.get("sell_mult", 1.0)) * gh_sell_mult
+            codex_bonus_pct = int(codex_stats.get("bonus_pct", 0))
+            eff_base = int(round(base_val * weather_sell_mult))
+            codex_bonus_val = int(round(eff_base * (codex_bonus_pct / 100.0))) if codex_bonus_pct > 0 else 0
             if fbuffs["sell_bonus_active"]:
                 tax_val = 0
-                bonus_val = int(round(base_val * 0.15))
-                total_val = base_val + bonus_val
+                bonus_val = int(round(eff_base * 0.15)) + codex_bonus_val
+                total_val = eff_base + bonus_val
             else:
-                tax_val = int(round(base_val * FISH_SELL_TAX_RATE))
-                bonus_val = 0
-                total_val = max(1, base_val - tax_val)
+                tax_val = int(round(eff_base * FISH_SELL_TAX_RATE))
+                bonus_val = codex_bonus_val
+                total_val = max(1, eff_base - tax_val + codex_bonus_val)
 
             _ensure_econ_account_tx(db, uid, now_iso)
             db.execute("DELETE FROM fish_inventory WHERE user_id = ?", (uid,))
@@ -3726,6 +3792,11 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
                 f"Jual {total_qty} hasil pancing ke Shop",
                 guild_id=gid, timestamp=now_iso
             )
+            sultan_badge_note = ""
+            if gh_sell_mult > 1.0 and total_val >= 100000:
+                _un_s, _lbl_s, _bon_s = try_unlock_secret_achievement(db, uid, "secret_sultan_combo", now_iso)
+                if _un_s:
+                    sultan_badge_note = f"\n🏅 **MEDALI RAHASIA TERBUKA!** `{_lbl_s}` (+{format_cash(_bon_s)})"
 
     from streak_emojis import get_fish_species_emoji
     top_preview = ", ".join(f"{get_fish_species_emoji(it['key'], it['rarity'], it['emoji'])} {it['name']} x{it['qty']}" for it in items[:4])
@@ -3738,7 +3809,11 @@ async def _handle_sell_fish_to_shop(target_ctx_or_interaction, ephemeral: bool =
             f"**{user.display_name}** menjual **{total_qty} item** hasil pancing ke **AETH Cash Shop**!\n\n"
             f"📦 Ringkasan: {top_preview}\n"
             f"💰 Total Pendapatan: **+{format_cash(total_val)}**"
-            + (f" *(Bebas Pajak + Bonus Lisensi +15%: +{format_cash(bonus_val)})*" if bonus_val > 0 else (f" *(Pajak Pasar -10%: -{format_cash(tax_val)})*" if tax_val > 0 else ""))
+            + (f" *(✨ GOLDEN HOUR: 2x!)*" if gh_sell_mult > 1.0 else "")
+            + (f" *(Cuaca {sea_w['label']}: x{float(sea_w.get('sell_mult', 1.0)):.2f})*" if float(sea_w.get('sell_mult', 1.0)) > 1.0 else "")
+            + (f" *(Bonus Codex +{codex_bonus_pct}%: +{format_cash(codex_bonus_val)})*" if codex_bonus_val > 0 else "")
+            + (f" *(Bebas Pajak + Lisensi +15%)*" if fbuffs["sell_bonus_active"] else (f" *(Pajak Pasar -10%: -{format_cash(tax_val)})*" if tax_val > 0 else ""))
+            + locals().get("sultan_badge_note", "")
         ),
         color=ECON_COLOR_ACCENT,
     )
@@ -3895,7 +3970,13 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             if SECURE_RNG.random() < miss_chance:
                 zonk_reason = "Kail ditarik arus kencang, tapi tidak ada ikan yang menyambar!"
             else:
-                catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
+                _now_st = _time_mod.time()
+                _prev_st, _prev_ts = _FISH_STREAK.get(uid, (0, 0.0))
+                _cur_streak = (_prev_st + 1) if (_now_st - _prev_ts <= _FISH_STREAK_WINDOW_SEC) else 1
+                _lucky_surge = _cur_streak >= 10
+                _FISH_STREAK[uid] = (0 if _lucky_surge else _cur_streak, _now_st)
+                _has_lucky_pot = _is_extra_buff_active(db, uid, "lucky_potion")
+                catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait, sea_weather=sea_weather, lucky_surge=_lucky_surge, lucky_potion=_has_lucky_pot)
                 esc_map = {"rare": 0.03, "epic": 0.05, "mythic": 0.08, "legendary": 0.10, "divine": 0.13, "transcendent": 0.16, "primordial": 0.20, "secret": 0.25}
                 if catch["rarity"] in esc_map:
                     esc_chance = esc_map[catch["rarity"]] * rod_esc_mult_map.get(rod_key, 1.0) * (0.5 if used_bait else 1.0)
@@ -3903,7 +3984,9 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                         zonk_reason = f"**{catch['name']}** ({FISH_RARITY_LABELS[catch['rarity']][0]}) sempat menyambar, tapi senar tertarik dan ikan berhasil lepas!"
                         catch = None
 
-            durability = max(0, durability - 1)
+            _shield_rem = _consume_rod_shield(db, uid)
+            if _shield_rem < 0:
+                durability = max(0, durability - 1)
             daily_casts += 1
 
             if used_bait:
@@ -3950,6 +4033,55 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
                     (uid, catch["key"], now_iso)
                 )
+                is_new_codex = record_fish_codex_catch(db, uid, catch["key"], now_iso)
+                secret_badge_note = ""
+                if catch.get("rarity") == "trash":
+                    _TRASH_STREAK[uid] = _TRASH_STREAK.get(uid, 0) + 1
+                    if _TRASH_STREAK[uid] >= 5:
+                        _TRASH_STREAK[uid] = 0
+                        _un, _lbl, _bon = try_unlock_secret_achievement(db, uid, "secret_sial_5x", now_iso)
+                        if _un:
+                            secret_badge_note = f"\n🏅 **MEDALI RAHASIA TERBUKA!** `{_lbl}` (+{format_cash(_bon)})"
+                else:
+                    _TRASH_STREAK[uid] = 0
+                chest_note = ""
+                chest_key = None
+                if SECURE_RNG.random() < 0.06:
+                    c_roll = SECURE_RNG.random()
+                    if c_roll < 0.10:
+                        chest_key, c_name, c_emoji, c_cash, c_xp, c_bait, c_bait_n, c_rep_full = "chest_cosmic", "Peti Kosmik", "🌌", SECURE_RNG.randint(60000, 120000), 150, "bait_mythic", 2, True
+                    elif c_roll < 0.40:
+                        chest_key, c_name, c_emoji, c_cash, c_xp, c_bait, c_bait_n, c_rep_full = "chest_gold", "Peti Emas", "💰", SECURE_RNG.randint(15000, 35000), 75, "bait_neon", 2, False
+                    else:
+                        chest_key, c_name, c_emoji, c_cash, c_xp, c_bait, c_bait_n, c_rep_full = "chest_wood", "Peti Kayu", "🧰", SECURE_RNG.randint(3000, 8000), 25, None, 0, False
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (c_cash, now_iso, uid))
+                    _c_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                    _log_econ_tx(db, uid, "sunken_chest", c_cash, int(_c_acc["wallet"]), int(_c_acc["bank"]), f"Temukan {c_name} saat memancing", timestamp=now_iso)
+                    extra_bits = [f"+{format_cash(c_cash)}"]
+                    if c_bait:
+                        db.execute(
+                            """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT(user_id) DO UPDATE SET
+                                bait_key = excluded.bait_key,
+                                bait_uses = CASE WHEN fish_shop_buffs.bait_key = excluded.bait_key THEN fish_shop_buffs.bait_uses + excluded.bait_uses ELSE excluded.bait_uses END,
+                                updated_at = excluded.updated_at""",
+                            (uid, c_bait, c_bait_n, now_iso),
+                        )
+                        extra_bits.append(f"+{c_bait_n}x {FISH_SHOP_ITEMS[c_bait]['name']}")
+                    xp += c_xp
+                    db.execute("UPDATE fish_profiles SET xp = ? WHERE user_id = ?", (xp, uid))
+                    extra_bits.append(f"+{c_xp} XP")
+                    if c_rep_full:
+                        db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (int(rod["max_durability"]), now_iso, uid))
+                        extra_bits.append("Repair Full")
+                    elif c_name == "Peti Emas":
+                        _nd = min(int(rod["max_durability"]), int(durability) + 10)
+                        db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (_nd, now_iso, uid))
+                        extra_bits.append("+10 Durability")
+                    chest_note = f"\n{c_emoji} **HARTA KARUN!** Kamu menarik **{c_name}**: " + " • ".join(extra_bits)
+                codex_info = get_fish_codex_stats(user.id, db=db) if is_new_codex else None
                 increment_weekly_contract(user.id, "fish_catches", 1, db=db)
                 add_season_xp(user.id, 15, db=db)
                 tourn_pts_gained = 0
@@ -3979,7 +4111,21 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     bait_note = (f"\n🪱 Umpan aktif: **{FISH_SHOP_ITEMS[used_bait]['name']}** (sisa `{bait_rem}x`)" if used_bait else "") + weather_note
     dur_warn = "\n⚠️ **Joran hampir/sudah rusak!** Ketik `!fish repair` atau klik tombol Repair." if durability <= 5 else ""
     tourn_note = f"\n🏆 Turnamen Server: **+{tourn_pts_gained} poin!**" if zonk_reason is None and locals().get("tourn_pts_gained", 0) > 0 else ""
-    lvl_note = bait_note + tourn_note + dur_warn + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
+    codex_note = ""
+    if zonk_reason is None and locals().get("is_new_codex") and locals().get("codex_info"):
+        ci = locals()["codex_info"]
+        codex_note = f"\n🆕 **CODEX BARU!** `{ci['count']}/{ci['total']}` spesies ({ci['pct']:.1f}%)"
+        if ci["bonus_pct"] > 0 and ci["title"]:
+            codex_note += f" • Bonus Jual **+{ci['bonus_pct']}%** (`{ci['title']}`)"
+    streak_note = ""
+    if zonk_reason is None:
+        if locals().get("_lucky_surge"):
+            streak_note = "\n🔥 **LUCKY SURGE (10x Streak)!** Peluang Epic & Mythic **2x lipat**!"
+        elif locals().get("_cur_streak", 0) >= 3:
+            streak_note = f"\n🔥 Streak Mancing: **`{_cur_streak}/10`** *(10x = Lucky Surge!)*"
+    _cn = locals().get("chest_note", "") if zonk_reason is None else ""
+    _sb = locals().get("secret_badge_note", "") if zonk_reason is None else ""
+    lvl_note = bait_note + streak_note + _cn + _sb + codex_note + tourn_note + dur_warn + (f"\n🎉 **SKILL UP!** Fishing Skill naik ke **Level {skill_level}**!" if leveled_up else "")
 
     if zonk_reason is not None:
         embed = make_econ_embed(
@@ -4038,10 +4184,21 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
         except Exception:
             catch_file = None
 
+    _chest_file = None
+    _ck = locals().get("chest_key")
+    if _ck:
+        _c_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", f"{_ck}.png")
+        if os.path.exists(_c_path):
+            _chest_file = discord.File(_c_path, filename=f"{_ck}.png")
+            embed.set_thumbnail(url=f"attachment://{_ck}.png")
+
     view = FishView(user.id)
     send_kw = {"embed": embed, "view": view}
-    if catch_file is not None:
-        send_kw["file"] = catch_file
+    _files = [f for f in (catch_file, _chest_file) if f is not None]
+    if len(_files) == 1:
+        send_kw["file"] = _files[0]
+    elif len(_files) > 1:
+        send_kw["files"] = _files
     if is_inter:
         await target_ctx_or_interaction.response.send_message(**send_kw)
     else:
@@ -4069,7 +4226,9 @@ async def _handle_repair_fish_rod(target_ctx_or_interaction, ephemeral: bool = F
                     return await target_ctx_or_interaction.response.send_message(msg, ephemeral=True)
                 return await send_econ_error(target_ctx_or_interaction, msg)
 
-            cost = int(rod["repair_cost"])
+            sea_w_rep = get_current_sea_weather()
+            rep_mult = float(sea_w_rep.get("repair_mult", 1.0))
+            cost = max(1, int(round(int(rod["repair_cost"]) * rep_mult)))
             _ensure_econ_account_tx(db, uid, now_iso)
             acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
             wallet = int(acc["wallet"])
@@ -4099,7 +4258,7 @@ async def _handle_repair_fish_rod(target_ctx_or_interaction, ephemeral: bool = F
         (
             f"{r_emo} **{rod['name']}** milik **{user.display_name}** sudah kembali pulih!\n"
             f"🔧 Durability: **{max_dur}/{max_dur}**\n"
-            f"💸 Biaya Repair: **-{format_cash(cost)}**\n"
+            f"💸 Biaya Repair: **-{format_cash(cost)}**" + (f" *(Diskon {sea_w_rep['label']} -{int((1-rep_mult)*100)}%)*" if rep_mult < 1.0 else "") + "\n"
             f"💳 Wallet Sekarang: **{format_cash(int(new_acc['wallet']))}**"
         ),
         color=ECON_COLOR_ACCENT,
@@ -5934,15 +6093,60 @@ async def rep_command(ctx, member: discord.Member = None, *, catatan: str = None
 
 
 WORLD_BOSS_DEFS = [
-    {"name": "Abyssal Leviathan", "emoji": "🐉", "max_hp": 18000, "min_pool": 90000, "max_pool": 130000, "color": 0x0EA5E9},
-    {"name": "Void Kraken", "emoji": "🐙", "max_hp": 24000, "min_pool": 120000, "max_pool": 170000, "color": 0xA855F7},
-    {"name": "Chronos Megalodon", "emoji": "🦈", "max_hp": 30000, "min_pool": 150000, "max_pool": 220000, "color": 0xF43F5E},
+    {
+        "key": "abyssal_leviathan",
+        "name": "Abyssal Leviathan",
+        "tier": "MYTHIC RAID",
+        "emoji": "🐉",
+        "emoji_name": "aether_boss_leviathan",
+        "max_hp": 25000,
+        "min_pool": 250000,
+        "max_pool": 350000,
+        "color": 0x0EA5E9,
+        "desc": "Naga laut abyssal bersisik obsidian-biru safir dengan sirip petir cyan.",
+    },
+    {
+        "key": "void_kraken",
+        "name": "Void Kraken",
+        "tier": "TRANSCENDENT RAID",
+        "emoji": "🐙",
+        "emoji_name": "aether_boss_kraken",
+        "max_hp": 35000,
+        "min_pool": 400000,
+        "max_pool": 550000,
+        "color": 0xA855F7,
+        "desc": "Kraken kosmik ungu-void bertentakel portal dimensi & rune bintang.",
+    },
+    {
+        "key": "chronos_megalodon",
+        "name": "Chronos Megalodon",
+        "tier": "PRIMORDIAL RAID",
+        "emoji": "🦈",
+        "emoji_name": "aether_boss_megalodon",
+        "max_hp": 45000,
+        "min_pool": 600000,
+        "max_pool": 850000,
+        "color": 0xF43F5E,
+        "desc": "Megalodon purba berzirah emas-magma crimson dengan halo jam kuno.",
+    },
 ]
 _ACTIVE_WORLD_BOSSES: dict[int, dict] = {}
+_BOSS_SLOT_FINISHED: set[tuple[int, str, int]] = set()
+_BOSS_SCHEDULE_HOURS_WIB = (13, 20)  # Jam 13:00 (1 siang) & 20:00 (8 malam) WIB
+_BOSS_DURATION_SEC = 1800  # 30 menit
+_BOSS_MAX_ATK_PER_USER = 3
+_BOSS_MAX_ULT_PER_USER = 3
+_BOSS_BURST_COOLDOWN_SEC = 300  # 5 menit setelah 3x serang / 3x ulti
 _BOSS_ROD_BONUS = {
     "basic": 1.0, "carbon": 1.15, "fiberglass": 1.3, "neon": 1.5,
-    "pro": 1.75, "mythic": 2.0, "celestial": 2.3, "quantum": 2.65, "sovereign": 3.0,
+    "pro": 1.75, "mythic": 2.0, "celestial": 2.3, "quantum": 2.65,
+    "sovereign": 3.0, "divine_rod": 3.4, "transcendent_rod": 3.9, "primordial_rod": 4.5,
 }
+
+
+def _now_wib():
+    from datetime import timezone, timedelta
+    return now_utc().astimezone(timezone(timedelta(hours=7)))
 
 
 def _hp_bar(cur: int, mx: int, width: int = 16) -> str:
@@ -5951,9 +6155,60 @@ def _hp_bar(cur: int, mx: int, width: int = 16) -> str:
     return f"`[{'█' * filled}{'░' * (width - filled)}]` **{cur:,}/{mx:,} HP** ({ratio * 100:.1f}%)"
 
 
+
+def _get_boss_artwork_file(boss_key: str):
+    """Cari PNG artwork boss di folder assets/."""
+    import os
+    fname = f"boss_{boss_key}.png"
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for cand in (
+        os.path.join(base_dir, "assets", fname),
+        os.path.join("/data/app", "assets", fname),
+        os.path.join("assets", fname),
+        os.path.join(base_dir, fname),
+    ):
+        if os.path.isfile(cand):
+            return discord.File(cand, filename=fname), f"attachment://{fname}"
+    return None, None
+
+
+def _create_boss_payload(guild_id: int, slot_key: tuple[str, int], channel_id: int) -> dict:
+    tpl = SECURE_RNG.choice(WORLD_BOSS_DEFS)
+    now_ts = _time_mod.time()
+    return {
+        "guild_id": int(guild_id),
+        "channel_id": int(channel_id),
+        "slot_key": slot_key,
+        "key": tpl["key"],
+        "tier": tpl.get("tier", "WORLD RAID"),
+        "desc": tpl.get("desc", ""),
+        "name": tpl["name"],
+        "emoji": tpl["emoji"],
+        "emoji_name": tpl.get("emoji_name", ""),
+        "max_hp": tpl["max_hp"],
+        "hp": tpl["max_hp"],
+        "pool": SECURE_RNG.randint(tpl["min_pool"], tpl["max_pool"]),
+        "color": tpl["color"],
+        "damage": {},
+        "names": {},
+        "atk_uses": {},
+        "ult_uses": {},
+        "atk_reset_at": {},
+        "ult_reset_at": {},
+        "atk_cd": {},
+        "ult_cd": {},
+        "started_at": now_ts,
+        "expires_at": now_ts + _BOSS_DURATION_SEC,
+        "defeated": False,
+        "expired": False,
+        "message_id": None,
+        "lock": asyncio.Lock(),
+    }
+
+
 class BossRaidView(discord.ui.View):
     def __init__(self, channel_id: int):
-        super().__init__(timeout=600)
+        super().__init__(timeout=_BOSS_DURATION_SEC + 60)
         self.channel_id = channel_id
 
     def build_embed(self, boss: dict, last_log: str = "") -> discord.Embed:
@@ -5965,7 +6220,17 @@ class BossRaidView(discord.ui.View):
             top_lines.append(f"`#{idx}` **{discord.utils.escape_markdown(name)}** — `{dmg:,}` DMG")
         lb_text = "\n".join(top_lines) if top_lines else "*Belum ada serangan — jadilah penyerang pertama!*"
 
-        status_line = "✅ **BOSS TELAH DIKALAHKAN!**" if boss["defeated"] else "⚔️ **SERANGAN SEDANG BERLANGSUNG!**"
+        if boss["defeated"]:
+            status_line = "✅ **BOSS TELAH DIKALAHKAN!** *(Event selesai — muncul lagi di jadwal berikutnya)*"
+            color = ECON_COLOR_ACCENT
+        elif boss.get("expired"):
+            status_line = "⏰ **WAKTU HABIS (30 MENIT)!** Boss berhasil kabur — **tidak ada hadiah yang dibagikan.**"
+            color = discord.Color.dark_grey()
+        else:
+            exp_ts = int(boss.get("expires_at", _time_mod.time()))
+            status_line = f"⚔️ **SERANGAN SEDANG BERLANGSUNG!** • Berakhir <t:{exp_ts}:R>"
+            color = boss["color"]
+
         log_block = f"\n\n📜 **Log Terakhir:**\n{last_log}" if last_log else ""
         emb = make_econ_embed(
             f"{boss['emoji']} WORLD BOSS RAID • {boss['name'].upper()}",
@@ -5976,21 +6241,49 @@ class BossRaidView(discord.ui.View):
                 f"🏆 **Top Damage Contributors:**\n{lb_text}"
                 f"{log_block}"
             ),
-            color=ECON_COLOR_ACCENT if boss["defeated"] else boss["color"],
+            color=color,
         )
-        emb.set_footer(text="Cooldown Serang: 6d • Ultimate: 20d • Damage ikut level & tier Joran!")
+        emb.set_footer(text=f"Jadwal: 13:00 & 20:00 WIB (30 menit) • {_BOSS_MAX_ATK_PER_USER}x Serang & {_BOSS_MAX_ULT_PER_USER}x Ulti → CD 5 menit • Kalah = tanpa hadiah")
         return emb
 
     async def _do_attack(self, interaction: discord.Interaction, is_ult: bool):
         boss = _ACTIVE_WORLD_BOSSES.get(self.channel_id)
         if not boss:
-            return await interaction.response.send_message("⛔ Raid boss ini sudah berakhir.", ephemeral=True)
+            return await interaction.response.send_message("⛔ Event World Boss ini sudah berakhir.", ephemeral=True)
 
         async with boss["lock"]:
             if boss["defeated"]:
-                return await interaction.response.send_message("✅ Boss ini sudah dikalahkan!", ephemeral=True)
+                return await interaction.response.send_message("✅ Boss ini sudah dikalahkan! Tunggu jadwal berikutnya (13:00 / 20:00 WIB).", ephemeral=True)
+            if boss.get("expired") or _time_mod.time() >= boss.get("expires_at", 0):
+                boss["expired"] = True
+                for child in self.children:
+                    child.disabled = True
+                _ACTIVE_WORLD_BOSSES.pop(self.channel_id, None)
+                return await interaction.response.edit_message(embed=self.build_embed(boss), view=self)
 
             uid = interaction.user.id
+            now_ts = _time_mod.time()
+            use_key = "ult_uses" if is_ult else "atk_uses"
+            rst_key = "ult_reset_at" if is_ult else "atk_reset_at"
+            max_uses = _BOSS_MAX_ULT_PER_USER if is_ult else _BOSS_MAX_ATK_PER_USER
+            label = "Ultimate" if is_ult else "Serangan"
+
+            reset_at = float(boss[rst_key].get(uid, 0.0))
+            if reset_at > 0 and now_ts >= reset_at:
+                # Reset otomatis setelah cooldown 5 menit selesai -> bisa 3x lagi!
+                boss[use_key][uid] = 0
+                boss[rst_key].pop(uid, None)
+                reset_at = 0.0
+
+            used = int(boss[use_key].get(uid, 0))
+            if used >= max_uses:
+                rem = max(1, int(reset_at - now_ts)) if reset_at > now_ts else _BOSS_BURST_COOLDOWN_SEC
+                mins, secs = divmod(rem, 60)
+                return await interaction.response.send_message(
+                    f"⏳ Kuota **{label}** ({max_uses}×) sedang cooldown! Bisa dipakai **3× lagi** dalam **{mins}m {secs}s** (<t:{int(now_ts + rem)}:R>).",
+                    ephemeral=True,
+                )
+
             now_m = _time_mod.monotonic()
             cd_key = "ult_cd" if is_ult else "atk_cd"
             cd_sec = 20.0 if is_ult else 6.0
@@ -5998,10 +6291,14 @@ class BossRaidView(discord.ui.View):
             if now_m - last_t < cd_sec:
                 rem = max(1, int(cd_sec - (now_m - last_t)))
                 return await interaction.response.send_message(
-                    f"⏳ Tunggu **{rem} detik** sebelum memakai {'Ultimate' if is_ult else 'Serangan'} lagi.",
+                    f"⏳ Tunggu **{rem} detik** sebelum memakai {label} lagi.",
                     ephemeral=True,
                 )
             boss[cd_key][uid] = now_m
+            new_used = used + 1
+            boss[use_key][uid] = new_used
+            if new_used >= max_uses:
+                boss[rst_key][uid] = now_ts + _BOSS_BURST_COOLDOWN_SEC
 
             with get_db() as db:
                 frow = db.execute("SELECT rod_key, skill_level FROM fish_profiles WHERE user_id = ?", (str(uid),)).fetchone()
@@ -6010,52 +6307,90 @@ class BossRaidView(discord.ui.View):
             mult = _BOSS_ROD_BONUS[rod_key] * (1.0 + min(0.8, (skill_lvl - 1) * 0.04))
 
             base = SECURE_RNG.randint(700, 1150) if is_ult else SECURE_RNG.randint(280, 480)
+            boss_w = get_current_sea_weather()
+            boss_w_mult = float(boss_w.get("boss_dmg_mult", 1.0))
+            bond_bonus = False
+            with get_db() as _mdb:
+                _mrow = _mdb.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (str(uid),)).fetchone()
+                if _mrow and int(_mrow["partner_id"]) in boss["damage"]:
+                    bond_bonus = True
+            elixir_bonus = False
+            with get_db() as _edb:
+                if _is_extra_buff_active(_edb, str(uid), "boss_elixir"):
+                    elixir_bonus = True
+            elixir_mult = 1.20 if elixir_bonus else 1.0
+            bond_mult = 1.10 if bond_bonus else 1.0
             is_crit = SECURE_RNG.random() < (0.28 if is_ult else 0.14)
-            dmg = int(round(base * mult * (1.65 if is_crit else 1.0)))
+            dmg = int(round(base * mult * boss_w_mult * bond_mult * elixir_mult * (1.65 if is_crit else 1.0)))
 
             boss["hp"] = max(0, boss["hp"] - dmg)
             boss["damage"][uid] = boss["damage"].get(uid, 0) + dmg
             boss["names"][uid] = interaction.user.display_name
             with get_db_immediate() as _bdb:
                 add_season_xp(uid, 25, db=_bdb)
+                record_season_boss_hit(_bdb, uid, dmg, now_utc().isoformat())
                 if interaction.guild is not None:
                     crow = _bdb.execute("SELECT clan_id FROM clan_members WHERE user_id = ? AND guild_id = ?", (str(uid), str(interaction.guild.id))).fetchone()
                     if crow:
                         _bdb.execute("UPDATE clans SET total_boss_dmg = total_boss_dmg + ? WHERE id = ?", (dmg, int(crow["clan_id"])))
 
-            crit_txt = " 💥 **CRITICAL!**" if is_crit else ""
+            crit_txt = (" 💥 **CRITICAL!**" if is_crit else "") + (f" 🩸 *(Blood Moon +{int((boss_w_mult-1)*100)}%)*" if boss_w_mult > 1.0 else "") + (" 💞 *(Bond Bonus +10%)*" if bond_bonus else "") + (" 🧪 *(Elixir +20%)*" if elixir_bonus else "")
             act_txt = "🔮 Ultimate" if is_ult else "⚔️ Serangan"
-            last_log = f"**{interaction.user.display_name}** melancarkan {act_txt} sebesar **{dmg:,} DMG**{crit_txt}"
+            sisa_atk = max(0, _BOSS_MAX_ATK_PER_USER - boss["atk_uses"].get(uid, 0))
+            sisa_ult = max(0, _BOSS_MAX_ULT_PER_USER - boss["ult_uses"].get(uid, 0))
+            cd_note = ""
+            if sisa_atk == 0 and boss["atk_reset_at"].get(uid, 0) > now_ts:
+                cd_note += f" • CD Serang <t:{int(boss['atk_reset_at'][uid])}:R>"
+            if sisa_ult == 0 and boss["ult_reset_at"].get(uid, 0) > now_ts:
+                cd_note += f" • CD Ulti <t:{int(boss['ult_reset_at'][uid])}:R>"
+            last_log = (
+                f"**{interaction.user.display_name}** melancarkan {act_txt} sebesar **{dmg:,} DMG**{crit_txt}\n"
+                f"*(Sisa kuota: {sisa_atk}/{_BOSS_MAX_ATK_PER_USER} Serang • {sisa_ult}/{_BOSS_MAX_ULT_PER_USER} Ulti{cd_note})*"
+            )
 
             if boss["hp"] <= 0:
                 boss["defeated"] = True
                 for child in self.children:
                     child.disabled = True
+                # Tandai slot selesai -> TIDAK akan respawn sampai jadwal berikutnya!
+                if boss.get("slot_key"):
+                    _BOSS_SLOT_FINISHED.add((boss["guild_id"], boss["slot_key"][0], boss["slot_key"][1]))
+
                 total_dmg = max(1, sum(boss["damage"].values()))
                 now_iso = now_utc().isoformat()
                 gid = str(interaction.guild.id) if interaction.guild else None
 
-                # Award proportional cash + rare fish loot to MVP
                 sorted_dmg = sorted(boss["damage"].items(), key=lambda x: x[1], reverse=True)
                 mvp_id = sorted_dmg[0][0]
                 rare_pool = [{"key": k, **v} for k, v in FISH_SPECIES.items() if v.get("rarity") in ("rare", "epic", "mythic")]
                 mvp_fish = SECURE_RNG.choice(rare_pool) if rare_pool else None
 
+                # Pembagian adil: 20% rata untuk semua peserta + 80% proporsional damage
+                n_fighters = max(1, len(sorted_dmg))
+                base_pool = int(boss["pool"] * 0.20)
+                dmg_pool = max(0, int(boss["pool"]) - base_pool)
+                base_each = max(1000, base_pool // n_fighters)
+
                 reward_lines = []
                 with get_db_immediate() as db:
+                    record_season_boss_kill(db, [p_uid for p_uid, _ in sorted_dmg], mvp_id, now_iso)
+                    _lh_un, _lh_lbl, _lh_bon = try_unlock_secret_achievement(db, uid, "secret_boss_lasthit", now_iso)
                     for p_uid, p_dmg in sorted_dmg:
-                        share = min(80000, max(1000, int(round(boss["pool"] * (p_dmg / total_dmg)))))
+                        pct = p_dmg / total_dmg
+                        share = max(5000, base_each + int(round(dmg_pool * pct)))
                         _ensure_econ_account_tx(db, str(p_uid), now_iso)
                         db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (share, now_iso, str(p_uid)))
                         acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (str(p_uid),)).fetchone()
                         _log_econ_tx(
                             db, str(p_uid), "boss_raid", share,
                             int(acc_r["wallet"]), int(acc_r["bank"]),
-                            f"World Boss {boss['name']}", guild_id=gid, timestamp=now_iso,
+                            f"World Boss {boss['name']} ({pct*100:.1f}% DMG)", guild_id=gid, timestamp=now_iso,
                         )
-                        if len(reward_lines) < 5:
+                        if len(reward_lines) < 10:
                             pname = boss["names"].get(p_uid, f"User #{p_uid}")
-                            reward_lines.append(f"• **{discord.utils.escape_markdown(pname)}**: +{format_cash(share)}")
+                            reward_lines.append(f"• **{discord.utils.escape_markdown(pname)}** (`{pct*100:.1f}%`): +{format_cash(share)}")
+                    if len(sorted_dmg) > 10:
+                        reward_lines.append(f"*...dan {len(sorted_dmg) - 10} peserta lainnya sudah menerima bagian otomatis.*")
                     if mvp_fish:
                         db.execute(
                             """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
@@ -6066,6 +6401,8 @@ class BossRaidView(discord.ui.View):
 
                 mvp_name = boss["names"].get(mvp_id, f"User #{mvp_id}")
                 loot_line = f"\n🎁 **MVP Bonus ({mvp_name})**: {mvp_fish['emoji']} **{mvp_fish['name']}**!" if mvp_fish else ""
+                if locals().get("_lh_un"):
+                    loot_line += f"\n🏅 **MEDALI RAHASIA ({interaction.user.display_name})**: `{_lh_lbl}` (+{format_cash(_lh_bon)})!"
                 last_log += "\n\n🎉 **HADIAH DIBAGIKAN:**\n" + "\n".join(reward_lines) + loot_line
                 _ACTIVE_WORLD_BOSSES.pop(self.channel_id, None)
 
@@ -6083,39 +6420,187 @@ class BossRaidView(discord.ui.View):
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         boss = _ACTIVE_WORLD_BOSSES.get(self.channel_id)
         if not boss:
-            return await interaction.response.send_message("⛔ Raid boss ini sudah selesai.", ephemeral=True)
+            return await interaction.response.send_message("⛔ Event World Boss ini sudah selesai.", ephemeral=True)
         await interaction.response.edit_message(embed=self.build_embed(boss), view=self)
 
 
-@bot.command(name="boss", aliases=["raid", "worldboss"])
+def _pick_boss_channel(guild: discord.Guild):
+    """Pilih channel pengumuman boss di server (prioritas update_channel / general / text pertama)."""
+    try:
+        with get_db() as db:
+            row = db.execute("SELECT update_channel_id FROM guild_settings WHERE guild_id = ?", (str(guild.id),)).fetchone()
+            if row and row["update_channel_id"]:
+                ch = guild.get_channel(int(row["update_channel_id"]))
+                if isinstance(ch, discord.TextChannel) and ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
+                    return ch
+    except Exception:
+        pass
+    for pref in ("boss", "world-boss", "event", "pengumuman", "announcement", "general", "chat"):
+        for ch in guild.text_channels:
+            if pref in ch.name.lower() and ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
+                return ch
+    for ch in guild.text_channels:
+        if ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
+            return ch
+    return None
+
+
+@tasks.loop(seconds=30)
+async def _world_boss_scheduler():
+    now_wib = _now_wib()
+    now_ts = _time_mod.time()
+    date_str = now_wib.strftime("%Y-%m-%d")
+
+    # 1) Tutup event boss yang sudah melewati 30 menit
+    for cid, boss in list(_ACTIVE_WORLD_BOSSES.items()):
+        if not boss.get("defeated") and now_ts >= boss.get("expires_at", 0):
+            boss["expired"] = True
+            if boss.get("slot_key"):
+                _BOSS_SLOT_FINISHED.add((boss["guild_id"], boss["slot_key"][0], boss["slot_key"][1]))
+            _ACTIVE_WORLD_BOSSES.pop(cid, None)
+            ch = bot.get_channel(cid)
+            if ch and boss.get("message_id"):
+                try:
+                    msg = await ch.fetch_message(int(boss["message_id"]))
+                    v = BossRaidView(cid)
+                    for item in v.children:
+                        item.disabled = True
+                    await msg.edit(embed=v.build_embed(boss), view=v)
+                except Exception:
+                    pass
+
+    # 1b) Cek Event Golden Hour Mendadak (1x sehari 15 menit, harga jual ikan 2x!)
+    gh = get_golden_hour_info()
+    if gh["active"]:
+        for guild in list(bot.guilds):
+            gh_key = (guild.id, gh["date_str"])
+            if gh_key in _GOLDEN_HOUR_ANNOUNCED:
+                continue
+            try:
+                if is_server_blacklisted(guild.id):
+                    continue
+                try:
+                    from trial_access import is_guild_access_locked
+                    if is_guild_access_locked(guild.id, bot):
+                        continue
+                except Exception:
+                    pass
+                ch = _pick_boss_channel(guild)
+                if ch is None:
+                    continue
+                _GOLDEN_HOUR_ANNOUNCED.add(gh_key)
+                gh_emb = make_econ_embed(
+                    "✨ GOLDEN HOUR TELAH DIMULAI! (15 MENIT)",
+                    (
+                        "Harga jual semua ikan di `!sellfish` **NAIK 2× LIPAT**!\n"
+                        f"⏱️ Berakhir: <t:{gh['end_ts']}:R>\n\n"
+                        "Buruan jual hasil pancinganmu sebelum waktu habis!"
+                    ),
+                    color=0xFACC15,
+                )
+                await ch.send(content="✨ **EVENT MENDADAK: Golden Hour dimulai!** Harga jual ikan **2× lipat**!", embed=gh_emb)
+            except Exception:
+                continue
+
+    # 1c) Invasi Bajak Laut otomatis 1x per slot 4 jam (11:00, 15:00, 19:00, 23:00 WIB)
+    if now_wib.hour in (11, 15, 19, 23) and now_wib.minute < 10:
+        _raid_slot = (date_str, now_wib.hour)
+        for guild in list(bot.guilds):
+            _rk = (guild.id, _raid_slot)
+            if _rk in globals().setdefault("_PIRATE_SLOT_DONE", set()):
+                continue
+            try:
+                if is_server_blacklisted(guild.id):
+                    continue
+                try:
+                    from trial_access import is_guild_access_locked
+                    if is_guild_access_locked(guild.id, bot):
+                        continue
+                except Exception:
+                    pass
+                ch = _pick_boss_channel(guild)
+                if ch is None or ch.id in _ACTIVE_PIRATE_RAIDS:
+                    continue
+                _PIRATE_SLOT_DONE.add(_rk)
+                _pr = {"hp": _PIRATE_RAID_MAX_HP, "expires_at": now_ts + _PIRATE_RAID_DURATION, "hits": {}, "cds": {}, "damage": {}, "names": {}, "defeated": False, "expired": False}
+                _ACTIVE_PIRATE_RAIDS[ch.id] = _pr
+                _pv = PirateRaidView(ch.id)
+                await ch.send(content="🏴‍☠️ **PERINGATAN! Invasi Bajak Laut muncul!** Bertahan dalam 10 menit!", embed=_pv.build_embed(_pr), view=_pv)
+            except Exception:
+                continue
+
+    # 2) Cek jadwal 13:00 (1 siang) & 20:00 (8 malam) WIB (window 30 menit)
+    if now_wib.hour not in _BOSS_SCHEDULE_HOURS_WIB or now_wib.minute >= 30:
+        return
+    slot_key = (date_str, now_wib.hour)
+
+    for guild in list(bot.guilds):
+        try:
+            if is_server_blacklisted(guild.id):
+                continue
+            try:
+                from trial_access import is_guild_access_locked
+                if is_guild_access_locked(guild.id, bot):
+                    continue
+            except Exception:
+                pass
+            full_slot = (guild.id, date_str, now_wib.hour)
+            if full_slot in _BOSS_SLOT_FINISHED:
+                continue
+            # Cek apakah sudah ada boss aktif di guild ini untuk slot ini
+            if any(b.get("guild_id") == guild.id and b.get("slot_key") == slot_key for b in _ACTIVE_WORLD_BOSSES.values()):
+                continue
+            ch = _pick_boss_channel(guild)
+            if ch is None:
+                continue
+            boss = _create_boss_payload(guild.id, slot_key, ch.id)
+            _ACTIVE_WORLD_BOSSES[ch.id] = boss
+            view = BossRaidView(ch.id)
+            emb = view.build_embed(boss)
+            b_file, b_url = _get_boss_artwork_file(boss["key"])
+            if b_url:
+                emb.set_image(url=b_url)
+            send_kw = {"content": f"🚨 **PERINGATAN! {boss['emoji']} World Boss `{boss['name']}` Telah Muncul!** (Durasi 30 menit — langsung serang!)", "embed": emb, "view": view}
+            if b_file is not None:
+                send_kw["file"] = b_file
+            msg = await ch.send(**send_kw)
+            boss["message_id"] = msg.id
+        except Exception:
+            continue
+
+
+@_world_boss_scheduler.before_loop
+async def _before_boss_scheduler():
+    await bot.wait_until_ready()
+
+
+@bot.listen("on_ready")
+async def _start_world_boss_scheduler():
+    if not _world_boss_scheduler.is_running():
+        _world_boss_scheduler.start()
+
+
+@bot.command(name="boss", aliases=["raid", "worldboss"], hidden=True)
+@is_developer()
 async def boss_command(ctx):
-    """Panggil atau ikuti World Boss Raid Laut co-op di channel ini: !boss"""
+    """[Developer Only] Trigger manual World Boss (event normal berjalan otomatis 13:00 & 20:00 WIB)."""
     if ctx.guild is None:
-        return await send_econ_error(ctx, "World Boss Raid hanya bisa dimainkan di server.")
-
+        return await send_econ_error(ctx, "World Boss Raid hanya bisa dijalankan di server.")
     cid = ctx.channel.id
-    boss = _ACTIVE_WORLD_BOSSES.get(cid)
-    if not boss or boss.get("defeated"):
-        tpl = SECURE_RNG.choice(WORLD_BOSS_DEFS)
-        boss = {
-            "name": tpl["name"],
-            "emoji": tpl["emoji"],
-            "max_hp": tpl["max_hp"],
-            "hp": tpl["max_hp"],
-            "pool": SECURE_RNG.randint(tpl["min_pool"], tpl["max_pool"]),
-            "color": tpl["color"],
-            "damage": {},
-            "names": {},
-            "atk_cd": {},
-            "ult_cd": {},
-            "defeated": False,
-            "lock": asyncio.Lock(),
-        }
-        _ACTIVE_WORLD_BOSSES[cid] = boss
-
+    now_wib = _now_wib()
+    slot_key = (now_wib.strftime("%Y-%m-%d"), now_wib.hour)
+    boss = _create_boss_payload(ctx.guild.id, slot_key, cid)
+    _ACTIVE_WORLD_BOSSES[cid] = boss
     view = BossRaidView(cid)
-    await ctx.send(embed=view.build_embed(boss), view=view)
-
+    emb = view.build_embed(boss)
+    b_file, b_url = _get_boss_artwork_file(boss["key"])
+    if b_url:
+        emb.set_image(url=b_url)
+    send_kw = {"content": f"🚨 **PERINGATAN! {boss['emoji']} World Boss `{boss['name']}` Telah Muncul!** (Durasi 30 menit — langsung serang!)", "embed": emb, "view": view}
+    if b_file is not None:
+        send_kw["file"] = b_file
+    msg = await ctx.send(**send_kw)
+    boss["message_id"] = msg.id
 
 @bot.group(name="turnamen", aliases=["tournament"], invoke_without_command=True)
 async def turnamen_group(ctx):
@@ -6671,3 +7156,789 @@ async def stock_limit_cancel(ctx, order_id: int):
     if cur.rowcount <= 0:
         return await send_econ_error(ctx, f"Order `#{order_id}` tidak ditemukan atau bukan milikmu.")
     await ctx.send(embed=make_econ_embed("✖️ ORDER LIMIT DIBATALKAN", f"Order `#{order_id}` berhasil dihapus.", ECON_COLOR_DARK))
+
+
+# =========================================
+# FISHING CODEX, CUACA LAUT & SEASON LB
+# =========================================
+
+def _make_progress_bar(pct: float, width: int = 12) -> str:
+    filled = max(0, min(width, int(round((pct / 100.0) * width))))
+    return "█" * filled + "░" * (width - filled)
+
+
+@bot.command(name="codex", aliases=["dex", "fishdex", "koleksiikan"])
+async def fish_codex_command(ctx, member: discord.Member = None):
+    """Lihat koleksi permanen Fishing Codex (X/58 spesies) dan bonus harga jual."""
+    target = member or ctx.author
+    stats = get_fish_codex_stats(target.id)
+    caught = stats["caught_keys"]
+    pct = stats["pct"]
+    bar = _make_progress_bar(pct, 14)
+
+    tier_order = [
+        ("common", "⚪ Common"),
+        ("uncommon", "🟢 Uncommon"),
+        ("rare", "🔵 Rare"),
+        ("epic", "🟣 Epic"),
+        ("mythic", "🟡 Mythic"),
+        ("legendary", "🟠 Legendary"),
+        ("divine", "✨ Divine"),
+        ("transcendent", "🌌 Transcendent"),
+        ("primordial", "🔥 Primordial"),
+        ("secret", "❓ Secret"),
+        ("trash", "🗑️ Trash"),
+    ]
+    tier_lines = []
+    for rk, label in tier_order:
+        sp_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") == rk]
+        if not sp_keys:
+            continue
+        got = sum(1 for k in sp_keys if k in caught)
+        mark = " ✅" if got == len(sp_keys) else ""
+        tier_lines.append(f"{label}: **`{got}/{len(sp_keys)}`**{mark}")
+
+    bonus_line = (
+        f"🏅 Gelar Aktif: **`{stats['title']}`** • Bonus Jual Ikan: **+{stats['bonus_pct']}%**"
+        if stats["title"]
+        else "🏅 Gelar Aktif: *(Belum terbuka — capai **25%** untuk +5% bonus jual)*"
+    )
+    next_line = (
+        f"\n🎯 Milestone Berikutnya: **{stats['next_milestone'][0]}%** → +{stats['next_milestone'][1]}% Bonus Jual (`{stats['next_milestone'][2]}`)"
+        if stats["next_milestone"]
+        else "\n👑 **CODEX LENGKAP 100%!** Kamu telah menaklukkan seluruh samudra!"
+    )
+
+    embed = make_econ_embed(
+        f"📖 FISHING CODEX • {target.display_name}",
+        (
+            f"`[{bar}]` **{stats['count']}/{stats['total']}** spesies (**{pct:.1f}%**)\n"
+            f"{bonus_line}{next_line}\n\n"
+            + "\n".join(tier_lines)
+        ),
+        color=ECON_COLOR_PRIMARY,
+    )
+    embed.set_footer(text="Setiap ikan baru yang kamu pancing otomatis tercatat permanen di Codex!")
+    class _CodexQuickView(discord.ui.View):
+        def __init__(self, owner_id: int):
+            super().__init__(timeout=90)
+            self.owner_id = owner_id
+        @discord.ui.button(label="Mancing", emoji="🎣", style=discord.ButtonStyle.primary)
+        async def go_fish(self, interaction: discord.Interaction, button: discord.ui.Button):
+            if interaction.user.id != self.owner_id:
+                return await interaction.response.send_message("ℹ️ Ketik `!fish` sendiri ya.", ephemeral=True)
+            await _execute_fish_cast(interaction, is_button=True)
+        @discord.ui.button(label="Jual Ikan", emoji="🛍️", style=discord.ButtonStyle.success)
+        async def go_sell(self, interaction: discord.Interaction, button: discord.ui.Button):
+            if interaction.user.id != self.owner_id:
+                return await interaction.response.send_message("ℹ️ Ketik `!sellfish` sendiri ya.", ephemeral=True)
+            await _handle_sell_fish_to_shop(interaction, ephemeral=True)
+        @discord.ui.button(label="Cuaca Laut", emoji="🌊", style=discord.ButtonStyle.secondary)
+        async def go_weather(self, interaction: discord.Interaction, button: discord.ui.Button):
+            cw = get_current_sea_weather()
+            await interaction.response.send_message(f"🌊 **{cw['label']}** — {cw['desc']}", ephemeral=True)
+    await ctx.send(embed=embed, view=_CodexQuickView(ctx.author.id))
+
+
+@bot.command(name="cuaca", aliases=["weather", "cuacalaut"])
+async def sea_weather_command(ctx):
+    """Cek kondisi Cuaca Laut saat ini, buff aktif, dan jadwal rotasi berikutnya."""
+    cur = get_current_sea_weather()
+    rem_sec = int(cur.get("remaining_seconds", 60))
+    next_ts = int(now_utc().timestamp()) + rem_sec
+
+    buff_lines = [
+        f"• Drop Epic: **`x{float(cur.get('epic_mult', 1.0)):.2f}`**",
+        f"• Drop Mythic: **`x{float(cur.get('mythic_mult', 1.0)):.2f}`**",
+        f"• Nilai Jual Ikan: **`x{float(cur.get('sell_mult', 1.0)):.2f}`**",
+        f"• XP Mancing: **`x{float(cur.get('xp_mult', 1.0)):.2f}`**",
+        f"• Biaya Repair Joran: **`x{float(cur.get('repair_mult', 1.0)):.2f}`**" + (" *(Diskon 50%!)*" if float(cur.get('repair_mult', 1.0)) < 1.0 else ""),
+        f"• DMG World Boss: **`x{float(cur.get('boss_dmg_mult', 1.0)):.2f}`**",
+    ]
+    all_modes = "\n".join(f"**{m['label']}** — {m['desc']}" for m in SEA_WEATHER_MODES.values())
+
+    embed = make_econ_embed(
+        f"🌊 CUACA LAUT: {cur['label']}",
+        (
+            f"{cur['desc']}\n"
+            f"⏱️ Berganti otomatis: <t:{next_ts}:R>\n\n"
+            f"**📊 Pengaruh Aktif Saat Ini:**\n" + "\n".join(buff_lines) + "\n\n"
+            f"**🔄 Daftar Rotasi Cuaca (Tiap 2 Jam):**\n{all_modes}"
+        ),
+        color=0x0EA5E9,
+    )
+    class _WeatherQuickView(discord.ui.View):
+        def __init__(self, owner_id: int):
+            super().__init__(timeout=90)
+            self.owner_id = owner_id
+        @discord.ui.button(label="Mancing Sekarang", emoji="🎣", style=discord.ButtonStyle.primary)
+        async def go_fish(self, interaction: discord.Interaction, button: discord.ui.Button):
+            await _execute_fish_cast(interaction, is_button=True)
+        @discord.ui.button(label="Golden Hour", emoji="✨", style=discord.ButtonStyle.success)
+        async def go_gh(self, interaction: discord.Interaction, button: discord.ui.Button):
+            gh = get_golden_hour_info()
+            if gh["active"]:
+                msg = f"🟢 **Golden Hour AKTIF!** Jual ikan **2× lipat**, berakhir <t:{gh['end_ts']}:R>."
+            elif int(now_utc().timestamp()) < gh["start_ts"]:
+                msg = "🟡 Golden Hour hari ini belum dimulai (muncul acak 15 menit)."
+            else:
+                msg = "🔴 Golden Hour hari ini sudah selesai. Tunggu besok!"
+            await interaction.response.send_message(msg, ephemeral=True)
+        @discord.ui.button(label="Repair Joran", emoji="🔧", style=discord.ButtonStyle.secondary)
+        async def go_rep(self, interaction: discord.Interaction, button: discord.ui.Button):
+            await _handle_repair_fish_rod(interaction, ephemeral=True)
+    await ctx.send(embed=embed, view=_WeatherQuickView(ctx.author.id))
+
+
+class SeasonRewardClaimView(discord.ui.View):
+    def __init__(self, prev_season: str):
+        super().__init__(timeout=120)
+        self.prev_season = prev_season
+
+    @discord.ui.button(label="Cek Codex", emoji="📖", style=discord.ButtonStyle.primary)
+    async def check_codex_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cs = get_fish_codex_stats(interaction.user.id)
+        t_txt = f" • Gelar `{cs['title']}` (+{cs['bonus_pct']}%)" if cs.get("title") else ""
+        await interaction.response.send_message(f"📖 Codex kamu: **{cs['count']}/{cs['total']}** spesies ({cs['pct']:.1f}%){t_txt}", ephemeral=True)
+
+    @discord.ui.button(label="Klaim Hadiah Musim Lalu", emoji="🎁", style=discord.ButtonStyle.success)
+    async def claim_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        uid = str(interaction.user.id)
+        now_iso = now_utc().isoformat()
+        gid = str(interaction.guild.id) if interaction.guild else None
+        claimed_msgs = []
+        total_gain = 0
+
+        with get_db_immediate() as db:
+            for cat, cat_label in (("boss", "World Boss DMG"), ("codex", "Kolektor Ikan"), ("aeth", "Sultan AETH")):
+                top3 = get_season_top_rows(db, cat, season_key=self.prev_season, limit=3)
+                rank = None
+                for idx, row in enumerate(top3, 1):
+                    if str(row["user_id"]) == uid:
+                        rank = idx
+                        break
+                if rank is None:
+                    continue
+                already = db.execute(
+                    "SELECT 1 FROM season_reward_claims WHERE season_key = ? AND user_id = ? AND category = ?",
+                    (self.prev_season, uid, cat),
+                ).fetchone()
+                if already:
+                    continue
+                amt = int(SEASON_TOP3_REWARDS.get(rank, 0))
+                if amt <= 0:
+                    continue
+                _ensure_econ_account_tx(db, uid, now_iso)
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (amt, now_iso, uid))
+                acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(
+                    db, uid, "season_reward", amt,
+                    int(acc_r["wallet"]), int(acc_r["bank"]),
+                    f"Hadiah Top #{rank} {cat_label} Musim {self.prev_season}",
+                    guild_id=gid, timestamp=now_iso,
+                )
+                db.execute(
+                    "INSERT INTO season_reward_claims (season_key, user_id, category, rank, amount, claimed_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (self.prev_season, uid, cat, rank, amt, now_iso),
+                )
+                total_gain += amt
+                title = SEASON_TITLES.get(cat, {}).get(rank, "")
+                claimed_msgs.append(f"• Top **#{rank}** {cat_label} (`{title}`): **+{format_cash(amt)}**")
+
+        if total_gain <= 0:
+            return await interaction.response.send_message(
+                f"ℹ️ Kamu tidak memiliki hadiah **Top 3 Musim `{self.prev_season}`** yang belum diklaim.",
+                ephemeral=True,
+            )
+        await interaction.response.send_message(
+            f"🎉 **SELAMAT!** Kamu berhasil mengklaim hadiah **Musim `{self.prev_season}`**:\n"
+            + "\n".join(claimed_msgs)
+            + f"\n\n💰 Total diterima: **+{format_cash(total_gain)}**",
+            ephemeral=True,
+        )
+
+
+def _format_season_lb_block(bot_obj, rows: list[dict], unit_fn) -> str:
+    if not rows:
+        return "*Belum ada data di musim ini.*"
+    medals = ("🥇", "🥈", "🥉", "4️⃣", "5️⃣")
+    lines = []
+    for idx, r in enumerate(rows[:5]):
+        u_id = int(r["user_id"])
+        u_obj = bot_obj.get_user(u_id)
+        name = discord.utils.escape_markdown(u_obj.display_name) if u_obj else f"User #{u_id}"
+        lines.append(f"{medals[idx]} **{name}** — {unit_fn(r)}")
+    return "\n".join(lines)
+
+
+@bot.command(name="seasonlb", aliases=["lbmusim", "topmusim", "topboss", "claimseason"])
+async def season_leaderboard_command(ctx):
+    """Lihat Leaderboard Musiman Top 3 (Boss DMG, Codex, Sultan AETH) & klaim hadiah."""
+    skey = get_current_season_key()
+    prev_skey = get_previous_season_key()
+    now_jkt = now_utc().astimezone(JAKARTA)
+    if now_jkt.month == 12:
+        next_month = now_jkt.replace(year=now_jkt.year + 1, month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    else:
+        next_month = now_jkt.replace(month=now_jkt.month + 1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    reset_ts = int(next_month.timestamp())
+
+    with get_db() as db:
+        boss_rows = get_season_top_rows(db, "boss", season_key=skey, limit=5)
+        codex_rows = get_season_top_rows(db, "codex", season_key=skey, limit=5)
+        aeth_rows = get_season_top_rows(db, "aeth", season_key=skey, limit=5)
+        my_titles = get_user_season_titles(ctx.author.id, db=db)
+
+    title_line = " • ".join(f"`{t}`" for t in my_titles) if my_titles else "*Belum ada gelar Top 3 aktif.*"
+    embed = make_econ_embed(
+        f"🏆 LEADERBOARD MUSIMAN • {skey}",
+        (
+            f"Reset musim otomatis: <t:{reset_ts}:R>\n"
+            f"🏅 Gelar Kamu: {title_line}\n"
+            f"🎁 **Hadiah Top 3 (Tiap Kategori):** 🥇 `{format_cash(250000)}` • 🥈 `{format_cash(150000)}` • 🥉 `{format_cash(75000)}`"
+        ),
+        color=0xF59E0B,
+    )
+    embed.add_field(
+        name="⚔️ Total Damage World Boss",
+        value=_format_season_lb_block(bot, boss_rows, lambda r: f"**{int(r['score']):,} DMG** (`{int(r.get('kills_joined',0))}x` kill)"),
+        inline=False,
+    )
+    embed.add_field(
+        name="📖 Kolektor Ikan (Codex)",
+        value=_format_season_lb_block(bot, codex_rows, lambda r: f"**{int(r['score'])}/{len(FISH_SPECIES)}** spesies"),
+        inline=False,
+    )
+    embed.add_field(
+        name="💎 Sultan AETH (Wallet + Bank)",
+        value=_format_season_lb_block(bot, aeth_rows, lambda r: f"**{format_cash(int(r['score']))}**"),
+        inline=False,
+    )
+    embed.set_footer(text=f"Musim sebelumnya: {prev_skey} • Klik tombol di bawah untuk klaim hadiah jika kamu Top 3!")
+    await ctx.send(embed=embed, view=SeasonRewardClaimView(prev_skey))
+
+
+@bot.command(name="goldenhour", aliases=["gh"])
+async def golden_hour_command(ctx):
+    """Cek status event mendadak Golden Hour (harga jual ikan 2x lipat)."""
+    gh = get_golden_hour_info()
+    if gh["active"]:
+        desc = (
+            "🟢 **SEDANG BERLANGSUNG!**\n"
+            f"Harga jual ikan di `!sellfish` saat ini **2× LIPAT**.\n"
+            f"⏱️ Berakhir: <t:{gh['end_ts']}:R>"
+        )
+        color = 0xFACC15
+    elif int(now_utc().timestamp()) < gh["start_ts"]:
+        desc = (
+            "🟡 **Hari ini belum dimulai.**\n"
+            "Golden Hour muncul mendadak 1× sehari selama **15 menit** (harga jual ikan **2×**).\n"
+            "Pantau notifikasi bot di channel game!"
+        )
+        color = ECON_COLOR_PRIMARY
+    else:
+        desc = (
+            "🔴 **Golden Hour hari ini sudah selesai.**\n"
+            "Tunggu jadwal acak berikutnya besok!"
+        )
+        color = ECON_COLOR_DARK
+    await ctx.send(embed=make_econ_embed("✨ EVENT GOLDEN HOUR", desc, color=color))
+
+
+# =========================================
+# CRAFTING, CRATE (SINK), SECRET BADGES & PIRATE RAID
+# =========================================
+
+def _consume_fish_by_rarities(db, uid: str, rarities: tuple[str, ...], need: int) -> bool:
+    """Konsumsi `need` ekor ikan dari tas user berdasarkan rarity yang cocok."""
+    rows = db.execute("SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0", (uid,)).fetchall()
+    matching = []
+    total_have = 0
+    for r in rows:
+        meta = FISH_SPECIES.get(r["fish_key"])
+        if meta and meta.get("rarity") in rarities:
+            q = int(r["qty"])
+            matching.append((r["fish_key"], q))
+            total_have += q
+    if total_have < need:
+        return False
+    rem = need
+    for fk, q in matching:
+        if rem <= 0:
+            break
+        take = min(q, rem)
+        if q - take <= 0:
+            db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fk))
+        else:
+            db.execute("UPDATE fish_inventory SET qty = qty - ? WHERE user_id = ? AND fish_key = ?", (take, uid, fk))
+        rem -= take
+    return True
+
+
+_CRAFT_RECIPES = {
+    "neon": {
+        "label": "2x Umpan Neon",
+        "rarities": ("common", "uncommon"),
+        "need_qty": 5,
+        "rar_label": "Common/Uncommon",
+        "fee": 3500,
+    },
+    "mythic": {
+        "label": "1x Umpan Mythic",
+        "rarities": ("rare",),
+        "need_qty": 3,
+        "rar_label": "Rare",
+        "fee": 12000,
+    },
+    "repair": {
+        "label": "Repair Penuh Instan",
+        "rarities": ("trash", "common"),
+        "need_qty": 4,
+        "rar_label": "Trash/Common",
+        "fee": 2500,
+    },
+}
+
+
+class CraftView(discord.ui.View):
+    def __init__(self, owner_id: int):
+        super().__init__(timeout=90)
+        self.owner_id = owner_id
+
+    async def _do_craft(self, interaction: discord.Interaction, key: str):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("ℹ️ Ketik `!craft` sendiri untuk membuka meja alkimia.", ephemeral=True)
+        rec = _CRAFT_RECIPES[key]
+        uid = str(interaction.user.id)
+        now_iso = now_utc().isoformat()
+        gid = str(interaction.guild.id) if interaction.guild else None
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                _ensure_econ_account_tx(db, uid, now_iso)
+                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                if int(acc["wallet"]) < rec["fee"]:
+                    return await interaction.response.send_message(f"💸 Wallet kurang! Butuh **{format_cash(rec['fee'])}**.", ephemeral=True)
+                if not _consume_fish_by_rarities(db, uid, rec["rarities"], rec["need_qty"]):
+                    return await interaction.response.send_message(f"🐟 Bahan kurang! Butuh **{rec['need_qty']} ekor** ikan **{rec['rar_label']}** di tas (`!fish bag`).", ephemeral=True)
+                db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (rec["fee"], now_iso, uid))
+                new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(db, uid, "fish_craft", -rec["fee"], int(new_acc["wallet"]), int(new_acc["bank"]), f"Craft {rec['label']}", guild_id=gid, timestamp=now_iso)
+                if key == "neon":
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, 'bait_neon', 2, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET bait_key='bait_neon', bait_uses=CASE WHEN fish_shop_buffs.bait_key='bait_neon' THEN fish_shop_buffs.bait_uses+2 ELSE 2 END, updated_at=excluded.updated_at""",
+                        (uid, now_iso),
+                    )
+                elif key == "mythic":
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, 'bait_mythic', 1, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET bait_key='bait_mythic', bait_uses=CASE WHEN fish_shop_buffs.bait_key='bait_mythic' THEN fish_shop_buffs.bait_uses+1 ELSE 1 END, updated_at=excluded.updated_at""",
+                        (uid, now_iso),
+                    )
+                elif key == "repair":
+                    prof = _get_or_create_fish_profile(db, uid, now_iso)
+                    rk = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+                    db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (int(FISH_RODS[rk]["max_durability"]), now_iso, uid))
+        await interaction.response.send_message(
+            f"⚗️ **BERHASIL CRAFT {rec['label']}!** *(Terpakai: {rec['need_qty']}x {rec['rar_label']} + {format_cash(rec['fee'])})*",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Umpan Neon ×2", emoji="🪱", style=discord.ButtonStyle.primary)
+    async def craft_neon(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._do_craft(interaction, "neon")
+
+    @discord.ui.button(label="Umpan Mythic ×1", emoji="✨", style=discord.ButtonStyle.success)
+    async def craft_mythic(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._do_craft(interaction, "mythic")
+
+    @discord.ui.button(label="Repair Full Instan", emoji="🔧", style=discord.ButtonStyle.secondary)
+    async def craft_repair(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._do_craft(interaction, "repair")
+
+
+@bot.command(name="craft", aliases=["alkimia", "racik"])
+async def fish_craft_command(ctx):
+    """Daur ulang ikan rendah jadi Umpan Langka & Repair Instan (anti-inflasi)."""
+    desc = (
+        "Olahan hasil pancingan supaya semua tier ikan tetap berguna:\n\n"
+        "• **2× Umpan Neon** — `5` ikan Common/Uncommon + `3.500 AETH`\n"
+        "• **1× Umpan Mythic** — `3` ikan Rare + `12.000 AETH`\n"
+        "• **Repair Full Instan** — `4` ikan Trash/Common + `2.500 AETH`"
+    )
+    await ctx.send(embed=make_econ_embed("⚗️ ALKIMIA & CRAFTING LAUT", desc, color=0x06B6D4), view=CraftView(ctx.author.id))
+
+
+_CRATE_COST = 50000
+_CRATE_DAILY_CAP = 10
+_CRATE_PITY_MAX = 10
+
+
+@bot.command(name="crate", aliases=["gacha", "mysterybox", "box"])
+async def cosmic_crate_command(ctx):
+    """Buka Mystery Box Kosmik (50.000 AETH/roll, maks 10x/hari, Pity 10x)."""
+    uid = str(ctx.author.id)
+    today = _now_wib().strftime("%Y-%m-%d")
+    now_iso = now_utc().isoformat()
+    gid = str(ctx.guild.id) if ctx.guild else None
+
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            row = db.execute("SELECT * FROM crate_pity WHERE user_id = ?", (uid,)).fetchone()
+            pity = int(row["pity_count"]) if row else 0
+            total_pulls = int(row["total_pulls"]) if row else 0
+            d_cnt = int(row["daily_count"]) if (row and row["daily_date"] == today) else 0
+            if d_cnt >= _CRATE_DAILY_CAP:
+                return await send_econ_error(ctx, f"📦 Batas harian tercapai (**{_CRATE_DAILY_CAP}/{_CRATE_DAILY_CAP}** crate hari ini). Coba lagi besok!")
+            _ensure_econ_account_tx(db, uid, now_iso)
+            acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            if int(acc["wallet"]) < _CRATE_COST:
+                return await send_econ_error(ctx, f"💸 Wallet tidak cukup! Butuh **{format_cash(_CRATE_COST)}** untuk membuka Cosmic Crate.")
+
+            # Potong tiket
+            db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (_CRATE_COST, now_iso, uid))
+            new_pity = pity + 1
+            forced_rare = new_pity >= _CRATE_PITY_MAX
+            roll = SECURE_RNG.random()
+
+            if roll < 0.02:
+                tier, color, prize_cash, bait_k, bait_n, grant_fish = "🌟 JACKPOT!", 0xFACC15, 150000, "bait_mythic", 2, False
+                new_pity = 0
+            elif roll < 0.08:
+                tier, color, prize_cash, bait_k, bait_n, grant_fish = "🟣 EPIC DROP", 0xA855F7, 60000, None, 0, True
+                new_pity = 0
+            elif roll < 0.22 or forced_rare:
+                tier, color, prize_cash, bait_k, bait_n, grant_fish = ("🔵 RARE (PITY!)" if forced_rare else "🔵 RARE DROP"), 0x38BDF8, 35000, "bait_mythic", 2, False
+                new_pity = 0
+            elif roll < 0.50:
+                tier, color, prize_cash, bait_k, bait_n, grant_fish = "🟢 UNCOMMON", 0x22C55E, 15000, "bait_neon", 1, False
+            else:
+                tier, color, prize_cash, bait_k, bait_n, grant_fish = "⚪ COMMON", 0x94A3B8, SECURE_RNG.randint(12000, 22000), None, 0, False
+
+            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (prize_cash, now_iso, uid))
+            rewards_txt = [f"+{format_cash(prize_cash)}"]
+            if bait_k:
+                db.execute(
+                    """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET bait_key=excluded.bait_key, bait_uses=CASE WHEN fish_shop_buffs.bait_key=excluded.bait_key THEN fish_shop_buffs.bait_uses+excluded.bait_uses ELSE excluded.bait_uses END, updated_at=excluded.updated_at""",
+                    (uid, bait_k, bait_n, now_iso),
+                )
+                rewards_txt.append(f"+{bait_n}× {FISH_SHOP_ITEMS[bait_k]['name']}")
+            if grant_fish:
+                pool = [(k, v) for k, v in FISH_SPECIES.items() if v.get("rarity") in ("rare", "epic")]
+                fk, fm = SECURE_RNG.choice(pool)
+                db.execute(
+                    """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at) VALUES (?, ?, 1, ?)
+                    ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                    (uid, fk, now_iso),
+                )
+                rewards_txt.append(f"{fm['emoji']} **{fm['name']}**")
+
+            db.execute(
+                """INSERT INTO crate_pity (user_id, pity_count, total_pulls, daily_date, daily_count, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET pity_count=excluded.pity_count, total_pulls=excluded.total_pulls, daily_date=excluded.daily_date, daily_count=excluded.daily_count, updated_at=excluded.updated_at""",
+                (uid, new_pity, total_pulls + 1, today, d_cnt + 1, now_iso),
+            )
+            acc_after = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            _log_econ_tx(db, uid, "cosmic_crate", prize_cash - _CRATE_COST, int(acc_after["wallet"]), int(acc_after["bank"]), f"Cosmic Crate ({tier})", guild_id=gid, timestamp=now_iso)
+
+    emb = make_econ_embed(
+        f"📦 COSMIC CRATE • {tier}",
+        (
+            f"**{ctx.author.display_name}** membuka **Cosmic Crate** (`-{format_cash(_CRATE_COST)}`)\n\n"
+            f"🎁 Hadiah: " + " • ".join(rewards_txt) + "\n"
+            f"📊 Pity Rare+: **`{new_pity}/{_CRATE_PITY_MAX}`** • Sisa Hari Ini: **`{_CRATE_DAILY_CAP - (d_cnt + 1)}`**\n"
+            f"💳 Wallet Sekarang: **{format_cash(int(acc_after['wallet']))}**"
+        ),
+        color=color,
+    )
+    class _CrateQuickView(discord.ui.View):
+        def __init__(self, owner_id: int, ctx_ref):
+            super().__init__(timeout=90)
+            self.owner_id = owner_id
+            self.ctx_ref = ctx_ref
+        @discord.ui.button(label="Buka Lagi (50K)", emoji="📦", style=discord.ButtonStyle.primary)
+        async def roll_again(self, interaction: discord.Interaction, button: discord.ui.Button):
+            if interaction.user.id != self.owner_id:
+                return await interaction.response.send_message("ℹ️ Ketik `!crate` sendiri untuk membuka box.", ephemeral=True)
+            await interaction.response.defer()
+            await cosmic_crate_command(self.ctx_ref)
+        @discord.ui.button(label="Alkimia / Craft", emoji="⚗️", style=discord.ButtonStyle.secondary)
+        async def open_craft(self, interaction: discord.Interaction, button: discord.ui.Button):
+            if interaction.user.id != self.owner_id:
+                return await interaction.response.send_message("ℹ️ Ketik `!craft` sendiri ya.", ephemeral=True)
+            await interaction.response.send_message("⚗️ Pilih resep craft di bawah:", view=CraftView(interaction.user.id), ephemeral=True)
+    await ctx.send(embed=emb, view=_CrateQuickView(ctx.author.id, ctx))
+
+
+@bot.command(name="medali", aliases=["secrets", "rahasia"])
+async def secret_medals_command(ctx, member: discord.Member = None):
+    """Lihat koleksi Medali Rahasia (Secret Achievements)."""
+    target = member or ctx.author
+    with get_db() as db:
+        rows = db.execute("SELECT badge_key FROM user_achievements WHERE user_id = ?", (str(target.id),)).fetchall()
+    unlocked = {r["badge_key"] for r in rows}
+    lines = []
+    got = 0
+    for bkey, (label, hint, bonus) in SECRET_ACHIEVEMENTS.items():
+        if bkey in unlocked:
+            got += 1
+            lines.append(f"✅ **{label}** — *{hint}* (`+{format_cash(bonus)}`)")
+        else:
+            lines.append(f"🔒 **`???`** — *Medali tersembunyi, temukan sendiri caranya!*")
+    class _MedaliQuickView(discord.ui.View):
+        def __init__(self, target_id: int):
+            super().__init__(timeout=90)
+            self.target_id = target_id
+        @discord.ui.button(label="Mancing", emoji="🎣", style=discord.ButtonStyle.primary)
+        async def go_fish(self, interaction: discord.Interaction, button: discord.ui.Button):
+            await _execute_fish_cast(interaction, is_button=True)
+        @discord.ui.button(label="Cek Codex", emoji="📖", style=discord.ButtonStyle.secondary)
+        async def go_codex(self, interaction: discord.Interaction, button: discord.ui.Button):
+            cs = get_fish_codex_stats(interaction.user.id)
+            await interaction.response.send_message(f"📖 Codex kamu: **{cs['count']}/{cs['total']}** spesies ({cs['pct']:.1f}%)", ephemeral=True)
+    await ctx.send(embed=make_econ_embed(f"🏅 MEDALI RAHASIA • {target.display_name} ({got}/{len(SECRET_ACHIEVEMENTS)})", "\n".join(lines), color=0xF59E0B), view=_MedaliQuickView(target.id))
+
+
+# Invasi Bajak Laut (Mini-Raid 10 menit, pool capped 30.000 AETH -> anti-inflasi!)
+_ACTIVE_PIRATE_RAIDS: dict[int, dict] = {}
+_PIRATE_RAID_MAX_HP = 5000
+_PIRATE_RAID_POOL = 30000
+_PIRATE_RAID_USER_CAP = 8000
+_PIRATE_RAID_DURATION = 600
+
+
+class PirateRaidView(discord.ui.View):
+    def __init__(self, channel_id: int):
+        super().__init__(timeout=_PIRATE_RAID_DURATION + 30)
+        self.channel_id = channel_id
+
+    def build_embed(self, r: dict, last_log: str = "") -> discord.Embed:
+        pct = max(0, min(100, int((r["hp"] / _PIRATE_RAID_MAX_HP) * 100)))
+        bar = _make_progress_bar(pct, 12)
+        if r.get("defeated"):
+            st = "🏆 **BAJAK LAUT BERHASIL DIUSIR!**"
+        elif r.get("expired"):
+            st = "⏰ **WAKTU HABIS!** Bajak laut kabur — tidak ada hadiah."
+        else:
+            st = f"⏱️ Berakhir: <t:{int(r['expires_at'])}:R>"
+        desc = (
+            f"{st}\n"
+            f"❤️ HP Armada: `[{bar}]` **`{r['hp']:,}/{_PIRATE_RAID_MAX_HP:,}`** ({pct}%)\n"
+            f"💰 Pool Hadiah (Capped): **{format_cash(_PIRATE_RAID_POOL)}** *(maks `{format_cash(_PIRATE_RAID_USER_CAP)}`/orang)*"
+        )
+        if last_log:
+            desc += f"\n\n{last_log}"
+        return make_econ_embed("🏴‍☠️ INVASI BAJAK LAUT!", desc, color=0xEF4444)
+
+    @discord.ui.button(label="Pertahankan Kapal!", emoji="🛡️", style=discord.ButtonStyle.danger)
+    async def defend_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        r = _ACTIVE_PIRATE_RAIDS.get(self.channel_id)
+        if not r or r.get("defeated") or r.get("expired"):
+            return await interaction.response.send_message("ℹ️ Event Invasi Bajak Laut sudah selesai.", ephemeral=True)
+        now_ts = _time_mod.time()
+        if now_ts >= r["expires_at"]:
+            r["expired"] = True
+            for c in self.children:
+                c.disabled = True
+            _ACTIVE_PIRATE_RAIDS.pop(self.channel_id, None)
+            return await interaction.response.edit_message(embed=self.build_embed(r), view=self)
+        uid = interaction.user.id
+        used = r["hits"].get(uid, 0)
+        if used >= 3:
+            return await interaction.response.send_message("🛑 Kuota bertahan kamu sudah habis (**3/3**).", ephemeral=True)
+        last_t = r["cds"].get(uid, 0.0)
+        if now_ts - last_t < 15:
+            return await interaction.response.send_message(f"⏳ Tunggu **{max(1, int(15 - (now_ts - last_t)))} detik**.", ephemeral=True)
+        r["cds"][uid] = now_ts
+        r["hits"][uid] = used + 1
+        dmg = SECURE_RNG.randint(450, 750)
+        with get_db() as _pdb:
+            if _is_extra_buff_active(_pdb, str(uid), "boss_elixir"):
+                dmg = int(round(dmg * 1.20))
+        r["hp"] = max(0, r["hp"] - dmg)
+        r["damage"][uid] = r["damage"].get(uid, 0) + dmg
+        r["names"][uid] = interaction.user.display_name
+        log = f"⚔️ **{interaction.user.display_name}** memukul mundur **{dmg:,} DMG** (`{used+1}/3`)"
+        if r["hp"] <= 0:
+            r["defeated"] = True
+            for c in self.children:
+                c.disabled = True
+            total_d = max(1, sum(r["damage"].values()))
+            now_iso = now_utc().isoformat()
+            gid = str(interaction.guild.id) if interaction.guild else None
+            payouts = []
+            with get_db_immediate() as db:
+                for p_uid, p_dmg in sorted(r["damage"].items(), key=lambda x: x[1], reverse=True):
+                    share = min(_PIRATE_RAID_USER_CAP, max(1000, int(round(_PIRATE_RAID_POOL * (p_dmg / total_d)))))
+                    _ensure_econ_account_tx(db, str(p_uid), now_iso)
+                    db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (share, now_iso, str(p_uid)))
+                    ar = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (str(p_uid),)).fetchone()
+                    _log_econ_tx(db, str(p_uid), "pirate_raid", share, int(ar["wallet"]), int(ar["bank"]), "Invasi Bajak Laut", guild_id=gid, timestamp=now_iso)
+                    if len(payouts) < 8:
+                        payouts.append(f"• **{r['names'].get(p_uid, p_uid)}**: +{format_cash(share)}")
+            log += "\n\n🎉 **HADIAH DIBAGIKAN:**\n" + "\n".join(payouts)
+            _ACTIVE_PIRATE_RAIDS.pop(self.channel_id, None)
+        await interaction.response.edit_message(embed=self.build_embed(r, last_log=log), view=self)
+
+
+@bot.command(name="spawnraid", hidden=True)
+@is_developer()
+async def spawn_pirate_raid_dev(ctx):
+    """[Developer Only] Munculkan event Invasi Bajak Laut di channel ini."""
+    if ctx.channel.id in _ACTIVE_PIRATE_RAIDS:
+        return await ctx.send("ℹ️ Sudah ada Invasi Bajak Laut aktif di channel ini.")
+    now_ts = _time_mod.time()
+    r = {"hp": _PIRATE_RAID_MAX_HP, "expires_at": now_ts + _PIRATE_RAID_DURATION, "hits": {}, "cds": {}, "damage": {}, "names": {}, "defeated": False, "expired": False}
+    _ACTIVE_PIRATE_RAIDS[ctx.channel.id] = r
+    v = PirateRaidView(ctx.channel.id)
+    await ctx.send(content="🏴‍☠️ **PERINGATAN! Invasi Bajak Laut muncul!** Bertahan dalam 10 menit!", embed=v.build_embed(r), view=v)
+
+
+# =========================================
+# TOKO SPESIAL & FLASH SALE (!toko / !shopx)
+# =========================================
+
+def _get_daily_flash_sale() -> dict:
+    import hashlib
+    today = _now_wib().strftime("%Y-%m-%d")
+    d = hashlib.sha256(f"aether_fs_{today}".encode()).digest()[0] % 2
+    if d == 0:
+        return {"key": f"flash_{today}", "name": "2× Umpan Mythic (Diskon 25%)", "price": 28000, "bait": ("bait_mythic", 2), "repair": False}
+    return {"key": f"flash_{today}", "name": "Repair Full + 2× Umpan Neon", "price": 18000, "bait": ("bait_neon", 2), "repair": True}
+
+
+class TokoSpesialView(discord.ui.View):
+    def __init__(self, owner_id: int):
+        super().__init__(timeout=120)
+        self.owner_id = owner_id
+
+    async def _buy(self, interaction: discord.Interaction, item_key: str):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("ℹ️ Ketik `!toko` sendiri untuk berbelanja.", ephemeral=True)
+        uid = str(interaction.user.id)
+        now_dt = now_utc()
+        now_iso = now_dt.isoformat()
+        gid = str(interaction.guild.id) if interaction.guild else None
+        fs = _get_daily_flash_sale()
+
+        prices = {
+            "lucky_potion": (25000, "🍀 Ramuan Keberuntungan (30m)"),
+            "boss_elixir": (40000, "🧪 Elixir Raid (+20% DMG, 30m)"),
+            "rod_shield": (20000, "🛡️ Asuransi Joran (+20 Tarikan)"),
+            "flash": (fs["price"], f"⚡ Flash Sale: {fs['name']}"),
+            "starter_pack": (15000, "🎁 Starter Pack Pemula"),
+            "frame_sultan": (2000000, "👑 Frame Profil Sultan"),
+        }
+        cost, label = prices[item_key]
+
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                # Cek pembelian sekali seumur hidup / harian
+                if item_key in ("starter_pack", "frame_sultan"):
+                    ex = db.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = ? AND qty > 0", (uid, item_key)).fetchone()
+                    if ex:
+                        return await interaction.response.send_message(f"ℹ️ **{label}** sudah pernah kamu miliki/beli!", ephemeral=True)
+                elif item_key == "flash":
+                    ex = db.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = ?", (uid, fs["key"])).fetchone()
+                    if ex:
+                        return await interaction.response.send_message("ℹ️ Flash Sale hari ini sudah kamu beli! Tunggu rotasi besok.", ephemeral=True)
+
+                _ensure_econ_account_tx(db, uid, now_iso)
+                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                if int(acc["wallet"]) < cost:
+                    return await interaction.response.send_message(f"💸 Wallet tidak cukup! Butuh **{format_cash(cost)}**.", ephemeral=True)
+
+                db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (cost, now_iso, uid))
+                na = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(db, uid, "shop_extra", -cost, int(na["wallet"]), int(na["bank"]), f"Beli {label}", guild_id=gid, timestamp=now_iso)
+
+                if item_key in ("lucky_potion", "boss_elixir"):
+                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
+                    db.execute(
+                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, ?, ?)
+                        ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
+                        (uid, item_key, until_iso, now_iso),
+                    )
+                elif item_key == "rod_shield":
+                    db.execute(
+                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'rod_shield', 20, NULL, ?)
+                        ON CONFLICT(user_id, item_key) DO UPDATE SET qty=shop_extra_items.qty+20, updated_at=excluded.updated_at""",
+                        (uid, now_iso),
+                    )
+                elif item_key == "flash":
+                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, NULL, ?)", (uid, fs["key"], now_iso))
+                    bk, bn = fs["bait"]
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET bait_key=excluded.bait_key, bait_uses=CASE WHEN fish_shop_buffs.bait_key=excluded.bait_key THEN fish_shop_buffs.bait_uses+excluded.bait_uses ELSE excluded.bait_uses END, updated_at=excluded.updated_at""",
+                        (uid, bk, bn, now_iso),
+                    )
+                    if fs["repair"]:
+                        prof = _get_or_create_fish_profile(db, uid, now_iso)
+                        rk = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
+                        db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (int(FISH_RODS[rk]["max_durability"]), now_iso, uid))
+                elif item_key == "starter_pack":
+                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'starter_pack', 1, NULL, ?)", (uid, now_iso))
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, 'bait_neon', 10, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET bait_key='bait_neon', bait_uses=CASE WHEN fish_shop_buffs.bait_key='bait_neon' THEN fish_shop_buffs.bait_uses+10 ELSE 10 END, updated_at=excluded.updated_at""",
+                        (uid, now_iso),
+                    )
+                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
+                    db.execute(
+                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'lucky_potion', 1, ?, ?)
+                        ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
+                        (uid, until_iso, now_iso),
+                    )
+                elif item_key == "frame_sultan":
+                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'frame_sultan', 1, NULL, ?)", (uid, now_iso))
+
+        await interaction.response.send_message(
+            f"✅ **BERHASIL MEMBELI {label}!** (`-{format_cash(cost)}` • Sisa Wallet: **{format_cash(int(na['wallet']))}**)",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Ramuan Lucky (25K)", emoji="🍀", style=discord.ButtonStyle.success, row=0)
+    async def b_lucky(self, i: discord.Interaction, b: discord.ui.Button):
+        await self._buy(i, "lucky_potion")
+
+    @discord.ui.button(label="Elixir Raid (40K)", emoji="🧪", style=discord.ButtonStyle.danger, row=0)
+    async def b_elixir(self, i: discord.Interaction, b: discord.ui.Button):
+        await self._buy(i, "boss_elixir")
+
+    @discord.ui.button(label="Asuransi Joran (20K)", emoji="🛡️", style=discord.ButtonStyle.primary, row=0)
+    async def b_shield(self, i: discord.Interaction, b: discord.ui.Button):
+        await self._buy(i, "rod_shield")
+
+    @discord.ui.button(label="Flash Sale", emoji="⚡", style=discord.ButtonStyle.primary, row=1)
+    async def b_flash(self, i: discord.Interaction, b: discord.ui.Button):
+        await self._buy(i, "flash")
+
+    @discord.ui.button(label="Starter Pack (15K)", emoji="🎁", style=discord.ButtonStyle.success, row=1)
+    async def b_starter(self, i: discord.Interaction, b: discord.ui.Button):
+        await self._buy(i, "starter_pack")
+
+    @discord.ui.button(label="Frame Sultan (2M)", emoji="👑", style=discord.ButtonStyle.secondary, row=1)
+    async def b_sultan(self, i: discord.Interaction, b: discord.ui.Button):
+        await self._buy(i, "frame_sultan")
+
+
+@bot.command(name="toko", aliases=["shopx", "tokospesial", "flashsale"])
+async def toko_spesial_command(ctx):
+    """Buka Toko Spesial (Booster, Asuransi Joran, Flash Sale Harian & Kosmetik Sultan)."""
+    fs = _get_daily_flash_sale()
+    desc = (
+        "Klik tombol di bawah untuk langsung membeli:\n\n"
+        "**🧪 Booster & Perlindungan**\n"
+        "• 🍀 **Ramuan Keberuntungan** (`25.000 AETH`) — +20% peluang Rare/Epic/Mythic (30m)\n"
+        "• 🧪 **Elixir Raid** (`40.000 AETH`) — +20% DMG World Boss & Bajak Laut (30m)\n"
+        "• 🛡️ **Asuransi Joran** (`20.000 AETH`) — 20 tarikan bebas rusak durability\n\n"
+        "**⚡ Flash Sale Harian (Maks 1×/hari)**\n"
+        f"• **{fs['name']}** — **`{format_cash(fs['price'])}`**\n\n"
+        "**🎁 Bundle & Kosmetik Prestige**\n"
+        "• 🎁 **Starter Pack** (`15.000 AETH`, 1×/akun) — 10× Umpan Neon + Ramuan Lucky\n"
+        "• 👑 **Frame Profil Sultan** (`2.000.000 AETH`, permanen) — Badge eksklusif Sultan"
+    )
+    await ctx.send(embed=make_econ_embed("🏪 TOKO SPESIAL & FLASH SALE", desc, color=0xF59E0B), view=TokoSpesialView(ctx.author.id))
