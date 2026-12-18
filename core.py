@@ -1282,6 +1282,7 @@ def load_blacklisted_guilds_cache():
         load_guild_feature_cache()
         load_blocked_users_cache()
         load_guild_prefixes_cache()
+        load_dev_privacy_cache()
     except Exception:
         _BLACKLISTED_GUILDS_CACHE = {}
 
@@ -2831,7 +2832,7 @@ async def execute_shop_purchase(
                     elif item_key in {"private_voice", "private_text"} and existing["resource_id"]:
                         existing_resource_obj = guild.get_channel(int(existing["resource_id"]))
                         existing_valid = existing_resource_obj is not None
-                    elif item_key in {"custom_nickname", "voice_booster", "profile_title", "lucky_charm"}:
+                    elif item_key in {"custom_nickname", "voice_booster", "work_booster", "profile_title", "lucky_charm"}:
                         existing_valid = True
                     elif item_key == "vip_role" and existing["resource_id"]:
                         existing_resource_obj = guild.get_role(int(existing["resource_id"]))
@@ -3389,8 +3390,8 @@ FISH_RODS = {
         "price": 125000,
         "max_durability": 100,
         "repair_cost": 18000,
-        "desc": "Joran bertenaga tinggi. Bisa menangkap ikan Mythic langka!",
-        "weights": {"trash": 5, "common": 24, "uncommon": 35, "rare": 22, "epic": 10, "mythic": 4},
+        "desc": "Joran bertenaga tinggi. Membuka peluang ikan Mythic (2%).",
+        "weights": {"trash": 8, "common": 28, "uncommon": 35, "rare": 20, "epic": 7, "mythic": 2},
     },
     "mythic": {
         "name": "Mythic Leviathan Rod",
@@ -3398,8 +3399,8 @@ FISH_RODS = {
         "price": 450000,
         "max_durability": 125,
         "repair_cost": 65000,
-        "desc": "Joran legendaris. Bebas sampah, peluang Mythic tinggi & 0.5% Legendary!",
-        "weights": {"trash": 0, "common": 14, "uncommon": 29, "rare": 29, "epic": 18, "mythic": 10, "legendary": 0.5},
+        "desc": "Bebas sampah & fokus berburu ikan Rare–Mythic (5%).",
+        "weights": {"trash": 0, "common": 18, "uncommon": 32, "rare": 30, "epic": 15, "mythic": 5},
     },
     "celestial": {
         "name": "Celestial Abyss Rod",
@@ -3407,8 +3408,8 @@ FISH_RODS = {
         "price": 1000000,
         "max_durability": 150,
         "repair_cost": 140000,
-        "desc": "Joran kosmik laut dalam. Peluang Mythic deras & 1% Legendary!",
-        "weights": {"trash": 0, "common": 7, "uncommon": 23, "rare": 31, "epic": 24, "mythic": 15, "legendary": 1.0},
+        "desc": "Joran laut dalam. Peluang Mythic lebih stabil (8%).",
+        "weights": {"trash": 0, "common": 12, "uncommon": 28, "rare": 32, "epic": 20, "mythic": 8},
     },
     "quantum": {
         "name": "Quantum Aether Rod",
@@ -3416,20 +3417,50 @@ FISH_RODS = {
         "price": 2500000,
         "max_durability": 180,
         "repair_cost": 350000,
-        "desc": "Joran teknologi Aether dengan peluang 2% ikan Legendary!",
-        "weights": {"trash": 0, "common": 3, "uncommon": 15, "rare": 31, "epic": 28, "mythic": 22, "legendary": 2.0},
+        "desc": "Joran teknologi Aether. Fokus Epic & Mythic tinggi (12%).",
+        "weights": {"trash": 0, "common": 8, "uncommon": 22, "rare": 33, "epic": 25, "mythic": 12},
     },
     "sovereign": {
         "name": "Aether Sovereign Rod",
         "emoji": "💎",
         "price": 5000000,
         "max_durability": 220,
-        "repair_cost": 600000,
-        "desc": "Joran takhta samudra! Peluang Mythic 25% & Legendary 3.5%.",
-        "weights": {"trash": 0, "common": 2, "uncommon": 10, "rare": 30, "epic": 31, "mythic": 25, "legendary": 3.5},
+        "repair_cost": 700000,
+        "desc": "Joran takhta samudra! Membuka Legendary (1%) & rumor Divine 0.3%.",
+        "weights": {"trash": 0, "common": 5, "uncommon": 18, "rare": 33, "epic": 28, "mythic": 16, "legendary": 1.0, "divine": 0.3},
+    },
+    "divine_rod": {
+        "name": "Divine Astral Rod",
+        "emoji": "🌟",
+        "price": 12000000,
+        "max_durability": 240,
+        "repair_cost": 1600000,
+        "desc": "Joran surgawi. Membuka Divine 1% & rumor ikan Secret 0.005%!",
+        "weights": {"trash": 0, "common": 4, "uncommon": 15, "rare": 31, "epic": 30, "mythic": 20, "legendary": 1.5, "divine": 1.0, "secret": 0.005},
+    },
+    "transcendent_rod": {
+        "name": "Transcendent Void Rod",
+        "emoji": "🔮",
+        "price": 30000000,
+        "max_durability": 260,
+        "repair_cost": 4000000,
+        "desc": "Joran penembus dimensi. Transcendent 1% & Secret 0.012%!",
+        "weights": {"trash": 0, "common": 3, "uncommon": 12, "rare": 29, "epic": 32, "mythic": 24, "legendary": 2.0, "divine": 1.5, "transcendent": 1.0, "secret": 0.012},
+    },
+    "primordial_rod": {
+        "name": "Primordial Genesis Rod",
+        "emoji": "☄️",
+        "price": 75000000,
+        "max_durability": 280,
+        "repair_cost": 10000000,
+        "desc": "Joran puncak penciptaan! Primordial 1% & Secret 0.025% (1/4000).",
+        "weights": {"trash": 0, "common": 2, "uncommon": 10, "rare": 26, "epic": 34, "mythic": 28, "legendary": 2.5, "divine": 2.0, "transcendent": 1.5, "primordial": 1.0, "secret": 0.025},
     },
 }
-FISH_ROD_ORDER = ["basic", "carbon", "pro", "mythic", "celestial", "quantum", "sovereign"]
+FISH_ROD_ORDER = [
+    "basic", "carbon", "pro", "mythic", "celestial",
+    "quantum", "sovereign", "divine_rod", "transcendent_rod", "primordial_rod",
+]
 
 FISH_RARITY_LABELS = {
     "trash": ("🪨 Sampah", 0x64748B),
@@ -3439,6 +3470,10 @@ FISH_RARITY_LABELS = {
     "epic": ("🔥 Epic", 0xF97316),
     "mythic": ("👑 MYTHIC", 0xFACC15),
     "legendary": ("🌠 LEGENDARY", 0xF43F5E),
+    "divine": ("✨ DIVINE", 0x38BDF8),
+    "transcendent": ("🌌 TRANSCENDENT", 0xC084FC),
+    "primordial": ("☄️ PRIMORDIAL", 0xFB923C),
+    "secret": ("❓ SECRET", 0xFFFFFF),
 }
 
 FISH_SPECIES = {
@@ -3476,15 +3511,39 @@ FISH_SPECIES = {
     "void_pearl": {"name": "Mutiara Void", "emoji": "💎", "rarity": "mythic", "price": 120000, "xp": 500},
     "golden_kraken": {"name": "Kraken Emas", "emoji": "🐙", "rarity": "mythic", "price": 145000, "xp": 580},
     "celestial_phoenix_fish": {"name": "Koi Phoenix Kosmik", "emoji": "🔥", "rarity": "mythic", "price": 180000, "xp": 650},
-    # Legendary (6 - khusus Quantum Aether Rod 1%)
+    # Legendary (6)
     "aether_god_whale": {"name": "Paus Dewa Aether", "emoji": "🐳", "rarity": "legendary", "price": 500000, "xp": 1200},
     "neptune_serpent": {"name": "Ular Laut Neptunus", "emoji": "🐍", "rarity": "legendary", "price": 625000, "xp": 1400},
     "chronos_dragon": {"name": "Naga Waktu Chronos", "emoji": "🐲", "rarity": "legendary", "price": 750000, "xp": 1600},
     "eclipse_megalodon": {"name": "Megalodon Gerhana", "emoji": "🦈", "rarity": "legendary", "price": 850000, "xp": 1800},
     "eternal_world_koi": {"name": "Koi Abadi Semesta", "emoji": "✨", "rarity": "legendary", "price": 1000000, "xp": 2000},
     "aether_core_phoenix": {"name": "Phoenix Inti Aether", "emoji": "🦅", "rarity": "legendary", "price": 1250000, "xp": 2500},
+    # Divine (6 - Tier 1 di atas Legendary)
+    "seraphim_ray": {"name": "Pari Seraphim", "emoji": "✨", "rarity": "divine", "price": 1800000, "xp": 3200},
+    "aurelia_jelly": {"name": "Ubur-ubur Aurelia", "emoji": "🪼", "rarity": "divine", "price": 2100000, "xp": 3500},
+    "valkyrie_marlin": {"name": "Marlin Valkyrie", "emoji": "⚔️", "rarity": "divine", "price": 2450000, "xp": 3800},
+    "solaris_turtle": {"name": "Penyu Solaris", "emoji": "☀️", "rarity": "divine", "price": 2800000, "xp": 4200},
+    "zephyr_koi": {"name": "Koi Zephyr Surga", "emoji": "🕊️", "rarity": "divine", "price": 3150000, "xp": 4600},
+    "archangel_whale": {"name": "Paus Malaikat", "emoji": "🪽", "rarity": "divine", "price": 3500000, "xp": 5000},
+    # Transcendent (6 - Tier 2 di atas Legendary)
+    "nebula_leviathan": {"name": "Leviathan Nebula", "emoji": "🌌", "rarity": "transcendent", "price": 4200000, "xp": 6000},
+    "pulsar_shark": {"name": "Hiu Pulsar", "emoji": "💫", "rarity": "transcendent", "price": 4900000, "xp": 6500},
+    "astral_hydra": {"name": "Hydra Astral", "emoji": "🔮", "rarity": "transcendent", "price": 5600000, "xp": 7200},
+    "quasar_kraken": {"name": "Kraken Quasar", "emoji": "🌀", "rarity": "transcendent", "price": 6400000, "xp": 8000},
+    "infinity_serpent": {"name": "Ular Infinity", "emoji": "♾️", "rarity": "transcendent", "price": 7200000, "xp": 8800},
+    "galaxy_phoenix_koi": {"name": "Koi Galaksi Abadi", "emoji": "🌠", "rarity": "transcendent", "price": 8000000, "xp": 9500},
+    # Primordial (6 - Tier 3 di atas Legendary)
+    "genesis_megalodon": {"name": "Megalodon Genesis", "emoji": "☄️", "rarity": "primordial", "price": 10000000, "xp": 12000},
+    "chaos_behemoth": {"name": "Behemoth Kekacauan", "emoji": "🌋", "rarity": "primordial", "price": 11500000, "xp": 13500},
+    "titan_world_turtle": {"name": "Penyu Titan Dunia", "emoji": "🌍", "rarity": "primordial", "price": 13000000, "xp": 15000},
+    "eternity_dragon": {"name": "Naga Keabadian", "emoji": "🐉", "rarity": "primordial", "price": 14500000, "xp": 17000},
+    "omega_leviathan": {"name": "Leviathan Omega", "emoji": "⚡", "rarity": "primordial", "price": 16000000, "xp": 19000},
+    "origin_aether_god": {"name": "Dewa Asal Aether", "emoji": "👑", "rarity": "primordial", "price": 18000000, "xp": 22000},
+    # Secret (3 - Ultra Rare, max 50.000.000 AETH)
+    "glitch_phantom_koi": {"name": "Koi Glitch Anomali", "emoji": "❓", "rarity": "secret", "price": 30000000, "xp": 35000},
+    "eclipse_void_monarch": {"name": "Raja Void Gerhana", "emoji": "🕳️", "rarity": "secret", "price": 40000000, "xp": 45000},
+    "zero_aether_sovereign": {"name": "Ikan Nol: Penguasa Aether", "emoji": "💠", "rarity": "secret", "price": 50000000, "xp": 60000},
 }
-
 
 def ensure_stock_market_seeded(db=None):
     now_iso = now_utc().isoformat()
@@ -4534,11 +4593,11 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     elif category == "fish":
         desc = header_strip + "Pilih umpan, XP booster, atau lisensi kolektor di dropdown bawah."
     elif category == "fish_rods":
-        desc = header_strip + "Upgrade joran pancingmu untuk membuka ikan Rare, Epic, Mythic & Legendary!"
+        desc = header_strip + "Upgrade joran pancingmu hingga tier Divine, Transcendent, Primordial & Secret!"
     elif category == "fish_bag":
         desc = header_strip + "Cek isi tas ikan dan jual hasil tangkapanmu langsung lewat tombol di bawah."
     else:
-        desc = header_strip + "Daftar harga jual dasar 34 spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
+        desc = header_strip + f"Daftar harga jual dasar {len(FISH_SPECIES)} spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
 
     embed = make_econ_embed(title_str, desc, color=embed_color)
     try:
@@ -4623,21 +4682,41 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             inline=False,
         )
         sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
-        rod_lines = []
-        for idx, rk in enumerate(sorted_rods, 1):
+        rod_entries = []
+        for rk in sorted_rods:
             r_meta = FISH_RODS[rk]
             r_emo = get_fish_rod_emoji(rk, r_meta["emoji"])
             owned_tag = " ✅ *(Dipakai)*" if rk == cur_rk else ""
-            sep = f"\n{SHOP_DIVIDER}" if idx < len(sorted_rods) else ""
-            rod_lines.append(
+            rod_entries.append(
                 f"{r_emo} **{r_meta['name']}** — **{format_cash(r_meta['price'])}**{owned_tag}\n"
-                f"╰ Dur `{r_meta['max_durability']}` • Repair `{format_cash(r_meta['repair_cost'])}` • *{r_meta['desc']}*{sep}"
+                f"╰ Dur `{r_meta['max_durability']}` • Repair `{format_cash(r_meta['repair_cost'])}` • *{r_meta['desc']}*"
             )
-        embed.add_field(
-            name=f"🛒 Katalog Upgrade Joran\n{SHOP_DIVIDER}",
-            value="\n".join(rod_lines)[:1024],
-            inline=False,
-        )
+        # Pisahkan ke beberapa field aman (<= 1000 char) agar tidak ada joran end-game yang terpotong
+        chunks: list[list[str]] = []
+        cur_chunk: list[str] = []
+        cur_len = 0
+        for entry in rod_entries:
+            add_len = len(entry) + (2 if cur_chunk else 0)
+            if cur_chunk and (cur_len + add_len > 980):
+                chunks.append(cur_chunk)
+                cur_chunk = [entry]
+                cur_len = len(entry)
+            else:
+                cur_chunk.append(entry)
+                cur_len += add_len
+        if cur_chunk:
+            chunks.append(cur_chunk)
+        for ci, ch in enumerate(chunks):
+            f_title = (
+                f"🛒 Katalog Upgrade Joran\n{SHOP_DIVIDER}"
+                if ci == 0 else
+                "✨ Joran Tier End-Game"
+            )
+            embed.add_field(
+                name=f_title,
+                value="\n\n".join(ch)[:1024],
+                inline=False,
+            )
 
     elif category == "fish_bag":
         if fish_qty > 0:
@@ -4674,6 +4753,8 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             ("📊 Daftar Harga Ikan (Sampah, Common & Uncommon)", ["trash", "common", "uncommon"]),
             ("📊 Daftar Harga Ikan (Rare & Epic)", ["rare", "epic"]),
             ("📊 Daftar Harga Ikan (Mythic & Legendary)", ["mythic", "legendary"]),
+            ("✨ Daftar Harga Ikan (Divine, Transcendent & Primordial)", ["divine", "transcendent", "primordial"]),
+            ("❓ Daftar Harga Ikan (SECRET)", ["secret"]),
         ]
         for idx_g, (g_title, g_rars) in enumerate(rarity_groups):
             g_lines = []
@@ -5084,6 +5165,56 @@ MARRIAGE_RINGS = {
         "voice_pct": 85,
         "game_win_pct": 12,
     },
+    "divine": {
+        "name": "Divine Seraphim Ring",
+        "emoji": "🕊️",
+        "price": 10000000,
+        "shape": "✦ Seraphim Light Halo",
+        "art": "═✧( 🪽 )✧═  Cincin Sayap Cahaya Surgawi",
+        "daily_work_pct": 145,
+        "voice_pct": 105,
+        "game_win_pct": 14,
+    },
+    "astral": {
+        "name": "Astral Nebula Ring",
+        "emoji": "🌌",
+        "price": 20000000,
+        "shape": "✦ Cosmic Nebula Orbit",
+        "art": "✦═( 🌌 )═✦  Cincin Orbit Nebula Kosmik",
+        "daily_work_pct": 175,
+        "voice_pct": 130,
+        "game_win_pct": 16,
+    },
+    "transcendent": {
+        "name": "Transcendent Void Ring",
+        "emoji": "🔮",
+        "price": 40000000,
+        "shape": "◈ Dimensional Void Core",
+        "art": "◈══( ⟁ )══◈  Cincin Penembus Dimensi Void",
+        "daily_work_pct": 210,
+        "voice_pct": 160,
+        "game_win_pct": 18,
+    },
+    "primordial": {
+        "name": "Primordial Genesis Ring",
+        "emoji": "☄️",
+        "price": 75000000,
+        "shape": "☄ Genesis Solar Flame",
+        "art": "☄═( ✺ )═☄  Cincin Api Penciptaan Purba",
+        "daily_work_pct": 250,
+        "voice_pct": 195,
+        "game_win_pct": 20,
+    },
+    "sovereign": {
+        "name": "Aether Sovereign Ring",
+        "emoji": "⚜️",
+        "price": 150000000,
+        "shape": "⚜ Eternal Aether Crown",
+        "art": "♛═✧( ⚜ )✧═♛  Mahkota Tertinggi ΛΞTHERBØT",
+        "daily_work_pct": 300,
+        "voice_pct": 240,
+        "game_win_pct": 22,
+    },
 }
 
 MARRIAGE_RING_ORDER = [
@@ -5096,6 +5227,11 @@ MARRIAGE_RING_ORDER = [
     "celestial",
     "eternal",
     "mythic",
+    "divine",
+    "astral",
+    "transcendent",
+    "primordial",
+    "sovereign",
 ]
 
 
@@ -5206,6 +5342,11 @@ RING_GIF_THEMES = {
     "celestial": {"bg1": (8, 16, 38), "bg2": (24, 44, 98), "ring": (186, 230, 253), "gem": (253, 224, 71), "glow": (56, 189, 248)},
     "eternal": {"bg1": (24, 12, 28), "bg2": (76, 34, 24), "ring": (253, 224, 71), "gem": (244, 114, 182), "glow": (250, 204, 21)},
     "mythic": {"bg1": (14, 8, 34), "bg2": (38, 18, 84), "ring": (165, 243, 252), "gem": (232, 121, 249), "glow": (56, 189, 248)},
+    "divine": {"bg1": (10, 20, 38), "bg2": (28, 56, 98), "ring": (224, 242, 254), "gem": (125, 211, 252), "glow": (56, 189, 248)},
+    "astral": {"bg1": (14, 8, 38), "bg2": (44, 18, 92), "ring": (196, 181, 253), "gem": (56, 189, 248), "glow": (129, 140, 248)},
+    "transcendent": {"bg1": (18, 6, 32), "bg2": (62, 16, 86), "ring": (233, 213, 255), "gem": (192, 132, 252), "glow": (168, 85, 247)},
+    "primordial": {"bg1": (28, 10, 10), "bg2": (78, 28, 14), "ring": (254, 215, 170), "gem": (251, 146, 60), "glow": (249, 115, 22)},
+    "sovereign": {"bg1": (18, 12, 28), "bg2": (72, 48, 16), "ring": (254, 240, 138), "gem": (250, 204, 21), "glow": (234, 179, 8)},
 }
 
 
@@ -5524,20 +5665,24 @@ def _render_marriage_from_template(
     av1_bytes: bytes | None = None,
     av2_bytes: bytes | None = None,
 ) -> io.BytesIO | None:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFilter
     W, H = 960, 540
     base = Image.open(tpl_path).convert("RGBA")
     if base.size != (W, H):
         base = base.resize((W, H), Image.Resampling.LANCZOS)
 
+    # Palet dasar violet x crimson + aksen warna sesuai tier cincin
+    theme = RING_GIF_THEMES.get(ring_key, RING_GIF_THEMES["silver"])
+    t_gem = theme["gem"]
+    t_glow = theme["glow"]
     v_hi = (218, 175, 255)
     c_hi = (255, 175, 210)
-    silver_col = (218, 210, 238)
-    silver_hi = (252, 248, 255)
+    silver_col = (224, 216, 244)
+    silver_hi = (253, 250, 255)
 
-    # 1. Paste circular avatars cleanly inside the ornate left & right frames
-    av_d = 136
-    av1_cx, av1_cy = 193, 229
+    # 1. Avatar bulat presisi di dalam bingkai kiri & kanan template (960x540)
+    av_d = 138
+    av1_cx, av1_cy = 192, 229
     av2_cx, av2_cy = 770, 229
     av1 = _marry_circle_avatar(av1_bytes, av_d, proposer_name, v_hi)
     av2 = _marry_circle_avatar(av2_bytes, av_d, target_name, c_hi)
@@ -5546,116 +5691,191 @@ def _render_marriage_from_template(
 
     ud = ImageDraw.Draw(base)
 
+    def _fit_serif(txt: str, max_w: int, start_sz: int, min_sz: int = 10, bold: bool = True):
+        s_txt = (txt or "Member").strip()
+        for sz in range(start_sz, min_sz - 1, -1):
+            f = _marry_serif_font(sz, bold)
+            bb = ud.textbbox((0, 0), s_txt, font=f)
+            if (bb[2] - bb[0]) <= max_w:
+                return s_txt, f
+        f = _marry_serif_font(min_sz, bold)
+        trim = s_txt
+        while len(trim) > 3:
+            cand = trim[:-1] + "…"
+            bb = ud.textbbox((0, 0), cand, font=f)
+            if (bb[2] - bb[0]) <= max_w:
+                return cand, f
+            trim = trim[:-1]
+        return s_txt, f
+
     def _glow_text(cx: int, cy: int, text: str, font, fill_col, glow_col):
         bb = ud.textbbox((0, 0), text, font=font)
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
-        tx, ty = cx - tw // 2, cy - th // 2 - 2
+        tx = int(round(cx - tw / 2 - bb[0]))
+        ty = int(round(cy - th / 2 - bb[1]))
         for ox, oy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
             ud.text((tx + ox, ty + oy), text, font=font, fill=glow_col)
         ud.text((tx, ty), text, font=font, fill=fill_col)
         return tw
 
     # 2. Top Banner: JUST MARRIED + FOREVER TOGETHER
-    jm_f = _marry_serif_font(30, True)
-    _glow_text(W // 2, 84, "JUST MARRIED", jm_f, silver_hi + (255,), (150, 50, 210, 170))
+    jm_f = _marry_serif_font(31, True)
+    _glow_text(W // 2, 86, "JUST MARRIED", jm_f, silver_hi + (255,), (160, 52, 220, 185))
     ft_f = _marry_serif_font(12, True)
-    ft_w = _glow_text(W // 2, 117, "F O R E V E R   T O G E T H E R", ft_f, silver_col + (245,), (90, 30, 140, 140))
-    _draw_4pt_gem(ud, W // 2 - ft_w // 2 - 14, 117, 4, v_hi + (245,), silver_hi + (255,))
-    _draw_4pt_gem(ud, W // 2 + ft_w // 2 + 14, 117, 4, c_hi + (245,), silver_hi + (255,))
+    ft_w = _glow_text(W // 2, 121, "F O R E V E R   T O G E T H E R", ft_f, silver_col + (248,), (100, 35, 160, 155))
+    _draw_4pt_gem(ud, W // 2 - ft_w // 2 - 14, 121, 4, v_hi + (250,), silver_hi + (255,))
+    _draw_4pt_gem(ud, W // 2 + ft_w // 2 + 14, 121, 4, c_hi + (250,), silver_hi + (255,))
 
-    # 3. Left & Right Nameplates
-    nf = _marry_serif_font(17, True)
+    # 3. Left & Right Nameplates (auto-fit tanpa potong kasar)
     for n_cx, raw_nm, n_glow, c_col in [
-        (av1_cx, proposer_name, (140, 60, 235, 170), v_hi),
-        (av2_cx, target_name, (225, 45, 115, 170), c_hi),
+        (av1_cx, proposer_name, (140, 60, 235, 180), v_hi),
+        (av2_cx, target_name, (225, 45, 115, 180), c_hi),
     ]:
-        nm = raw_nm[:13]
-        nw = _glow_text(n_cx, 326, nm, nf, silver_hi + (255,), n_glow)
-        _draw_4pt_gem(ud, n_cx - nw // 2 - 16, 326, 4, c_col + (255,), silver_hi + (255,))
-        _draw_mini_crown_icon(ud, n_cx + nw // 2 + 16, 326, c_col + (245,))
+        nm, nf = _fit_serif(raw_nm, max_w=112, start_sz=17, min_sz=11, bold=True)
+        nw = _glow_text(n_cx, 328, nm, nf, silver_hi + (255,), n_glow)
+        _draw_4pt_gem(ud, n_cx - nw // 2 - 13, 328, 3, c_col + (255,), silver_hi + (255,))
+        _draw_mini_crown_icon(ud, n_cx + nw // 2 + 14, 328, c_col + (248,))
 
-    # 4. Couple Nameplate ("VodZyn & Laura")
+    # 4. Couple Nameplate tengah ("Vodzyn & AetherQueen") dengan auto-fit
+    c1_raw = (proposer_name or "Partner 1").strip()
+    c2_raw = (target_name or "Partner 2").strip()
     cf = _marry_serif_font(28, True)
-    c1, c2 = proposer_name[:13], target_name[:13]
-    b1 = ud.textbbox((0, 0), c1, font=cf)
+    for sz in range(28, 15, -1):
+        cand_f = _marry_serif_font(sz, True)
+        w1_t = ud.textbbox((0, 0), c1_raw, font=cand_f)[2]
+        wa_t = ud.textbbox((0, 0), "  &  ", font=cand_f)[2]
+        w2_t = ud.textbbox((0, 0), c2_raw, font=cand_f)[2]
+        if w1_t + wa_t + w2_t <= 336:
+            cf = cand_f
+            break
+    b1 = ud.textbbox((0, 0), c1_raw, font=cf)
     ba = ud.textbbox((0, 0), "  &  ", font=cf)
-    b2 = ud.textbbox((0, 0), c2, font=cf)
+    b2 = ud.textbbox((0, 0), c2_raw, font=cf)
     w1, wa, w2 = b1[2] - b1[0], ba[2] - ba[0], b2[2] - b2[0]
+    th_c = max(b1[3] - b1[1], b2[3] - b2[1])
     tot_w = w1 + wa + w2
     sx = (W - tot_w) // 2
-    cy_cp = 352
-    ud.text((sx + 1, cy_cp + 1), c1, font=cf, fill=(130, 55, 220, 180))
-    ud.text((sx, cy_cp), c1, font=cf, fill=silver_hi + (255,))
-    ud.text((sx + w1, cy_cp), "  &  ", font=cf, fill=(248, 115, 195, 255))
-    ud.text((sx + w1 + wa + 1, cy_cp + 1), c2, font=cf, fill=(220, 45, 110, 180))
-    ud.text((sx + w1 + wa, cy_cp), c2, font=cf, fill=silver_hi + (255,))
+    cy_cp = int(round(368 - th_c / 2 - b1[1]))
+    ud.text((sx + 1, cy_cp + 1), c1_raw, font=cf, fill=(130, 55, 220, 195))
+    ud.text((sx, cy_cp), c1_raw, font=cf, fill=silver_hi + (255,))
+    ud.text((sx + w1, cy_cp), "  &  ", font=cf, fill=t_gem + (255,))
+    ud.text((sx + w1 + wa + 1, cy_cp + 1), c2_raw, font=cf, fill=(220, 45, 110, 195))
+    ud.text((sx + w1 + wa, cy_cp), c2_raw, font=cf, fill=silver_hi + (255,))
 
-    # Subtitle
-    sf = _marry_serif_font(13, True)
-    sw = _glow_text(W // 2, 396, "Eternal Love", sf, silver_col + (245,), (140, 45, 190, 150))
-    _draw_heart(ud, W // 2 - sw // 2 - 14, 397, 4, v_hi + (245,))
-    _draw_heart(ud, W // 2 + sw // 2 + 14, 397, 4, c_hi + (245,))
+    # Subtitle "Eternal Love" di sela antara banner pasangan & info bar
+    sf = _marry_serif_font(12, True)
+    sw = _glow_text(W // 2, 403, "Eternal Love", sf, silver_col + (248,), (140, 45, 190, 165))
+    _draw_heart(ud, W // 2 - sw // 2 - 14, 404, 4, v_hi + (248,))
+    _draw_heart(ud, W // 2 + sw // 2 + 14, 404, 4, c_hi + (248,))
 
-    # 5. 3-Column Info Bar (Married Since | Together Forever | Ring Tier)
-    info_y = 434
+    # 5. 3-Column Info Bar (sejajar pembatas template x=375 & x=585, y_center=438)
+    info_y = 438
     date_str = now_utc().astimezone(JAKARTA).strftime("%d %b %Y")
     lbl_f = _marry_serif_font(10, False)
     val_f = _marry_serif_font(13, True)
 
-    _draw_calendar_icon(ud, 232, info_y, v_hi + (245,))
-    ud.text((252, info_y - 14), "Married Since", font=lbl_f, fill=silver_col + (215,))
+    _draw_calendar_icon(ud, 232, info_y, v_hi + (248,))
+    ud.text((252, info_y - 14), "Married Since", font=lbl_f, fill=silver_col + (218,))
     ud.text((252, info_y + 1), date_str, font=val_f, fill=silver_hi + (255,))
 
-    _draw_infinity_icon(ud, 424, info_y, silver_hi + (245,))
-    ud.text((448, info_y - 14), "Together Forever", font=lbl_f, fill=silver_col + (215,))
-    ud.text((448, info_y + 1), "Until Eternity", font=val_f, fill=silver_hi + (255,))
+    _draw_infinity_icon(ud, 416, info_y, silver_hi + (248,))
+    ud.text((440, info_y - 14), "Together Forever", font=lbl_f, fill=silver_col + (218,))
+    ud.text((440, info_y + 1), "Until Eternity", font=val_f, fill=silver_hi + (255,))
 
-    _draw_heart(ud, 616, info_y, 7, c_hi + (250,))
-    ud.text((634, info_y - 14), "Ring Tier", font=lbl_f, fill=silver_col + (215,))
-    ud.text((634, info_y + 1), ring_name.replace(" Ring", "")[:19], font=val_f, fill=silver_hi + (255,))
+    _draw_heart(ud, 618, info_y, 7, t_gem + (250,))
+    ud.text((636, info_y - 14), "Ring Tier", font=lbl_f, fill=silver_col + (218,))
+    rt_txt, rt_f = _fit_serif(ring_name.replace(" Ring", ""), max_w=118, start_sz=13, min_sz=10, bold=True)
+    ud.text((636, info_y + 1), rt_txt, font=rt_f, fill=t_gem + (255,))
 
-    # 6. Quote at Bottom
+    # 6. Soft dark backdrop pill agar quote bawah tetap kontras & terbaca tajam
+    q_overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(q_overlay).rounded_rectangle(
+        (292, 466, W - 292, 509), radius=14, fill=(10, 5, 22, 172), outline=t_glow + (95,), width=1
+    )
+    base = Image.alpha_composite(base, q_overlay)
+    ud = ImageDraw.Draw(base)
+
     qf = _marry_serif_font(12, False)
-    _glow_text(W // 2, 476, '"No matter what happens,', qf, silver_col + (235,), (120, 40, 180, 120))
-    qw2 = _glow_text(W // 2 - 6, 492, "I'll always be by your side.\"", qf, silver_col + (235,), (120, 40, 180, 120))
-    _draw_heart(ud, W // 2 + qw2 // 2 + 6, 493, 4, v_hi + (245,))
+    _glow_text(W // 2, 479, '"No matter what happens,', qf, silver_hi + (242,), (80, 28, 128, 150))
+    qw2 = _glow_text(W // 2 - 6, 496, "I'll always be by your side.\"", qf, silver_hi + (242,), (80, 28, 128, 150))
+    _draw_heart(ud, W // 2 + qw2 // 2 + 8, 497, 4, t_gem + (250,))
 
-    # 7. Subtle Animated Sparkles & Orbiting Halo Glints
+    # 7. Efek Animasi Premium (Rotating Avatar Auras, Comet Halo Trails, Falling Petals, Tier Sparkles)
     frames = []
-    num_frames = 10
+    num_frames = 12
     cx, cy = W // 2, 224
     for idx in range(num_frames):
         t = idx / num_frames
         phase = t * 2 * math.pi
+        pulse = 0.5 + 0.5 * math.sin(phase)
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        # Orbiting glints around center heart halo
-        for tilt, rx, ry, dir_s, gcol in [(-0.28, 124, 38, 1, v_hi), (0.26, 118, 34, -1, c_hi)]:
-            oa = phase * dir_s
-            ohx, ohy = rx * math.cos(oa), ry * math.sin(oa)
-            opx = cx + int(ohx * math.cos(tilt) - ohy * math.sin(tilt))
-            opy = cy + int(ohx * math.sin(tilt) + ohy * math.cos(tilt))
-            d.ellipse((opx - 4, opy - 4, opx + 4, opy + 4), fill=silver_hi + (240,))
-            d.ellipse((opx - 7, opy - 7, opx + 7, opy + 7), outline=gcol + (160,), width=1)
+        # Soft breathing glow halo di belakang hati tengah (mengikuti warna tier cincin)
+        glow_l = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow_l)
+        gr = int(78 + 14 * pulse)
+        gd.ellipse((cx - gr, cy - gr, cx + gr, cy + gr), fill=t_glow + (int(28 + 26 * pulse),))
+        glow_l = glow_l.filter(ImageFilter.GaussianBlur(24))
+        layer = Image.alpha_composite(layer, glow_l)
+        d = ImageDraw.Draw(layer)
+
+        # Rotating energy arcs & comet glints di sekeliling avatar kiri & kanan
+        for acx, acy, acol, dir_a in [(av1_cx, av1_cy, v_hi, 1), (av2_cx, av2_cy, c_hi, -1)]:
+            r_ring = 72
+            start_deg = (idx * 30 * dir_a) % 360
+            d.arc((acx - r_ring, acy - r_ring, acx + r_ring, acy + r_ring), start=start_deg, end=start_deg + 72, fill=acol + (int(165 + 75 * pulse),), width=3)
+            d.arc((acx - r_ring, acy - r_ring, acx + r_ring, acy + r_ring), start=start_deg + 180, end=start_deg + 240, fill=silver_hi + (int(110 + 70 * pulse),), width=2)
+            # Orbiting tiny diamond glint on avatar ring
+            ang_av = phase * dir_a
+            gx_a = acx + int(r_ring * math.cos(ang_av))
+            gy_a = acy + int(r_ring * math.sin(ang_av))
+            d.polygon([(gx_a, gy_a - 5), (gx_a + 4, gy_a), (gx_a, gy_a + 5), (gx_a - 4, gy_a)], fill=silver_hi + (245,))
+
+        # Dual tilted orbital comet trails around center crystal heart
+        for tilt, rx, ry, dir_s, gcol in [(-0.26, 128, 38, 1, v_hi), (0.24, 120, 34, -1, t_gem)]:
+            for trail_i in range(6):
+                oa = phase * dir_s - trail_i * 0.14 * dir_s
+                ohx, ohy = rx * math.cos(oa), ry * math.sin(oa)
+                opx = cx + int(ohx * math.cos(tilt) - ohy * math.sin(tilt))
+                opy = cy + int(ohx * math.sin(tilt) + ohy * math.cos(tilt))
+                alpha_t = max(35, 240 - trail_i * 38)
+                rad_t = max(1, 5 - trail_i // 2)
+                fill_t = silver_hi + (alpha_t,) if trail_i == 0 else gcol + (alpha_t,)
+                d.ellipse((opx - rad_t, opy - rad_t, opx + rad_t, opy + rad_t), fill=fill_t)
+                if trail_i == 0:
+                    d.ellipse((opx - 8, opy - 8, opx + 8, opy + 8), outline=gcol + (180,), width=1)
+
+        # Falling gothic rose petals di kedua sisi (ungu kiri, merah-pink kanan)
+        for pi, (px_b, ph, pcol) in enumerate([
+            (58, 0.0, v_hi), (125, 2.3, (168, 85, 247)), (310, 1.1, v_hi),
+            (650, 0.6, c_hi), (835, 2.8, (244, 63, 94)), (900, 4.1, c_hi),
+        ]):
+            prog = (t + ph / (2 * math.pi)) % 1.0
+            px = px_b + int(math.sin(phase + pi) * 14)
+            py = int(18 + prog * (H - 42))
+            d.polygon([(px, py - 5), (px + 5, py), (px + 1, py + 6), (px - 4, py + 2)], fill=pcol + (int(165 + 65 * math.sin(prog * math.pi)),))
 
         # Twinkling 4-point star flares
         for sx, sy, ph, base_sp in [
-            (285, 92, 0.0, 8), (W - 285, 92, 1.8, 8),
-            (330, 195, 2.7, 7), (W - 330, 195, 4.1, 7),
-            (235, 395, 1.0, 6), (W - 235, 395, 3.3, 6),
+            (286, 86, 0.0, 9), (W - 286, 86, 1.6, 9),
+            (322, 188, 2.6, 8), (W - 322, 188, 4.2, 8),
+            (192, 376, 1.0, 6), (W - 192, 376, 3.2, 6),
+            (cx, 134, 2.0, 7),
         ]:
-            sp = max(2, int(base_sp * (0.4 + 0.6 * math.sin(phase * 2 + ph))))
-            d.polygon([(sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2), (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2)], fill=silver_hi + (235,))
+            sp = max(2, int(base_sp * (0.35 + 0.65 * (0.5 + 0.5 * math.sin(phase * 2 + ph)))))
+            d.polygon([
+                (sx, sy - sp), (sx + 2, sy - 2), (sx + sp, sy), (sx + 2, sy + 2),
+                (sx, sy + sp), (sx - 2, sy + 2), (sx - sp, sy), (sx - 2, sy - 2),
+            ], fill=silver_hi + (245,))
 
-        comp = Image.alpha_composite(base, layer).convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        comp = Image.alpha_composite(base, layer).convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
         frames.append(comp)
 
     buf = io.BytesIO()
-    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=False)
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=72, loop=0, optimize=False)
     buf.seek(0)
     return buf
-
 
 def _render_marriage_gif_sync(
     proposer_name: str,
@@ -5965,8 +6185,8 @@ async def generate_marriage_gif(
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
     ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member, voice level, leaderboard, streak, couple, cincin nikah, ticket, dan giveaway.", [
-        "profile", "rep", "menu", "voicetime", "leaderboard", "levelreward",
-        "streak", "marry", "couple", "date", "rings", "upgradering", "divorce",
+        "profile", "bio", "title", "rep", "menu", "voicetime", "leaderboard", "levelreward",
+        "streak", "topstreak", "marry", "couple", "date", "rings", "upgradering", "divorce",
         "ticket", "gstart", "gend", "greroll", "glist"
     ]),
     ("economy", "💎 Economy, Saham & Quest", "Saldo AETH Cash, daily, work, spin, bank, transfer, saham dinamis, quest harian & kontrak mingguan.", [
@@ -5974,7 +6194,7 @@ HELP_CATEGORIES = [
         "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
     ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "museum", "topmuseum", "lelang", "boss", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
+        "fish", "sellfish", "museum", "topmuseum", "lelang", "boss", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
     ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
@@ -6049,9 +6269,20 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str, pag
         else:
             lines.append(f"**`!{command.name}`** — {doc}")
 
-    field_body = "\n\n".join(lines) if lines else "Belum ada perintah tersedia di kategori ini."
+    footer_hint = f"\n{UI_DIVIDER}\n💡 *Klik tombol di bawah untuk menjalankan, atau ketik `!help <command>`.*"
     if lines:
-        field_body += f"\n{UI_DIVIDER}\n💡 *Klik tombol di bawah untuk menjalankan, atau ketik `!help <command>`.*"
+        kept = []
+        used = 0
+        budget = 1024 - len(footer_hint)
+        for ln in lines:
+            add_len = len(ln) + (2 if kept else 0)
+            if used + add_len > budget and kept:
+                break
+            kept.append(ln)
+            used += add_len
+        field_body = "\n\n".join(kept) + footer_hint
+    else:
+        field_body = "Belum ada perintah tersedia di kategori ini."
     embed.add_field(
         name=f"📋 Daftar Perintah (Hal. {page + 1}/{total_pages})\n{UI_DIVIDER}",
         value=field_body[:1024],
@@ -6543,7 +6774,7 @@ class HelpPageButton(discord.ui.Button):
 
 class HelpSearchButton(discord.ui.Button):
     def __init__(self, bot_instance: commands.Bot, row: int = 1):
-        super().__init__(label="🔍 Cari Command", style=discord.ButtonStyle.primary, row=row)
+        super().__init__(label="Cari", emoji="🔍", style=discord.ButtonStyle.primary, row=row)
         self.bot_instance = bot_instance
 
     async def callback(self, interaction: discord.Interaction):
@@ -6581,16 +6812,16 @@ class HelpCategoryView(discord.ui.View):
         page = max(0, min(page, total_pages - 1))
         page_names = [c.name for c in valid_cmds[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]]
 
-        # Row 1: Slide kategori (kiri/kanan) + halaman dalam kategori + cari command
-        self.add_item(HelpQuickButton(bot_instance, "⏮️ Kat. Prev", prev_cat_key, discord.ButtonStyle.secondary, row=1))
-        self.add_item(HelpPageButton(bot_instance, current_cat, max(0, page - 1), "◀️ Hal.", disabled=(page == 0), row=1))
+        # Row 1: Navigasi ringkas & simetris agar label tidak terpotong di HP maupun desktop
+        self.add_item(HelpQuickButton(bot_instance, "⏮️ Kat", prev_cat_key, discord.ButtonStyle.secondary, row=1))
+        self.add_item(HelpPageButton(bot_instance, current_cat, max(0, page - 1), "◀️ Hal", disabled=(page == 0), row=1))
         self.add_item(HelpSearchButton(bot_instance, row=1))
-        self.add_item(HelpPageButton(bot_instance, current_cat, min(total_pages - 1, page + 1), "Hal. ▶️", disabled=(page >= total_pages - 1), row=1))
-        self.add_item(HelpQuickButton(bot_instance, "Kat. Next ⏭️", next_cat_key, discord.ButtonStyle.secondary, row=1))
+        self.add_item(HelpPageButton(bot_instance, current_cat, min(total_pages - 1, page + 1), "Hal ▶️", disabled=(page >= total_pages - 1), row=1))
+        self.add_item(HelpQuickButton(bot_instance, "Kat ⏭️", next_cat_key, discord.ButtonStyle.secondary, row=1))
 
-        # Row 2..3: Tombol cepat command pada halaman aktif
+        # Row 2..3: Grid seimbang 4 + 4 agar teks tombol command tampil utuh & lega
         for idx, cmd_name in enumerate(page_names):
-            btn_row = 2 + (idx // 5)
+            btn_row = 2 + (idx // 4)
             self.add_item(HelpCommandButton(cmd_name, row=btn_row))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -6603,6 +6834,23 @@ class HelpCategoryView(discord.ui.View):
         return True
 
 
+async def _clone_ctx_for_interaction(bot_instance: commands.Bot, orig_ctx, interaction: discord.Interaction):
+    """Buat salinan context aman untuk tombol Dashboard baik dari prefix (!menu) maupun slash (/menu)."""
+    import copy as _copy
+    msg = getattr(orig_ctx, "message", None)
+    if msg is not None:
+        ctx_copy = await bot_instance.get_context(msg)
+    else:
+        ctx_copy = _copy.copy(orig_ctx)
+        if hasattr(ctx_copy, "interaction"):
+            ctx_copy.interaction = interaction
+    ctx_copy.author = interaction.user
+    ctx_copy.channel = interaction.channel
+    if interaction.guild is not None:
+        ctx_copy.guild = interaction.guild
+    return ctx_copy
+
+
 class DashboardActionButton(discord.ui.Button):
     def __init__(self, label: str, cmd_name: str, style: discord.ButtonStyle, row: int):
         super().__init__(label=label, style=style, row=row)
@@ -6611,10 +6859,7 @@ class DashboardActionButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         orig_ctx = self.view.orig_ctx
         if interaction.user.id != orig_ctx.author.id:
-            # Allow any member clicking the dashboard to run the command under their own context
-            ctx_copy = await self.view.bot_instance.get_context(orig_ctx.message)
-            ctx_copy.author = interaction.user
-            ctx_copy.channel = interaction.channel
+            ctx_copy = await _clone_ctx_for_interaction(self.view.bot_instance, orig_ctx, interaction)
             await _execute_help_command(interaction, ctx_copy, self.cmd_name, None)
             return
         await _execute_help_command(interaction, orig_ctx, self.cmd_name, None)
@@ -6625,9 +6870,7 @@ class DashboardSearchButton(discord.ui.Button):
         super().__init__(label="🔍 Cari Command", style=discord.ButtonStyle.primary, row=row)
 
     async def callback(self, interaction: discord.Interaction):
-        ctx_copy = await self.view.bot_instance.get_context(self.view.orig_ctx.message)
-        ctx_copy.author = interaction.user
-        ctx_copy.channel = interaction.channel
+        ctx_copy = await _clone_ctx_for_interaction(self.view.bot_instance, self.view.orig_ctx, interaction)
         await interaction.response.send_modal(HelpSearchModal(self.view.bot_instance, ctx_copy))
 
 
@@ -6636,9 +6879,7 @@ class DashboardHelpButton(discord.ui.Button):
         super().__init__(label="📖 Semua Fitur (!help)", style=discord.ButtonStyle.secondary, row=row)
 
     async def callback(self, interaction: discord.Interaction):
-        ctx_copy = await self.view.bot_instance.get_context(self.view.orig_ctx.message)
-        ctx_copy.author = interaction.user
-        ctx_copy.channel = interaction.channel
+        ctx_copy = await _clone_ctx_for_interaction(self.view.bot_instance, self.view.orig_ctx, interaction)
         first_cat = HELP_SLIDE_CATEGORIES[0][0]
         embed = build_help_category_embed(self.view.bot_instance, first_cat, page=0)
         view = HelpCategoryView(self.view.bot_instance, ctx_copy, first_cat, page=0)
@@ -7083,9 +7324,9 @@ def _draw_3d_creature_icon(
     sc = s / 54.0
 
     # Ambient cosmic aura & swirling orbital energy rings for epic/mythic/legendary
-    aura_alpha = 85 if rarity == "legendary" else (60 if rarity == "mythic" else 32)
+    aura_alpha = 110 if rarity in ("secret", "primordial") else (95 if rarity in ("transcendent", "divine") else (85 if rarity == "legendary" else (60 if rarity == "mythic" else 32)))
     d.ellipse([cx - int(46 * sc), cy - int(32 * sc), cx + int(46 * sc), cy + int(32 * sc)], fill=(r, g, b, aura_alpha))
-    if rarity in ("legendary", "mythic"):
+    if rarity in ("secret", "primordial", "transcendent", "divine", "legendary", "mythic"):
         d.arc([cx - int(58 * sc), cy - int(22 * sc), cx + int(58 * sc), cy + int(28 * sc)], 190, 350, fill=(253, 224, 71, 150), width=max(1, int(2 * sc)))
 
     # 1. Trash items
@@ -7240,7 +7481,7 @@ def _draw_3d_creature_icon(
             d.line([(cx - 19, cy - 1), (cx - 27, cy - 6)], fill=hi, width=2)
 
     # Front orbital energy ring & golden sparkles for Legendary/Mythic
-    if rarity in ("legendary", "mythic"):
+    if rarity in ("secret", "primordial", "transcendent", "divine", "legendary", "mythic"):
         d.arc([cx - int(58 * sc), cy - int(22 * sc), cx + int(58 * sc), cy + int(28 * sc)], 5, 175, fill=(254, 240, 138, 235), width=max(1, int(2.5 * sc)))
         for sx, sy in [(cx - int(44 * sc), cy - int(22 * sc)), (cx + int(42 * sc), cy - int(20 * sc)), (cx - int(36 * sc), cy + int(20 * sc))]:
             d.line([(sx - 4, sy), (sx + 4, sy)], fill=(254, 249, 195, 255), width=2)
@@ -7307,6 +7548,10 @@ def generate_museum_card_png(
     draw.line([(34, 92), (W - 34, 92)], fill=(56, 189, 248, 125), width=2)
 
     rarity_colors = {
+        "secret": (255, 255, 255),
+        "primordial": (251, 146, 60),
+        "transcendent": (192, 132, 252),
+        "divine": (56, 189, 248),
         "legendary": (250, 204, 21),
         "mythic": (217, 70, 239),
         "epic": (249, 115, 22),
@@ -7347,6 +7592,27 @@ def generate_museum_card_png(
             "mutiara void": "void_pearl",
             "kraken emas": "golden_kraken",
             "koi phoenix kosmik": "celestial_phoenix_fish",
+            "pari seraphim": "seraphim_ray",
+            "ubur-ubur aurelia": "aurelia_jelly",
+            "marlin valkyrie": "valkyrie_marlin",
+            "penyu solaris": "solaris_turtle",
+            "koi zephyr surga": "zephyr_koi",
+            "paus malaikat": "archangel_whale",
+            "leviathan nebula": "nebula_leviathan",
+            "hiu pulsar": "pulsar_shark",
+            "hydra astral": "astral_hydra",
+            "kraken quasar": "quasar_kraken",
+            "ular infinity": "infinity_serpent",
+            "koi galaksi abadi": "galaxy_phoenix_koi",
+            "megalodon genesis": "genesis_megalodon",
+            "behemoth kekacauan": "chaos_behemoth",
+            "penyu titan dunia": "titan_world_turtle",
+            "naga keabadian": "eternity_dragon",
+            "leviathan omega": "omega_leviathan",
+            "dewa asal aether": "origin_aether_god",
+            "koi glitch anomali": "glitch_phantom_koi",
+            "raja void gerhana": "eclipse_void_monarch",
+            "ikan nol: penguasa aether": "zero_aether_sovereign",
         }
         base_dir = os.path.dirname(os.path.abspath(__file__))
         art_dirs = [
@@ -7397,7 +7663,7 @@ def generate_museum_card_png(
             outer_poly = _chamfer_rect(x0, y0, x0 + cw, y0 + ch, 14)
             inner_poly = _chamfer_rect(x0 + 5, y0 + 5, x0 + cw - 5, y0 + ch - 5, 11)
 
-            if rar == "legendary":
+            if rar in ("secret", "primordial", "transcendent", "divine", "legendary"):
                 cd.polygon(_chamfer_rect(x0 - 3, y0 - 3, x0 + cw + 3, y0 + ch + 3, 16), outline=(244, 63, 94, 150), width=4)
                 cd.polygon(outer_poly, fill=(24, 12, 34, 245), outline=(250, 204, 21, 255), width=3)
                 cd.polygon(inner_poly, outline=(244, 63, 94, 195), width=2)
@@ -7486,7 +7752,7 @@ def generate_balance_card_png(
     th = ATM_CARD_THEMES.get(theme_key, ATM_CARD_THEMES["obsidian"])
     c1, c2, acc, txt = th["c1"], th["c2"], th["accent"], th["text"]
 
-    W, H = 860, 460
+    W, H = 860, 496
     img = Image.new("RGBA", (W, H), (8, 12, 24, 255))
     draw = ImageDraw.Draw(img)
 
@@ -7508,58 +7774,141 @@ def generate_balance_card_png(
     draw.rounded_rectangle([14, 14, W - 14, H - 14], radius=28, outline=(*acc, 210), width=3)
     draw.rounded_rectangle([22, 22, W - 22, H - 22], radius=22, outline=(255, 255, 255, 35), width=1)
 
-    f_brand = _pil_font(22, bold=True)
-    f_sub = _pil_font(14, bold=False)
+    def _fit_text(label: str, max_w: int, start_sz: int, min_sz: int = 12, bold: bool = True):
+        s_txt = str(label or "")
+        for sz in range(start_sz, min_sz - 1, -1):
+            fn = _pil_font(sz, bold=bold)
+            if draw.textlength(s_txt, font=fn) <= max_w:
+                return s_txt, fn
+        fn = _pil_font(min_sz, bold=bold)
+        while len(s_txt) > 3 and draw.textlength(s_txt + "...", font=fn) > max_w:
+            s_txt = s_txt[:-1]
+        return (s_txt + "..." if s_txt != str(label or "") else s_txt), fn
+
+    def _compact_amount(val: int) -> str:
+        n = abs(int(val))
+        sign = "-" if int(val) < 0 else ""
+        for div, suf in ((10**15, "Qa"), (10**12, "T"), (10**9, "B"), (10**6, "M"), (10**3, "K")):
+            if n >= div:
+                v = n / div
+                s = f"{v:.2f}".rstrip("0").rstrip(".")
+                return f"{sign}{s}{suf}"
+        return f"{int(val):,}".replace(",", ".")
+
+    def _fit_amount(val: int, max_w: int, start_sz: int, min_sz: int = 15):
+        full_str = f"{int(val):,}".replace(",", ".")
+        for sz in range(start_sz, min_sz - 1, -1):
+            fn = _pil_font(sz, bold=True)
+            if draw.textlength(full_str, font=fn) <= max_w:
+                return full_str, fn
+        comp_str = _compact_amount(val)
+        for sz in range(start_sz, min_sz - 1, -1):
+            fn = _pil_font(sz, bold=True)
+            if draw.textlength(comp_str, font=fn) <= max_w:
+                return comp_str, fn
+        return comp_str, _pil_font(min_sz, bold=True)
+
+    f_sub = _pil_font(13, bold=False)
+    f_sub_b = _pil_font(13, bold=True)
     f_num = _pil_font(22, bold=True)
-    f_big = _pil_font(28, bold=True)
-    f_lbl = _pil_font(15, bold=False)
+    f_lbl = _pil_font(14, bold=False)
 
-    draw.text((46, 40), "AETH BANK // PLATINUM QUANTUM CARD", font=f_brand, fill=(*txt, 255))
+    # Header
+    brand_txt, f_brand = _fit_text("AETH BANK // PLATINUM QUANTUM CARD", W - 260, 21, 14, bold=True)
+    draw.text((46, 40), brand_txt, font=f_brand, fill=(*txt, 255))
     tier = "SOVEREIGN" if total >= 5_000_000 else ("DIAMOND" if total >= 1_000_000 else ("GOLD" if total >= 250_000 else "STANDARD"))
-    draw.rounded_rectangle([W - 185, 36, W - 44, 72], radius=12, fill=(*acc, 55), outline=(*acc, 220), width=2)
-    draw.text((W - 166, 45), f"TIER: {tier}", font=f_sub, fill=(*txt, 255))
+    tier_txt = f"TIER: {tier}"
+    tw_tier = int(draw.textlength(tier_txt, font=f_sub_b))
+    pill_w = max(136, tw_tier + 28)
+    pill_x0 = W - 44 - pill_w
+    _ov_tier = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(_ov_tier).rounded_rectangle([pill_x0, 35, W - 44, 71], radius=12, fill=(*acc, 60), outline=(*acc, 225), width=2)
+    img.alpha_composite(_ov_tier)
+    draw = ImageDraw.Draw(img)
+    draw.text((pill_x0 + (pill_w - tw_tier) // 2, 44), tier_txt, font=f_sub_b, fill=(*txt, 255))
 
-    cx0, cy0 = 48, 96
-    draw.rounded_rectangle([cx0, cy0, cx0 + 72, cy0 + 52], radius=10, fill=(234, 179, 8, 255), outline=(254, 240, 138, 255), width=2)
-    draw.line([(cx0 + 24, cy0), (cx0 + 24, cy0 + 52)], fill=(161, 98, 7, 255), width=2)
-    draw.line([(cx0 + 48, cy0), (cx0 + 48, cy0 + 52)], fill=(161, 98, 7, 255), width=2)
-    draw.line([(cx0, cy0 + 26), (cx0 + 72, cy0 + 26)], fill=(161, 98, 7, 255), width=2)
+    # Chip + contactless + masked card number
+    cx0, cy0 = 48, 92
+    draw.rounded_rectangle([cx0, cy0, cx0 + 70, cy0 + 50], radius=10, fill=(234, 179, 8, 255), outline=(254, 240, 138, 255), width=2)
+    draw.line([(cx0 + 23, cy0), (cx0 + 23, cy0 + 50)], fill=(161, 98, 7, 255), width=2)
+    draw.line([(cx0 + 47, cy0), (cx0 + 47, cy0 + 50)], fill=(161, 98, 7, 255), width=2)
+    draw.line([(cx0, cy0 + 25), (cx0 + 70, cy0 + 25)], fill=(161, 98, 7, 255), width=2)
     for r_arc in (12, 22, 32):
-        draw.arc([cx0 + 82, cy0 + 26 - r_arc // 2, cx0 + 82 + r_arc, cy0 + 26 + r_arc // 2], 300, 60, fill=(*acc, 220), width=2)
+        draw.arc([cx0 + 80, cy0 + 25 - r_arc // 2, cx0 + 80 + r_arc, cy0 + 25 + r_arc // 2], 300, 60, fill=(*acc, 220), width=2)
 
     uid_str = str(user_id).zfill(8)
     card_no = f"4829   ••••   ••••   {uid_str[-4:]}"
-    draw.text((178, 108), card_no, font=f_num, fill=(*txt, 235))
+    draw.text((178, 104), card_no, font=f_num, fill=(*txt, 235))
 
-    boxes = [
-        ("WALLET", format_cash(wallet), 46, 180, 240),
-        ("BANK VAULT", format_cash(bank), 306, 180, 240),
-        ("TOTAL WEALTH", format_cash(total), 566, 180, 248),
+    # Row 1: Full-width TOTAL WEALTH box
+    tx0, ty0, tw_box, th_box = 46, 162, W - 92, 86
+    _ov_tbox = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(_ov_tbox).rounded_rectangle([tx0, ty0, tx0 + tw_box, ty0 + th_box], radius=16, fill=(10, 14, 26, 175), outline=(*acc, 195), width=2)
+    img.alpha_composite(_ov_tbox)
+    draw = ImageDraw.Draw(img)
+    draw.text((tx0 + 20, ty0 + 14), "TOTAL WEALTH", font=f_sub_b, fill=(*acc, 255))
+    unit_t = "AETH CASH"
+    ut_w = int(draw.textlength(unit_t, font=f_sub))
+    draw.text((tx0 + tw_box - 20 - ut_w, ty0 + 14), unit_t, font=f_sub, fill=(*txt, 170))
+    total_str, f_total = _fit_amount(total, tw_box - 40, start_sz=34, min_sz=18)
+    draw.text((tx0 + 20, ty0 + 36), total_str, font=f_total, fill=(*txt, 255))
+
+    # Row 2: Two wide columns (WALLET & BANK VAULT)
+    gap = 16
+    col_w = (W - 92 - gap) // 2
+    sub_boxes = [
+        ("WALLET", wallet, 46, 262, col_w),
+        ("BANK VAULT", bank, 46 + col_w + gap, 262, col_w),
     ]
-    for lbl, val, bx, by, bw in boxes:
-        draw.rounded_rectangle([bx, by, bx + bw, by + 98], radius=16, fill=(10, 14, 26, 195), outline=(*acc, 145), width=2)
-        draw.text((bx + 16, by + 16), lbl, font=f_sub, fill=(*acc, 255))
-        draw.text((bx + 16, by + 46), val, font=f_num, fill=(*txt, 255))
+    for lbl, val, bx, by, bw in sub_boxes:
+        _ov_sbox = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(_ov_sbox).rounded_rectangle([bx, by, bx + bw, by + 84], radius=16, fill=(10, 14, 26, 165), outline=(*acc, 155), width=2)
+        img.alpha_composite(_ov_sbox)
+        draw = ImageDraw.Draw(img)
+        draw.text((bx + 20, by + 13), lbl, font=f_sub_b, fill=(*acc, 255))
+        unit_s = "AETH"
+        us_w = int(draw.textlength(unit_s, font=f_sub))
+        draw.text((bx + bw - 20 - us_w, by + 13), unit_s, font=f_sub, fill=(*txt, 170))
+        val_str, f_val = _fit_amount(val, bw - 40, start_sz=28, min_sz=15)
+        draw.text((bx + 20, by + 37), val_str, font=f_val, fill=(*txt, 255))
 
-    draw.text((46, 304), f"VOICE REWARD HARI INI: {format_cash(voice_earned)} / {format_cash(voice_cap)}", font=f_lbl, fill=(*txt, 220))
-    bar_x0, bar_y0, bar_x1, bar_y1 = 46, 332, W - 46, 352
+    # Voice reward progress bar
+    vr_txt, f_vr = _fit_text(
+        f"VOICE REWARD HARI INI: {format_cash(voice_earned)} / {format_cash(voice_cap)}",
+        W - 92, 14, 11, bold=False
+    )
+    draw.text((46, 366), vr_txt, font=f_vr, fill=(*txt, 220))
+    bar_x0, bar_y0, bar_x1, bar_y1 = 46, 392, W - 46, 412
     draw.rounded_rectangle([bar_x0, bar_y0, bar_x1, bar_y1], radius=10, fill=(10, 14, 26, 210), outline=(*acc, 120), width=1)
     pct = max(0.0, min(1.0, voice_earned / max(1, voice_cap)))
     fill_w = int((bar_x1 - bar_x0) * pct)
     if fill_w > 12:
         draw.rounded_rectangle([bar_x0 + 2, bar_y0 + 2, bar_x0 + fill_w - 2, bar_y1 - 2], radius=8, fill=(*acc, 235))
 
-    clean_name = "".join(ch for ch in (display_name or "MEMBER") if ord(ch) < 0x10000)[:24].upper()
-    draw.text((46, 384), "CARDHOLDER", font=f_sub, fill=(*acc, 220))
+    # Footer: Theme right-aligned, Cardholder & Title auto-fitted so they never overlap
+    theme_lbl, f_theme = _fit_text(f"THEME: {th['name'].upper()}", 230, 13, 10, bold=True)
+    theme_w = int(draw.textlength(theme_lbl, font=f_theme))
+    theme_x = W - 46 - theme_w
+    left_max_w = max(240, theme_x - 46 - 24)
+
+    draw.text((46, 428), "CARDHOLDER", font=f_sub, fill=(*acc, 220))
     if title_text:
-        clean_title = "".join(ch for ch in str(title_text) if ord(ch) < 0x10000).strip()[:24].upper()
-        if clean_title:
-            tw = int(draw.textlength(clean_title, font=f_sub)) + 20
-            px0 = 158
-            draw.rounded_rectangle([px0, 380, min(W - 240, px0 + tw), 401], radius=8, fill=(*acc, 55), outline=(*acc, 210), width=1)
-            draw.text((px0 + 10, 383), clean_title, font=f_sub, fill=(*txt, 255))
-    draw.text((46, 404), clean_name, font=f_big, fill=(*txt, 255))
-    draw.text((W - 230, 406), f"THEME: {th['name'].upper()}", font=f_sub, fill=(*txt, 175))
+        raw_title = "".join(ch for ch in str(title_text) if ord(ch) < 0x10000).strip().upper()
+        if raw_title:
+            px0 = 152
+            pill_max_w = max(80, theme_x - px0 - 20)
+            clean_title, f_title = _fit_text(raw_title, pill_max_w - 20, 12, 10, bold=True)
+            tw = int(draw.textlength(clean_title, font=f_title)) + 20
+            _ov_tpill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            ImageDraw.Draw(_ov_tpill).rounded_rectangle([px0, 424, px0 + tw, 445], radius=8, fill=(*acc, 65), outline=(*acc, 220), width=1)
+            img.alpha_composite(_ov_tpill)
+            draw = ImageDraw.Draw(img)
+            draw.text((px0 + 10, 428), clean_title, font=f_title, fill=(*txt, 255))
+
+    clean_name_raw = "".join(ch for ch in (display_name or "MEMBER") if ord(ch) < 0x10000).strip().upper() or "MEMBER"
+    clean_name, f_big = _fit_text(clean_name_raw, left_max_w, 26, 15, bold=True)
+    draw.text((46, 448), clean_name, font=f_big, fill=(*txt, 255))
+    draw.text((theme_x, 454), theme_lbl, font=f_theme, fill=(*txt, 175))
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -7917,7 +8266,7 @@ def get_user_unlocked_titles(user_id: int) -> list[str]:
         if fp and (int(fp["total_caught"] or 0) >= 100 or int(fp["skill_level"] or 1) >= 10):
             unlocked.append("raja_samudra")
 
-        rare_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") in ("mythic", "legendary")]
+        rare_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") in ("mythic", "legendary", "divine", "transcendent", "primordial", "secret")]
         if rare_keys:
             ph = ",".join("?" for _ in rare_keys)
             has_mus = db.execute(f"SELECT 1 FROM user_fish_museum WHERE user_id = ? AND fish_key IN ({ph}) LIMIT 1", [uid] + rare_keys).fetchone()
@@ -8572,7 +8921,9 @@ def process_stock_limit_orders() -> list[dict]:
                 db.execute("DELETE FROM stock_limit_orders WHERE id = ?", (oid,))
                 continue
 
-            proceeds = cur_p * sell_qty
+            gross_proceeds = cur_p * sell_qty
+            sell_fee = int(round(gross_proceeds * 0.015))
+            proceeds = max(0, gross_proceeds - sell_fee)
             rem = held - sell_qty
             _ensure_econ_account_tx(db, uid, now_iso)
             db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (proceeds, now_iso, uid))
@@ -8582,8 +8933,8 @@ def process_stock_limit_orders() -> list[dict]:
                 db.execute("UPDATE stock_portfolios SET shares = ?, updated_at = ? WHERE user_id = ? AND symbol = ?", (rem, now_iso, uid, sym))
             db.execute("DELETE FROM stock_limit_orders WHERE id = ?", (oid,))
             acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
-            _log_econ_tx(db, uid, "stock_sell", proceeds, int(acc["wallet"]), int(acc["bank"]), f"Auto-Sell Limit {sell_qty} {sym} @ {cur_p}", guild_id=gid, timestamp=now_iso)
-            executed.append({"user_id": uid, "symbol": sym, "shares": sell_qty, "price": cur_p, "proceeds": proceeds})
+            _log_econ_tx(db, uid, "stock_sell", proceeds, int(acc["wallet"]), int(acc["bank"]), f"Auto-Sell Limit {sell_qty} {sym} @ {cur_p} (Fee 1.5%: {sell_fee})", guild_id=gid, timestamp=now_iso)
+            executed.append({"user_id": uid, "symbol": sym, "shares": sell_qty, "price": cur_p, "fee": sell_fee, "proceeds": proceeds})
     return executed
 
 
@@ -8612,4 +8963,4 @@ async def send_dev_private_notice(target):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-    ]
+        ]
