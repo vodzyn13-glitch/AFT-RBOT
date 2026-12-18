@@ -1,5 +1,10 @@
 import aiohttp
 from core import *
+from trial_access import (
+    handle_locked_prefix_attempt,
+    is_guild_access_locked,
+    send_dev_guild_join_report,
+)
 from community import *
 from economy_games import *
 
@@ -15,7 +20,10 @@ async def announce_level_up(channel, member, level, cash_bonus: int = 0, unlocke
 
     try:
         me = channel.guild.me
-        if me is None or not channel.permissions_for(me).send_messages:
+        if me is None:
+            return
+        perms = channel.permissions_for(me)
+        if not (perms.view_channel and perms.send_messages and perms.embed_links):
             return
 
         desc_lines = [
@@ -94,7 +102,7 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
             inline=False
         )
 
-        if duration is not None:
+        if duration is not None and duration > 0:
             embed.add_field(
                 name="⏱️ Durasi Voice",
                 value=format_time(duration),
@@ -109,6 +117,8 @@ async def send_voice_log(channel, member, status, timestamp, duration=None):
             allowed_mentions=discord.AllowedMentions.none()
         )
 
+    except (discord.Forbidden, discord.NotFound):
+        return
     except TRANSIENT_NET_ERRORS as error:
         logger.warning("Voice logger error: %s", error)
 
@@ -452,6 +462,7 @@ async def reconcile_active_voice():
 @bot.event
 async def on_ready():
     load_blacklisted_guilds_cache()
+    load_dev_privacy_cache()
     load_guild_brand_cache()
     for g in bot.guilds:
         if is_auto_brand_enabled(g.id):
@@ -460,14 +471,6 @@ async def on_ready():
         await reconcile_active_voice()
         await reconcile_tempvoice()
         bot._reconciled = True
-
-    if not getattr(bot, "_slash_synced", False):
-        try:
-            synced = await bot.tree.sync()
-            bot._slash_synced = True
-            logger.info("Slash commands synced globally: %d commands", len(synced))
-        except Exception as sync_err:
-            logger.warning("Gagal sync slash commands: %s", sync_err)
 
     if not check_levels.is_running():
         check_levels.start()
@@ -511,6 +514,7 @@ async def on_guild_join(guild: discord.Guild):
     set_auto_detect(guild.id, False)
     if is_auto_brand_enabled(guild.id):
         await sync_bot_guild_nickname(guild)
+    asyncio.create_task(send_dev_guild_join_report(bot, guild))
 
 
 @bot.event
@@ -568,6 +572,19 @@ async def on_message(message):
                 except TRANSIENT_NET_ERRORS:
                     pass
             return
+
+    # Sistem Trial / Kunci Akses Server (semua fitur terkunci kecuali Developer)
+    if is_guild_access_locked(message.guild.id, bot) and message.author.id != int(OWNER_USER_ID):
+        content_stripped = (message.content or "").strip()
+        is_cmd_attempt = content_stripped.startswith("!") or (
+            bot.user is not None and (
+                content_stripped.startswith(f"<@{bot.user.id}>")
+                or content_stripped.startswith(f"<@!{bot.user.id}>")
+            )
+        )
+        if is_cmd_attempt:
+            await handle_locked_prefix_attempt(message, bot)
+        return
 
     # Auto Detect toxic (jika aktif) dicek sebelum AFK & command
     if is_auto_detect_enabled(message.guild.id):
@@ -647,7 +664,7 @@ async def on_voice_state_update(member, before, after):
         old_level = 1
         new_level = 1
 
-        with get_db() as db:
+        with get_db_immediate() as db:
             row = db.execute(
                 "SELECT joined_at FROM active_voice WHERE user_id = ? AND guild_id = ?",
                 (str(member.id), str(member.guild.id))
@@ -690,7 +707,7 @@ async def on_voice_state_update(member, before, after):
                 (str(member.id), str(member.guild.id))
             )
 
-        await send_voice_log(before.channel, member, "LEAVE", now, duration)
+        await send_voice_log(before.channel, member, "LEAVE", now, duration if duration > 0 else None)
 
         if new_level > old_level and new_level >= 1:
             await announce_level_up(before.channel, member, new_level)
