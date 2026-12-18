@@ -96,6 +96,51 @@ RING_EMOJI_SPECS = {
         "core": (255, 255, 255),
         "level": 4,
     },
+    "divine": {
+        "emoji_name": "aether_ring_divine",
+        "fallback": "🕊️",
+        "band": (186, 230, 253),
+        "band_hi": (240, 249, 255),
+        "gem": (56, 189, 248),
+        "core": (255, 255, 255),
+        "level": 4,
+    },
+    "astral": {
+        "emoji_name": "aether_ring_astral",
+        "fallback": "🌌",
+        "band": (165, 180, 252),
+        "band_hi": (224, 231, 255),
+        "gem": (129, 140, 248),
+        "core": (255, 255, 255),
+        "level": 4,
+    },
+    "transcendent": {
+        "emoji_name": "aether_ring_trans",
+        "fallback": "🔮",
+        "band": (216, 180, 254),
+        "band_hi": (245, 208, 254),
+        "gem": (192, 132, 252),
+        "core": (255, 255, 255),
+        "level": 4,
+    },
+    "primordial": {
+        "emoji_name": "aether_ring_primor",
+        "fallback": "☄️",
+        "band": (253, 186, 116),
+        "band_hi": (255, 237, 213),
+        "gem": (249, 115, 22),
+        "core": (255, 255, 255),
+        "level": 4,
+    },
+    "sovereign": {
+        "emoji_name": "aether_ring_sov",
+        "fallback": "⚜️",
+        "band": (253, 224, 71),
+        "band_hi": (254, 249, 195),
+        "gem": (255, 255, 255),
+        "core": (250, 204, 21),
+        "level": 4,
+    },
 }
 
 
@@ -206,6 +251,9 @@ FISH_ROD_EMOJI_SPECS = {
     "celestial": {"emoji_name": "aether_rod_celestial", "fallback": "🌌"},
     "quantum": {"emoji_name": "aether_rod_quantum", "fallback": "🔱"},
     "sovereign": {"emoji_name": "aether_rod_sovereign", "fallback": "💎"},
+    "divine_rod": {"emoji_name": "aether_rod_divine", "fallback": "✨"},
+    "transcendent_rod": {"emoji_name": "aether_rod_transcendent", "fallback": "🌠"},
+    "primordial_rod": {"emoji_name": "aether_rod_primordial", "fallback": "☄️"},
 }
 
 FISH_TIER_EMOJI_SPECS = {
@@ -216,6 +264,10 @@ FISH_TIER_EMOJI_SPECS = {
     "epic": {"emoji_name": "aether_fish_epic", "fallback": "🐋"},
     "mythic": {"emoji_name": "aether_fish_mythic", "fallback": "💎"},
     "legendary": {"emoji_name": "aether_fish_legendary", "fallback": "🌠"},
+    "divine": {"emoji_name": "aether_fish_divine", "fallback": "✨"},
+    "transcendent": {"emoji_name": "aether_fish_transcendent", "fallback": "🌌"},
+    "primordial": {"emoji_name": "aether_fish_primordial", "fallback": "☄️"},
+    "secret": {"emoji_name": "aether_fish_secret", "fallback": "❓"},
 }
 
 FISH_SPECIES_EMOJI_SPECS = {
@@ -260,6 +312,31 @@ FISH_SPECIES_EMOJI_SPECS = {
     "eclipse_megalodon": {"emoji_name": "aether_sp_eclipse_mega", "fallback": "🦈"},
     "eternal_world_koi": {"emoji_name": "aether_sp_eternal_koi", "fallback": "✨"},
     "aether_core_phoenix": {"emoji_name": "aether_sp_core_phoenix", "fallback": "🦅"},
+    # Divine (6)
+    "seraphim_ray": {"emoji_name": "aether_sp_seraphim_ray", "fallback": "🪽"},
+    "aurelia_jelly": {"emoji_name": "aether_sp_aurelia_jelly", "fallback": "🪼"},
+    "valkyrie_marlin": {"emoji_name": "aether_sp_valkyrie_marlin", "fallback": "🗡️"},
+    "solaris_turtle": {"emoji_name": "aether_sp_solaris_turtle", "fallback": "🐢"},
+    "zephyr_koi": {"emoji_name": "aether_sp_zephyr_koi", "fallback": "✨"},
+    "archangel_whale": {"emoji_name": "aether_sp_archangel_whale", "fallback": "🐋"},
+    # Transcendent (6)
+    "nebula_leviathan": {"emoji_name": "aether_sp_nebula_lev", "fallback": "🌌"},
+    "pulsar_shark": {"emoji_name": "aether_sp_pulsar_shark", "fallback": "🦈"},
+    "astral_hydra": {"emoji_name": "aether_sp_astral_hydra", "fallback": "🐍"},
+    "quasar_kraken": {"emoji_name": "aether_sp_quasar_kraken", "fallback": "🐙"},
+    "infinity_serpent": {"emoji_name": "aether_sp_infinity_serp", "fallback": "♾️"},
+    "galaxy_phoenix_koi": {"emoji_name": "aether_sp_galaxy_koi", "fallback": "🌠"},
+    # Primordial (6)
+    "genesis_megalodon": {"emoji_name": "aether_sp_genesis_mega", "fallback": "☄️"},
+    "chaos_behemoth": {"emoji_name": "aether_sp_chaos_behem", "fallback": "🔥"},
+    "titan_world_turtle": {"emoji_name": "aether_sp_titan_turtle", "fallback": "🌍"},
+    "eternity_dragon": {"emoji_name": "aether_sp_eternity_drag", "fallback": "🐉"},
+    "omega_leviathan": {"emoji_name": "aether_sp_omega_lev", "fallback": "⚡"},
+    "origin_aether_god": {"emoji_name": "aether_sp_origin_god", "fallback": "👑"},
+    # Secret (3)
+    "glitch_phantom_koi": {"emoji_name": "aether_sp_glitch_koi", "fallback": "❓"},
+    "eclipse_void_monarch": {"emoji_name": "aether_sp_void_monarch", "fallback": "🌑"},
+    "zero_aether_sovereign": {"emoji_name": "aether_sp_zero_sov", "fallback": "🕳️"},
 }
 
 STREAK_EMOJI_CACHE: dict[str, str] = {}
@@ -764,54 +841,91 @@ def render_streak_card_gif_sync(
     cash2: int = 0,
     is_frozen: bool = False,
 ) -> io.BytesIO:
-    """Kartu profil streak dengan upgrade otomatis + info Tanggal Dibuat, Interaksi, Level & AETH Cash."""
-    W, H = 760, 344
+    """Kartu profil streak dengan upgrade otomatis, soft glass shimmer, neon bloom, progress bar milestone & auto-fit text."""
+    W, H = 760, 382
     if is_frozen:
         outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
     else:
         _, outer_rgb, mid_rgb, core_rgb = _tier_colors_for_count(count)
 
+    # Tier & Next Milestone calculation
+    milestones = [
+        (3, "KUNING"),
+        (10, "ORANYE"),
+        (30, "MERAH"),
+        (100, "PINK"),
+        (200, "UNGU"),
+        (365, "IMMORTAL"),
+    ]
     if count >= 365:
-        tier_lvl = 7
+        tier_lvl, prev_m, next_m, next_lbl = 7, 365, 365, "IMMORTAL"
     elif count >= 200:
-        tier_lvl = 6
+        tier_lvl, prev_m, next_m, next_lbl = 6, 200, 365, "IMMORTAL"
     elif count >= 100:
-        tier_lvl = 5
+        tier_lvl, prev_m, next_m, next_lbl = 5, 100, 200, "UNGU"
     elif count >= 30:
-        tier_lvl = 4
+        tier_lvl, prev_m, next_m, next_lbl = 4, 30, 100, "PINK"
     elif count >= 10:
-        tier_lvl = 3
+        tier_lvl, prev_m, next_m, next_lbl = 3, 10, 30, "MERAH"
     elif count >= 3:
-        tier_lvl = 2
+        tier_lvl, prev_m, next_m, next_lbl = 2, 3, 10, "ORANYE"
     else:
-        tier_lvl = 1
+        tier_lvl, prev_m, next_m, next_lbl = 1, 0, 3, "KUNING"
+
+    if next_m > prev_m:
+        prog_ratio = max(0.0, min(1.0, (count - prev_m) / float(next_m - prev_m)))
+    else:
+        prog_ratio = 1.0
 
     gold_rgb = (255, 220, 95)
+    accent_rgb = gold_rgb if tier_lvl >= 7 else core_rgb
 
-    # 1. Background gradient + cyber grid
+    def _fit_text(draw_obj: ImageDraw.ImageDraw, text: str, max_w: int, start_sz: int, min_sz: int = 9, bold: bool = True):
+        txt = str(text or "")
+        for sz in range(start_sz, min_sz - 1, -1):
+            fnt = _load_pil_font(sz, bold=bold)
+            bb = draw_obj.textbbox((0, 0), txt, font=fnt)
+            if (bb[2] - bb[0]) <= max_w:
+                return txt, fnt, bb[2] - bb[0], bb[3] - bb[1]
+        fnt = _load_pil_font(min_sz, bold=bold)
+        trimmed = txt
+        while len(trimmed) > 2:
+            cand = trimmed + "…"
+            bb = draw_obj.textbbox((0, 0), cand, font=fnt)
+            if (bb[2] - bb[0]) <= max_w:
+                return cand, fnt, bb[2] - bb[0], bb[3] - bb[1]
+            trimmed = trimmed[:-1]
+        bb = draw_obj.textbbox((0, 0), trimmed, font=fnt)
+        return trimmed, fnt, bb[2] - bb[0], bb[3] - bb[1]
+
+    # Rounded card interior mask (for clipping soft glass sweep cleanly)
+    card_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(card_mask).rounded_rectangle((14, 14, W - 14, H - 14), radius=22, fill=255)
+
+    # 1. Background gradient + subtle cyber grid
     bg = Image.new("RGBA", (W, H), (8, 6, 18, 255))
     bdraw = ImageDraw.Draw(bg)
     for y in range(H):
         t = y / (H - 1)
         bdraw.line([(0, y), (W, y)], fill=(
-            int(8 + outer_rgb[0] * 0.09 * (1 - t)),
-            int(6 + outer_rgb[1] * 0.07 * t),
-            int(22 + outer_rgb[2] * 0.11 * (1 - t)),
+            int(8 + outer_rgb[0] * 0.10 * (1 - t)),
+            int(6 + outer_rgb[1] * 0.08 * t),
+            int(22 + outer_rgb[2] * 0.12 * (1 - t)),
             255,
         ))
-    grid_alpha = 10 + tier_lvl * 3
+    grid_alpha = 9 + tier_lvl * 3
     for gx in range(0, W, 38):
         bdraw.line([(gx, 0), (gx, H)], fill=(*mid_rgb, grid_alpha), width=1)
-    for gy in range(0, H, 30):
+    for gy in range(0, H, 32):
         bdraw.line([(0, gy), (W, gy)], fill=(*mid_rgb, grid_alpha), width=1)
 
     # 2. Ambient glow
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((W // 2 - 170, 8, W // 2 + 170, 255), fill=(*mid_rgb, min(155, 70 + tier_lvl * 12)))
-    gd.ellipse((W // 2 - 95, 45, W // 2 + 95, 215), fill=(*core_rgb, 50 + tier_lvl * 7))
-    gd.ellipse((42, 42, 222, 222), fill=(*outer_rgb, 55 + tier_lvl * 8))
-    gd.ellipse((W - 222, 42, W - 42, 222), fill=(*outer_rgb, 55 + tier_lvl * 8))
+    gd.ellipse((W // 2 - 175, 6, W // 2 + 175, 258), fill=(*mid_rgb, min(160, 75 + tier_lvl * 12)))
+    gd.ellipse((W // 2 - 98, 42, W // 2 + 98, 218), fill=(*core_rgb, 55 + tier_lvl * 7))
+    gd.ellipse((42, 42, 222, 222), fill=(*outer_rgb, 58 + tier_lvl * 8))
+    gd.ellipse((W - 222, 42, W - 42, 222), fill=(*outer_rgb, 58 + tier_lvl * 8))
     glow = glow.filter(ImageFilter.GaussianBlur(34))
     bg = Image.alpha_composite(bg, glow)
 
@@ -819,14 +933,13 @@ def render_streak_card_gif_sync(
     ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ud = ImageDraw.Draw(ui)
     box_w = 2 if tier_lvl <= 2 else (3 if tier_lvl <= 5 else 4)
-    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=24, fill=(10, 8, 24, 178), outline=(*mid_rgb, 145 + tier_lvl * 14), width=box_w)
+    ud.rounded_rectangle((12, 12, W - 12, H - 12), radius=24, fill=(10, 8, 24, 178), outline=(*mid_rgb, 150 + tier_lvl * 14), width=box_w)
 
     if tier_lvl >= 2:
-        ud.rounded_rectangle((18, 18, W - 18, H - 18), radius=19, outline=(*core_rgb, 60 + tier_lvl * 12), width=1)
+        ud.rounded_rectangle((18, 18, W - 18, H - 18), radius=19, outline=(*core_rgb, 65 + tier_lvl * 12), width=1)
     if tier_lvl >= 5:
-        ud.rounded_rectangle((23, 23, W - 23, H - 23), radius=15, outline=(*gold_rgb, 80 if tier_lvl == 7 else 45), width=1)
+        ud.rounded_rectangle((23, 23, W - 23, H - 23), radius=15, outline=(*gold_rgb, 85 if tier_lvl == 7 else 48), width=1)
 
-    # Corner accents scaling from simple lines -> armored HUD wings -> Immortal gold diamonds
     c_len = 18 + tier_lvl * 3
     for (cx0, cy0, dx, dy) in [(12, 12, 1, 1), (W - 12, 12, -1, 1), (12, H - 12, 1, -1), (W - 12, H - 12, -1, -1)]:
         c_col = gold_rgb if tier_lvl >= 7 else core_rgb
@@ -835,7 +948,6 @@ def render_streak_card_gif_sync(
             ox, oy = cx0 + dx * 12, cy0 + dy * 12
             ud.polygon([(ox, oy - 5), (ox + 5, oy), (ox, oy + 5), (ox - 5, oy)], fill=(*c_col, 235))
 
-    # Frost icicles along top frame when frozen
     if is_frozen:
         for ix in range(36, W - 36, 34):
             ih = 10 + ((ix * 7) % 12)
@@ -843,14 +955,12 @@ def render_streak_card_gif_sync(
 
     # Top header pill
     top_txt = f"AETHERBOT  •  ❄ BEKU ({tier_name})" if is_frozen else f"AETHERBOT  •  {tier_name}"
-    tf = _load_pil_font(13, True)
-    tb = ud.textbbox((0, 0), top_txt, font=tf)
-    tw = tb[2] - tb[0]
+    top_txt, tf, tw, _ = _fit_text(ud, top_txt, W - 120, 13, 10, bold=True)
     pill_outline = gold_rgb if tier_lvl >= 7 else mid_rgb
-    ud.rounded_rectangle(((W - tw) // 2 - 20, 22, (W + tw) // 2 + 20, 44), radius=11, fill=(20, 14, 42, 225), outline=(*pill_outline, 200), width=1)
-    ud.text(((W - tw) // 2, 26), top_txt, font=tf, fill=(*(gold_rgb if tier_lvl >= 7 else core_rgb), 255))
+    ud.rounded_rectangle(((W - tw) // 2 - 20, 17, (W + tw) // 2 + 20, 39), radius=11, fill=(20, 14, 42, 225), outline=(*pill_outline, 200), width=1)
+    ud.text(((W - tw) // 2, 21), top_txt, font=tf, fill=(*accent_rgb, 255))
 
-    # 4. Avatars (Left & Right) + Nameplates
+    # 4. Avatars (Left & Right) + Auto-Fit Nameplates
     av_size = 114
     av1_x, av1_y = 68, 72
     av2_x, av2_y = W - 68 - av_size, 72
@@ -859,47 +969,67 @@ def render_streak_card_gif_sync(
     ui.paste(av1, (av1_x, av1_y), av1)
     ui.paste(av2, (av2_x, av2_y), av2)
 
-    nf = _load_pil_font(16, True)
     for ax, raw_name in [(av1_x, name1), (av2_x, name2)]:
-        nm = raw_name[:14]
-        nb = ud.textbbox((0, 0), nm, font=nf)
-        nw = nb[2] - nb[0]
-        px1 = ax + av_size // 2 - max(nw // 2 + 14, 52)
-        px2 = ax + av_size // 2 + max(nw // 2 + 14, 52)
-        ud.rounded_rectangle((px1, 202, px2, 230), radius=12, fill=(18, 14, 38, 225), outline=(*pill_outline, 165), width=1)
-        ud.text((ax + (av_size - nw) // 2, 207), nm, font=nf, fill=(248, 248, 255, 255))
+        nm, nf, nw, _ = _fit_text(ud, raw_name, 148, 15, 11, bold=True)
+        half_w = max(nw // 2 + 14, 56)
+        cx_av = ax + av_size // 2
+        ud.rounded_rectangle((cx_av - half_w, 202, cx_av + half_w, 230), radius=12, fill=(18, 14, 38, 228), outline=(*pill_outline, 175), width=1)
+        ud.text((cx_av - nw // 2, 207), nm, font=nf, fill=(248, 248, 255, 255))
 
-    # 5. Center Day Counter & Relationship Pill
+    # 5. Center Day Counter with subtle shadow/stroke for crisp contrast
     day_txt = f"{count} HARI"
-    df = _load_pil_font(29, True)
-    db = ud.textbbox((0, 0), day_txt, font=df)
-    ud.text(((W - (db[2] - db[0])) // 2, 194), day_txt, font=df, fill=(255, 255, 255, 255))
+    day_txt, df, dw, _ = _fit_text(ud, day_txt, 220, 29, 20, bold=True)
+    day_x = (W - dw) // 2
+    day_y = 194
+    # Soft glow behind day count
+    day_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dgd = ImageDraw.Draw(day_glow)
+    dgd.text((day_x, day_y), day_txt, font=df, fill=(*mid_rgb, 180))
+    day_glow = day_glow.filter(ImageFilter.GaussianBlur(5))
+    ui = Image.alpha_composite(ui, day_glow)
+    ud = ImageDraw.Draw(ui)
+    ud.text((day_x + 1, day_y + 2), day_txt, font=df, fill=(5, 4, 12, 210))
+    ud.text((day_x, day_y), day_txt, font=df, fill=(255, 255, 255, 255))
 
     if is_frozen:
         rel_txt = f"❄ {relation_label.upper()} • BEKU ❄" if relation_label else "❄ BEKU • CHAT UNTUK CAIRKAN ❄"
-        rf = _load_pil_font(12, True)
-        rb = ud.textbbox((0, 0), rel_txt, font=rf)
-        rw = rb[2] - rb[0]
-        ud.rounded_rectangle(((W - rw) // 2 - 14, 232, (W + rw) // 2 + 14, 256), radius=10, fill=(35, 145, 210, 95), outline=(185, 245, 255, 235), width=1)
+        rel_txt, rf, rw, _ = _fit_text(ud, rel_txt, 300, 12, 9, bold=True)
+        ud.rounded_rectangle(((W - rw) // 2 - 14, 232, (W + rw) // 2 + 14, 256), radius=10, fill=(35, 145, 210, 105), outline=(185, 245, 255, 235), width=1)
         ud.text(((W - rw) // 2, 237), rel_txt, font=rf, fill=(225, 250, 255, 255))
     elif relation_label:
         rel_txt = f"✦ {relation_label.upper()} ✦"
-        rf = _load_pil_font(13, True)
-        rb = ud.textbbox((0, 0), rel_txt, font=rf)
-        rw = rb[2] - rb[0]
-        ud.rounded_rectangle(((W - rw) // 2 - 14, 232, (W + rw) // 2 + 14, 256), radius=10, fill=(*outer_rgb, 80), outline=(*core_rgb, 220), width=1)
+        rel_txt, rf, rw, _ = _fit_text(ud, rel_txt, 260, 13, 10, bold=True)
+        ud.rounded_rectangle(((W - rw) // 2 - 14, 232, (W + rw) // 2 + 14, 256), radius=10, fill=(*outer_rgb, 90), outline=(*core_rgb, 225), width=1)
         ud.text(((W - rw) // 2, 237), rel_txt, font=rf, fill=(*core_rgb, 255))
     else:
         sub_txt = "TERBUKA HARI KE-3" if count < 3 else "PILIH STATUS (!streak)"
         sf = _load_pil_font(11, True)
         sb = ud.textbbox((0, 0), sub_txt, font=sf)
-        ud.text(((W - (sb[2] - sb[0])) // 2, 238), sub_txt, font=sf, fill=(*core_rgb, 185))
+        ud.text(((W - (sb[2] - sb[0])) // 2, 238), sub_txt, font=sf, fill=(*core_rgb, 195))
 
-    # Bottom 4-column info bar (Dibuat, Interaksi, Level, AETH Cash)
-    bar_y1, bar_y2 = 274, 322
+    # 5b. Milestone Progress Bar (next fire evolution tier!)
+    pb_x1, pb_x2 = 64, W - 64
+    pb_y1, pb_y2 = 280, 290
+    if is_frozen:
+        pb_label = f"PROGRESS TERTAHAN • {count} / {next_m} HARI"
+    elif tier_lvl >= 7:
+        pb_label = f"MAX TIER • IMMORTAL ({count} HARI)"
+    else:
+        pb_label = f"MENUJU {next_lbl} • {count} / {next_m} HARI ({int(round(prog_ratio * 100))}%)"
+    pbf = _load_pil_font(10, True)
+    pbb = ud.textbbox((0, 0), pb_label, font=pbf)
+    ud.text(((W - (pbb[2] - pbb[0])) // 2, 264), pb_label, font=pbf, fill=(*(accent_rgb if not is_frozen else (185, 245, 255)), 230))
+    ud.rounded_rectangle((pb_x1, pb_y1, pb_x2, pb_y2), radius=5, fill=(18, 16, 38, 235), outline=(*mid_rgb, 130), width=1)
+    fill_w = int((pb_x2 - pb_x1 - 4) * prog_ratio)
+    if fill_w > 6:
+        ud.rounded_rectangle((pb_x1 + 2, pb_y1 + 2, pb_x1 + 2 + fill_w, pb_y2 - 2), radius=4, fill=(*mid_rgb, 240))
+        ud.rounded_rectangle((pb_x1 + 2, pb_y1 + 2, pb_x1 + 2 + fill_w, pb_y1 + 5), radius=2, fill=(*accent_rgb, 235))
+
+    # 5c. Bottom 4-column info bar (Auto-fit text so numbers never overflow!)
+    bar_y1, bar_y2 = 304, 356
     stat_items = [
         ("DIBUAT", created_str),
-        ("INTERAKSI", f"{interactions:,} Chat"),
+        ("INTERAKSI", f"{interactions:,} Chat".replace(",", ".")),
         ("LEVEL", f"Lv.{lv1}  ×  Lv.{lv2}"),
         ("AETH CASH", f"{_compact_num(cash1)}  ×  {_compact_num(cash2)}"),
     ]
@@ -907,19 +1037,16 @@ def render_streak_card_gif_sync(
     gap = 12
     start_x = (W - (box_w * 4 + gap * 3)) // 2
     lbl_f = _load_pil_font(10, True)
-    val_f = _load_pil_font(13, True)
     for bi, (s_lbl, s_val) in enumerate(stat_items):
         bx1 = start_x + bi * (box_w + gap)
         bx2 = bx1 + box_w
-        ud.rounded_rectangle((bx1, bar_y1, bx2, bar_y2), radius=10, fill=(16, 14, 36, 225), outline=(*mid_rgb, 115), width=1)
+        ud.rounded_rectangle((bx1, bar_y1, bx2, bar_y2), radius=10, fill=(16, 14, 36, 228), outline=(*mid_rgb, 120), width=1)
         lb = ud.textbbox((0, 0), s_lbl, font=lbl_f)
-        vb = ud.textbbox((0, 0), s_val, font=val_f)
-        ud.text((bx1 + (box_w - (lb[2] - lb[0])) // 2, bar_y1 + 7), s_lbl, font=lbl_f, fill=(165, 175, 200, 230))
-        ud.text((bx1 + (box_w - (vb[2] - vb[0])) // 2, bar_y1 + 23), s_val, font=val_f, fill=(255, 255, 255, 255))
+        ud.text((bx1 + (box_w - (lb[2] - lb[0])) // 2, bar_y1 + 8), s_lbl, font=lbl_f, fill=(165, 175, 200, 230))
+        fit_val, val_f, vw, _ = _fit_text(ud, s_val, box_w - 14, 13, 9, bold=True)
+        ud.text((bx1 + (box_w - vw) // 2, bar_y1 + 26), fit_val, font=val_f, fill=(255, 255, 255, 255))
 
-    static_img = Image.alpha_composite(bg, ui)
-
-    # 6. Dynamic Animated Layers (Box Frame Glow, Avatar Frames, Energy Lines, Center Flame)
+    # 6. Dynamic Animated Layers: Masked Soft Glass Sweep (behind UI!) + Neon Bloom Energy Layer
     FRAMES = 18
     frames: list[Image.Image] = []
     cx, cy_center = W // 2, 122
@@ -933,37 +1060,68 @@ def render_streak_card_gif_sync(
         sway1 = math.sin(ang) * (5 + tier_lvl * 0.6)
         sway2 = math.cos(ang * 2) * (4 + tier_lvl * 0.4)
 
+        # Masked soft glass shimmer behind UI (Tier 3+)
+        base_frame = bg.copy()
+        if tier_lvl >= 3:
+            sweep_raw = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            sd = ImageDraw.Draw(sweep_raw)
+            sx = int(-140 + t * (W + 280))
+            shimmer_col = gold_rgb if tier_lvl == 7 else core_rgb
+            sd.polygon([(sx - 28, H), (sx + 48, 0), (sx + 92, 0), (sx + 16, H)], fill=(*shimmer_col, 24 + tier_lvl * 4))
+            sd.polygon([(sx + 2, H), (sx + 70, 0), (sx + 82, 0), (sx + 14, H)], fill=(255, 255, 255, 28 + tier_lvl * 3))
+            sweep_blur = sweep_raw.filter(ImageFilter.GaussianBlur(14))
+            sweep_clipped = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            sweep_clipped.paste(sweep_blur, (0, 0), card_mask)
+            base_frame = Image.alpha_composite(base_frame, sweep_clipped)
+
+        # Compose static UI on top of clipped glass shimmer
+        frame_rgba = Image.alpha_composite(base_frame, ui)
+
+        # Neon energy layer (duplicated into soft bloom under crisp foreground)
+        energy_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ed = ImageDraw.Draw(energy_layer)
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        # Animated outer box pulse/sweep (Tier 3+)
-        if tier_lvl >= 3:
-            sweep_x = int(-80 + t * (W + 160))
-            d.line([(sweep_x - 45, H - 18), (sweep_x + 45, 18)], fill=(*(gold_rgb if tier_lvl == 7 else core_rgb), 26 + tier_lvl * 4), width=22)
+        # Animated outer box pulse (Tier 4+)
         if tier_lvl >= 4:
-            d.rounded_rectangle((12, 12, W - 12, H - 12), radius=24, outline=(*(gold_rgb if tier_lvl == 7 else core_rgb), int(70 + 110 * pulse)), width=2)
+            d.rounded_rectangle((12, 12, W - 12, H - 12), radius=24, outline=(*accent_rgb, int(70 + 110 * pulse)), width=2)
 
-        # Progressive Energy Lines connecting both avatars to center flame!
+        # Energy Beams (wave pulse for Tier 5+ / couple glow!)
         l_start_x, l_end_x = av1_x + av_size + 10, cx - 56
         r_start_x, r_end_x = cx + 56, av2_x - 10
         beam_y = av1_y + av_size // 2
-        beam_alpha = int(125 + 115 * pulse)
+        beam_alpha = int(140 + 105 * pulse)
+
+        def _draw_beam(draw_obj, x0, x1, y0, col, width, wave_amp=0.0):
+            if wave_amp <= 0.0:
+                draw_obj.line([(x0, y0), (x1, y0)], fill=col, width=width)
+                return
+            pts = []
+            steps = 12
+            for si in range(steps + 1):
+                st = si / steps
+                px = x0 + (x1 - x0) * st
+                env = math.sin(st * math.pi)
+                py = y0 + math.sin(ang * 2 + st * math.pi * 2) * wave_amp * env
+                pts.append((px, py))
+            draw_obj.line(pts, fill=col, width=width)
 
         if tier_lvl >= 5:
-            # Dual/Triple plasma beams
-            d.line([(l_start_x, beam_y - 6), (l_end_x, beam_y - 6)], fill=(*mid_rgb, beam_alpha), width=2)
-            d.line([(l_start_x, beam_y + 6), (l_end_x, beam_y + 6)], fill=(*mid_rgb, beam_alpha), width=2)
-            d.line([(r_start_x, beam_y - 6), (r_end_x, beam_y - 6)], fill=(*mid_rgb, beam_alpha), width=2)
-            d.line([(r_start_x, beam_y + 6), (r_end_x, beam_y + 6)], fill=(*mid_rgb, beam_alpha), width=2)
+            _draw_beam(ed, l_start_x, l_end_x, beam_y - 6, (*mid_rgb, beam_alpha), 3, wave_amp=3.2)
+            _draw_beam(ed, l_start_x, l_end_x, beam_y + 6, (*mid_rgb, beam_alpha), 3, wave_amp=-3.2)
+            _draw_beam(ed, r_start_x, r_end_x, beam_y - 6, (*mid_rgb, beam_alpha), 3, wave_amp=3.2)
+            _draw_beam(ed, r_start_x, r_end_x, beam_y + 6, (*mid_rgb, beam_alpha), 3, wave_amp=-3.2)
         if tier_lvl >= 7:
-            # Immortal golden-white central core beam
-            d.line([(l_start_x, beam_y), (l_end_x, beam_y)], fill=(*gold_rgb, 235), width=4)
-            d.line([(r_start_x, beam_y), (r_end_x, beam_y)], fill=(*gold_rgb, 235), width=4)
+            _draw_beam(ed, l_start_x, l_end_x, beam_y, (*gold_rgb, 240), 4, wave_amp=1.5)
+            _draw_beam(ed, r_start_x, r_end_x, beam_y, (*gold_rgb, 240), 4, wave_amp=1.5)
         else:
-            d.line([(l_start_x, beam_y), (l_end_x, beam_y)], fill=(*mid_rgb, beam_alpha), width=2 + (1 if tier_lvl >= 3 else 0))
-            d.line([(r_start_x, beam_y), (r_end_x, beam_y)], fill=(*mid_rgb, beam_alpha), width=2 + (1 if tier_lvl >= 3 else 0))
+            bw = 2 + (1 if tier_lvl >= 3 else 0)
+            wa = 2.0 if (relation_label and not is_frozen) else 0.0
+            _draw_beam(ed, l_start_x, l_end_x, beam_y, (*mid_rgb, beam_alpha), bw, wave_amp=wa)
+            _draw_beam(ed, r_start_x, r_end_x, beam_y, (*mid_rgb, beam_alpha), bw, wave_amp=wa)
 
-        # Traveling energy orbs along beams (1 orb Tier 2-3, 2 orbs Tier 4-6, 3 golden-cyan orbs Tier 7)
+        # Traveling glowing energy orbs along beams
         if tier_lvl >= 2:
             orb_n = 3 if tier_lvl >= 7 else (2 if tier_lvl >= 4 else 1)
             for oi in range(orb_n):
@@ -972,51 +1130,61 @@ def render_streak_card_gif_sync(
                 orb_r = int(r_end_x - (r_end_x - r_start_x) * ot)
                 ocol = gold_rgb if (tier_lvl == 7 and oi % 2 == 0) else core_rgb
                 orad = 5 if tier_lvl >= 6 else 4
-                d.ellipse((orb_l - orad, beam_y - orad, orb_l + orad, beam_y + orad), fill=(*ocol, 245))
-                d.ellipse((orb_r - orad, beam_y - orad, orb_r + orad, beam_y + orad), fill=(*ocol, 245))
+                ed.ellipse((orb_l - orad, beam_y - orad, orb_l + orad, beam_y + orad), fill=(*ocol, 250))
+                ed.ellipse((orb_r - orad, beam_y - orad, orb_r + orad, beam_y + orad), fill=(*ocol, 250))
 
-        # Progressive Avatar Frames (upgrades per tier!)
+        # Animated progress bar spark dot
+        if not is_frozen and fill_w > 12:
+            spark_x = pb_x1 + 2 + int(fill_w * ((t * 1.0) % 1.0))
+            ed.ellipse((spark_x - 4, pb_y1 + 1, spark_x + 4, pb_y2 - 1), fill=(255, 255, 255, 220))
+
+        # Progressive Avatar Frames
         for ax, ay in [(av1_x, av1_y), (av2_x, av2_y)]:
-            # Base inner ring
-            d.ellipse((ax - 4, ay - 4, ax + av_size + 4, ay + av_size + 4), outline=(*mid_rgb, int(175 + 75 * pulse)), width=4 if tier_lvl >= 3 else 3)
+            ed.ellipse((ax - 4, ay - 4, ax + av_size + 4, ay + av_size + 4), outline=(*mid_rgb, int(175 + 75 * pulse)), width=4 if tier_lvl >= 3 else 3)
             if tier_lvl >= 2:
                 deg = (t * 360) % 360
                 for off in (0, 180):
-                    d.arc((ax - 9, ay - 9, ax + av_size + 9, ay + av_size + 9), start=(deg + off) % 360, end=(deg + off + 70) % 360, fill=(*core_rgb, 210), width=2)
+                    ed.arc((ax - 9, ay - 9, ax + av_size + 9, ay + av_size + 9), start=(deg + off) % 360, end=(deg + off + 70) % 360, fill=(*core_rgb, 215), width=2)
             if tier_lvl >= 5:
                 deg2 = (-t * 360) % 360
                 ring3_col = gold_rgb if tier_lvl == 7 else mid_rgb
                 for off in (45, 135, 225, 315):
-                    d.arc((ax - 15, ay - 15, ax + av_size + 15, ay + av_size + 15), start=(deg2 + off) % 360, end=(deg2 + off + 45) % 360, fill=(*ring3_col, 200), width=2)
+                    ed.arc((ax - 15, ay - 15, ax + av_size + 15, ay + av_size + 15), start=(deg2 + off) % 360, end=(deg2 + off + 45) % 360, fill=(*ring3_col, 205), width=2)
 
         # Center Rotating Reactor Rings
         if tier_lvl >= 2:
             r1 = 56
             deg_cw = (t * 360) % 360
             for off in (0, 120, 240):
-                d.arc((cx - r1, cy_center - r1, cx + r1, cy_center + r1), start=(deg_cw + off) % 360, end=(deg_cw + off + 55) % 360, fill=(*core_rgb, 195), width=2)
+                ed.arc((cx - r1, cy_center - r1, cx + r1, cy_center + r1), start=(deg_cw + off) % 360, end=(deg_cw + off + 55) % 360, fill=(*core_rgb, 200), width=2)
         if tier_lvl >= 4:
             r2 = 66
             deg_ccw = (-t * 360) % 360
             for off in (40, 160, 280):
-                d.arc((cx - r2, cy_center - r2, cx + r2, cy_center + r2), start=(deg_ccw + off) % 360, end=(deg_ccw + off + 45) % 360, fill=(*mid_rgb, 180), width=2)
+                ed.arc((cx - r2, cy_center - r2, cx + r2, cy_center + r2), start=(deg_ccw + off) % 360, end=(deg_ccw + off + 45) % 360, fill=(*mid_rgb, 185), width=2)
         if tier_lvl >= 7:
             r3 = 74
             for off in (0, 90, 180, 270):
-                d.arc((cx - r3, cy_center - r3, cx + r3, cy_center + r3), start=(deg_cw * 2 + off) % 360, end=(deg_cw * 2 + off + 35) % 360, fill=(*gold_rgb, 215), width=2)
+                ed.arc((cx - r3, cy_center - r3, cx + r3, cy_center + r3), start=(deg_cw * 2 + off) % 360, end=(deg_cw * 2 + off + 35) % 360, fill=(*gold_rgb, 220), width=2)
 
-        # Immortal Crown above center flame
-        if tier_lvl >= 7:
-            cy_c = 52 - int(3 * pulse)
-            crown_pts = [(cx - 18, cy_c + 8), (cx - 14, cy_c - 4), (cx - 6, cy_c + 3), (cx, cy_c - 8), (cx + 6, cy_c + 3), (cx + 14, cy_c - 4), (cx + 18, cy_c + 8)]
-            d.polygon(crown_pts, fill=(255, 225, 95, 245), outline=(255, 255, 210, 255))
+        # Composite soft Neon Bloom under sharp energy strokes
+        bloom = energy_layer.filter(ImageFilter.GaussianBlur(4))
+        frame_rgba = Image.alpha_composite(frame_rgba, bloom)
+        frame_rgba = Image.alpha_composite(frame_rgba, energy_layer)
 
         # Center Flame (Frozen Ice Flame vs Active Tier Flame)
-        f_scale = 0.96 + min(0.24, tier_lvl * 0.032)
+        f_scale = 0.95 + min(0.19, tier_lvl * 0.025)
+        flame_base_y = 174 if tier_lvl >= 7 else 170
         if is_frozen:
-            _draw_frozen_flame(d, cx, 170, f_scale, sway1, pulse)
+            _draw_frozen_flame(d, cx, flame_base_y, f_scale, sway1, pulse)
         else:
-            _draw_flame(d, cx, 170, f_scale, outer_rgb, mid_rgb, core_rgb, sway1, sway2, pulse, side_licks=(tier_lvl >= 3))
+            _draw_flame(d, cx, flame_base_y, f_scale, outer_rgb, mid_rgb, core_rgb, sway1, sway2, pulse, side_licks=(tier_lvl >= 3))
+
+        # Immortal Crown floating cleanly above flame tip & below top header pill
+        if tier_lvl >= 7:
+            cy_c = 55 - int(2 * pulse)
+            crown_pts = [(cx - 16, cy_c + 7), (cx - 13, cy_c - 4), (cx - 5, cy_c + 2), (cx, cy_c - 8), (cx + 5, cy_c + 2), (cx + 13, cy_c - 4), (cx + 16, cy_c + 7)]
+            d.polygon(crown_pts, fill=(255, 225, 95, 250), outline=(255, 255, 215, 255))
 
         # Star Flares for Tier 5+
         if tier_lvl >= 5:
@@ -1037,20 +1205,19 @@ def render_streak_card_gif_sync(
         else:
             for bx_off, phase in spark_seeds:
                 prog = (t + phase / (2 * math.pi)) % 1.0
-                ey = int(126 - prog * (58 + tier_lvl * 5))
+                ey = int(132 - prog * (52 + tier_lvl * 3))
                 ex = int(cx + bx_off + math.sin(ang + phase) * 6)
                 er = 3 if prog < 0.65 else 2
                 ea = int(245 * (1.0 - prog))
                 d.ellipse((ex - er, ey - er, ex + er, ey + er), fill=(*core_rgb, ea))
 
-        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
+        comp = Image.alpha_composite(frame_rgba, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
         frames.append(comp)
 
     buf = io.BytesIO()
     frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=60, loop=0, optimize=True)
     buf.seek(0)
     return buf
-
 
 async def build_streak_card_file(
     user1: discord.abc.User,
@@ -1281,27 +1448,42 @@ def render_streak_podium_gif_sync(
     subtitle: str,
     podium_entries: list[dict],
     list_entries: list[dict],
-    accent_rgb: tuple[int, int, int] = (250, 185, 55),
+    accent_rgb: tuple[int, int, int] = (251, 146, 60),
     highest_count: int = 0,
     your_rank_text: str = "—",
     your_rank_label: str = "YOUR RANK",
 ) -> io.BytesIO:
-    """Render Podium 3D modern ala Top Streak (Juara 2-1-3 di atas balok podium + list 04-10 di bawah)."""
-    tpl_path = _find_topstreak_template()
-    if tpl_path:
-        try:
-            return _render_streak_podium_from_template(
-                tpl_path,
-                title,
-                subtitle,
-                podium_entries,
-                list_entries,
-                highest_count=highest_count,
-                your_rank_text=your_rank_text,
-                your_rank_label=your_rank_label,
-            )
-        except Exception as err:
-            logger.warning("Topstreak template render fallback ke procedural: %s", err)
+    """Render Podium 3D Inferno Flame animasi penuh (tanpa template PNG lama)."""
+    norm_podium = []
+    for e in podium_entries:
+        c = int(e.get("count", 0))
+        norm_podium.append({
+            **e,
+            "val_text": e.get("val_text") or f"{c:,}".replace(",", "."),
+            "meta": e.get("meta") or (e.get("relation") or f"TIER {_tier_colors_for_count(c)[0]}"),
+            "color": e.get("color") or _tier_colors_for_count(c)[2],
+        })
+    norm_list = []
+    for item in list_entries:
+        c = int(item.get("count", 0))
+        norm_list.append({
+            **item,
+            "val_text": item.get("val_text") or f"{c:,}".replace(",", "."),
+            "meta": item.get("meta") or (item.get("relation") or f"TIER {_tier_colors_for_count(c)[0]}"),
+            "color": item.get("color") or _tier_colors_for_count(c)[2],
+        })
+    return render_universal_podium_gif_sync(
+        title=title,
+        subtitle=subtitle,
+        mode="streak",
+        podium_entries=norm_podium,
+        list_entries=norm_list,
+        accent_rgb=(251, 146, 60),
+        highest_text=f"{int(highest_count):,}".replace(",", "."),
+        highest_label="HIGHEST",
+        your_rank_text=your_rank_text,
+        your_rank_label=your_rank_label,
+    )
     W = 820
     podium_area_h = 372
     list_rows = list_entries[:7]  # 04 sampai 10
@@ -1623,6 +1805,45 @@ def _draw_podium_badge_icon(d: ImageDraw.ImageDraw, cx: int, cy: int, kind: str,
         d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(255, 255, 255, 240))
 
 
+def _podium_fit_text(draw_obj: ImageDraw.ImageDraw, text: str, max_w: int, start_sz: int, min_sz: int = 9, bold: bool = True):
+    txt = str(text or "")
+    for sz in range(start_sz, min_sz - 1, -1):
+        fnt = _load_pil_font(sz, bold=bold)
+        bb = draw_obj.textbbox((0, 0), txt, font=fnt)
+        if (bb[2] - bb[0]) <= max_w:
+            return txt, fnt, bb[2] - bb[0], bb[3] - bb[1]
+    fnt = _load_pil_font(min_sz, bold=bold)
+    trimmed = txt
+    while len(trimmed) > 2:
+        cand = trimmed + "…"
+        bb = draw_obj.textbbox((0, 0), cand, font=fnt)
+        if (bb[2] - bb[0]) <= max_w:
+            return cand, fnt, bb[2] - bb[0], bb[3] - bb[1]
+        trimmed = trimmed[:-1]
+    bb = draw_obj.textbbox((0, 0), trimmed, font=fnt)
+    return trimmed, fnt, bb[2] - bb[0], bb[3] - bb[1]
+
+
+def _podium_parse_num(val_text: str) -> float:
+    import re
+    s = str(val_text or "").upper().replace(",", "").replace(" ", "")
+    if not s:
+        return 0.0
+    # Handle voice format like "142j35m" or "12h30m"
+    m_v = re.match(r"(\d+)[JH](\d+)M", s)
+    if m_v:
+        return float(m_v.group(1)) * 60.0 + float(m_v.group(2))
+    m_s = re.match(r"([\d.]+)([KMBTQ]?)", s.replace(".", "") if s.count(".") > 1 else s)
+    if not m_s:
+        return 0.0
+    try:
+        n = float(m_s.group(1))
+    except Exception:
+        return 0.0
+    mult = {"": 1, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12, "Q": 1e15}.get(m_s.group(2), 1)
+    return n * mult
+
+
 def render_universal_podium_gif_sync(
     title: str,
     subtitle: str,
@@ -1635,175 +1856,402 @@ def render_universal_podium_gif_sync(
     your_rank_text: str = "—",
     your_rank_label: str = "YOUR RANK",
 ) -> io.BytesIO:
-    """Render GIF podium 3D universal (#1-#3 & list #04-#10) untuk Voice, AETH Cash, RPG, dan Couple."""
-    W = 760
+    """Render GIF podium 3D cyber-modern dengan tema visual unik per kategori (Voice, Cash, Clan, Museum, Streak, Couple)."""
+    mode_key = (mode or "voice").lower().strip()
+    theme_map = {
+        "voice": {
+            "primary": (56, 189, 248),
+            "secondary": (45, 212, 191),
+            "bg_top": (8, 16, 30),
+            "bg_bot": (7, 10, 20),
+            "tag": "VOICE ARENA",
+        },
+        "cash": {
+            "primary": (250, 204, 21),
+            "secondary": (245, 158, 11),
+            "bg_top": (24, 18, 9),
+            "bg_bot": (10, 9, 14),
+            "tag": "GOLD VAULT",
+        },
+        "economy": {
+            "primary": (250, 204, 21),
+            "secondary": (245, 158, 11),
+            "bg_top": (24, 18, 9),
+            "bg_bot": (10, 9, 14),
+            "tag": "GOLD VAULT",
+        },
+        "clan": {
+            "primary": (52, 211, 153),
+            "secondary": (16, 185, 129),
+            "bg_top": (8, 22, 18),
+            "bg_bot": (7, 11, 16),
+            "tag": "CLAN CITADEL",
+        },
+        "museum": {
+            "primary": (168, 85, 247),
+            "secondary": (56, 189, 248),
+            "bg_top": (18, 12, 32),
+            "bg_bot": (8, 9, 20),
+            "tag": "GRAND GALLERY",
+        },
+        "streak": {
+            "primary": (251, 146, 60),
+            "secondary": (244, 63, 94),
+            "bg_top": (28, 12, 16),
+            "bg_bot": (10, 7, 18),
+            "tag": "INFERNO STAGE",
+        },
+        "couple": {
+            "primary": (244, 114, 182),
+            "secondary": (192, 132, 252),
+            "bg_top": (26, 10, 26),
+            "bg_bot": (10, 8, 20),
+            "tag": "CELESTIAL DUO",
+        },
+    }
+    th = theme_map.get(mode_key, {
+        "primary": accent_rgb,
+        "secondary": (168, 85, 247),
+        "bg_top": (12, 14, 28),
+        "bg_bot": (8, 9, 18),
+        "tag": "HALL OF FAME",
+    })
+    pri = th["primary"]
+    sec = th["secondary"]
+    gold_rgb = (255, 215, 80)
+
+    W = 780
     list_rows = list_entries[:7]
-    podium_area_h = 372
-    list_h = (len(list_rows) * 52 + 22) if list_rows else 18
+    podium_area_h = 392
+    list_h = (len(list_rows) * 56 + 24) if list_rows else 22
     H = podium_area_h + list_h
 
-    bg = Image.new("RGBA", (W, H), (12, 13, 20, 255))
+    # Outer card mask for clipping glass shimmer cleanly
+    card_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(card_mask).rounded_rectangle((12, 12, W - 12, H - 12), radius=22, fill=255)
+
+    # 1. Theme Gradient Background + subtle cyber grid
+    bg = Image.new("RGBA", (W, H), (*th["bg_bot"], 255))
     bdraw = ImageDraw.Draw(bg)
+    bt, bb = th["bg_top"], th["bg_bot"]
     for y in range(H):
         t = y / max(1, H - 1)
         bdraw.line([(0, y), (W, y)], fill=(
-            int(12 + accent_rgb[0] * 0.04 * (1 - t)),
-            int(13 + accent_rgb[1] * 0.04 * (1 - t)),
-            int(21 + accent_rgb[2] * 0.06 * (1 - t)),
+            int(bt[0] * (1 - t) + bb[0] * t),
+            int(bt[1] * (1 - t) + bb[1] * t),
+            int(bt[2] * (1 - t) + bb[2] * t),
             255,
         ))
+    grid_step = 38 if mode_key != "clan" else 44
+    grid_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gld = ImageDraw.Draw(grid_layer)
+    for gx in range(0, W, grid_step):
+        gld.line([(gx, 0), (gx, H)], fill=(*pri, 18), width=1)
+    for gy in range(0, H, grid_step):
+        gld.line([(0, gy), (W, gy)], fill=(*pri, 18), width=1)
+    bg = Image.alpha_composite(bg, grid_layer)
 
+    # Ambient central spotlight glow
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((W // 2 - 190, 55, W // 2 + 190, 315), fill=(*accent_rgb, 42))
-    glow = glow.filter(ImageFilter.GaussianBlur(42))
+    gd.ellipse((W // 2 - 220, 40, W // 2 + 220, 340), fill=(*pri, 52))
+    gd.ellipse((W // 2 - 120, 95, W // 2 + 120, 275), fill=(*sec, 40))
+    glow = glow.filter(ImageFilter.GaussianBlur(44))
     bg = Image.alpha_composite(bg, glow)
 
+    # Museum static spotlight beams from ceiling
+    if mode_key == "museum":
+        spots = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        spd = ImageDraw.Draw(spots)
+        for sx, sw, sa in [(152, 74, 24), (W // 2, 92, 34), (W - 152, 74, 24)]:
+            spd.polygon([(sx - 18, 86), (sx + 18, 86), (sx + sw, 368), (sx - sw, 368)], fill=(*pri, sa))
+        spots = spots.filter(ImageFilter.GaussianBlur(10))
+        bg = Image.alpha_composite(bg, spots)
+
+    # 2. Static UI frame + header + HUD stat pills
     ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ud = ImageDraw.Draw(ui)
-    ud.rounded_rectangle((10, 10, W - 10, H - 10), radius=20, outline=(*accent_rgb, 95), width=2)
+    ud.rounded_rectangle((10, 10, W - 10, H - 10), radius=22, outline=(*pri, 145), width=2)
+    ud.rounded_rectangle((16, 16, W - 16, H - 16), radius=17, outline=(*sec, 55), width=1)
+    # Corner accents
+    for (cx0, cy0, dx, dy) in [(10, 10, 1, 1), (W - 10, 10, -1, 1), (10, H - 10, 1, -1), (W - 10, H - 10, -1, -1)]:
+        ud.line([(cx0, cy0 + dy * 24), (cx0, cy0), (cx0 + dx * 24, cy0)], fill=(*(gold_rgb if mode_key in ("cash", "economy") else pri), 235), width=3)
 
-    f_sub = _load_pil_font(11, True)
-    f_title = _load_pil_font(28, True)
-    f_stat_val = _load_pil_font(22, True)
-    f_stat_lbl = _load_pil_font(10, True)
-    f_pair = _load_pil_font(14, True)
-    f_day_big = _load_pil_font(22, True)
-    f_meta = _load_pil_font(10, True)
-    f_podium_num = _load_pil_font(44, True)
-    f_row_num = _load_pil_font(15, True)
-    f_row_name = _load_pil_font(14, True)
-    f_row_day = _load_pil_font(16, True)
+    # Top-right stat pills (computed first so title fits cleanly)
+    f_stat_lbl = _load_pil_font(9, True)
+    pill_y1, pill_y2 = 22, 68
+    rk_pill_w = 104
+    rk_x2 = W - 28
+    rk_x1 = rk_x2 - rk_pill_w
+    hi_pill_w = 148
+    hi_x2 = rk_x1 - 10
+    hi_x1 = hi_x2 - hi_pill_w
 
-    ud.text((34, 24), subtitle.upper(), font=f_sub, fill=(145, 155, 180, 225))
-    ud.text((34, 40), title, font=f_title, fill=(248, 250, 255, 255))
+    ud.rounded_rectangle((hi_x1, pill_y1, hi_x2, pill_y2), radius=11, fill=(14, 16, 28, 225), outline=(*pri, 160), width=1)
+    h_val, f_hv, hvw, _ = _podium_fit_text(ud, str(highest_text), hi_pill_w - 16, 19, 12, True)
+    ud.text((hi_x1 + (hi_pill_w - hvw) // 2, pill_y1 + 6), h_val, font=f_hv, fill=(255, 255, 255, 255))
+    hlb = ud.textbbox((0, 0), highest_label.upper(), font=f_stat_lbl)
+    ud.text((hi_x1 + (hi_pill_w - (hlb[2] - hlb[0])) // 2, pill_y1 + 30), highest_label.upper(), font=f_stat_lbl, fill=(*pri, 220))
 
-    # Top-right summary stats
-    stat_x = W - 188
-    hb = ud.textbbox((0, 0), str(highest_text), font=f_stat_val)
-    ud.text((stat_x - (hb[2] - hb[0]) // 2 + 24, 24), str(highest_text), font=f_stat_val, fill=(248, 250, 255, 255))
-    hlb = ud.textbbox((0, 0), highest_label, font=f_stat_lbl)
-    ud.text((stat_x - (hlb[2] - hlb[0]) // 2 + 24, 52), highest_label, font=f_stat_lbl, fill=(140, 150, 175, 225))
+    ud.rounded_rectangle((rk_x1, pill_y1, rk_x2, pill_y2), radius=11, fill=(14, 16, 28, 225), outline=(*gold_rgb, 185), width=1)
+    r_val, f_rv, rvw, _ = _podium_fit_text(ud, str(your_rank_text), rk_pill_w - 14, 19, 12, True)
+    ud.text((rk_x1 + (rk_pill_w - rvw) // 2, pill_y1 + 6), r_val, font=f_rv, fill=(*gold_rgb, 255))
+    rlb = ud.textbbox((0, 0), your_rank_label.upper(), font=f_stat_lbl)
+    ud.text((rk_x1 + (rk_pill_w - (rlb[2] - rlb[0])) // 2, pill_y1 + 30), your_rank_label.upper(), font=f_stat_lbl, fill=(200, 208, 225, 225))
 
-    rk_x = W - 82
-    rb = ud.textbbox((0, 0), str(your_rank_text), font=f_stat_val)
-    ud.text((rk_x - (rb[2] - rb[0]) // 2 + 12, 24), str(your_rank_text), font=f_stat_val, fill=(250, 195, 55, 255))
-    rlb = ud.textbbox((0, 0), your_rank_label, font=f_stat_lbl)
-    ud.text((rk_x - (rlb[2] - rlb[0]) // 2 + 12, 52), your_rank_label, font=f_stat_lbl, fill=(140, 150, 175, 225))
+    # Left Title + Theme tag pill
+    f_sub = _load_pil_font(10, True)
+    sub_str = f"{th['tag']}  •  {subtitle.upper()}"
+    sub_str, f_sub, _, _ = _podium_fit_text(ud, sub_str, hi_x1 - 48, 10, 8, True)
+    ud.text((30, 24), sub_str, font=f_sub, fill=(*pri, 235))
+    t_str, f_title, _, _ = _podium_fit_text(ud, title, hi_x1 - 48, 27, 18, True)
+    ud.text((30, 40), t_str, font=f_title, fill=(248, 250, 255, 255))
 
-    podium_bottom_y = 352
+    # 3. Smooth 3D Rounded Gradient Podium Blocks (#2 Left, #1 Center, #3 Right)
+    podium_bottom_y = 368
     slots = [
-        (1, 148, 266, 198, "2", (155, 165, 185), (185, 195, 215)),
-        (0, W // 2, 232, 214, "1", (215, 175, 75), (255, 210, 75)),
-        (2, W - 148, 282, 198, "3", (175, 105, 65), (215, 130, 80)),
+        (1, 152, 278, 204, "2", (185, 205, 230), (148, 163, 184), (36, 48, 76), (14, 18, 30)),
+        (0, W // 2, 240, 224, "1", gold_rgb, gold_rgb, (int(pri[0] * 0.30 + 24), int(pri[1] * 0.25 + 22), int(pri[2] * 0.32 + 30)), (16, 16, 28)),
+        (2, W - 152, 294, 204, "3", (235, 165, 110), (205, 127, 72), (58, 38, 32), (18, 14, 22)),
     ]
 
+    podium_rects = []
+    avatar_spots = []
+    f_pair = _load_pil_font(14, True)
+    f_meta = _load_pil_font(10, True)
+    f_podium_num = _load_pil_font(48, True)
     badge_spots = []
-    for entry_idx, cx, by, bw, num_str, num_col, top_col in slots:
+
+    for entry_idx, cx, by, bw, num_str, num_col, top_col, c_top, c_bot in slots:
         bx1, bx2 = cx - bw // 2, cx + bw // 2
         bh = podium_bottom_y - by
 
-        for row_y in range(by, podium_bottom_y):
-            prog = (row_y - by) / max(1, bh)
-            r_c = int(26 - 12 * prog)
-            g_c = int(42 - 22 * prog)
-            b_c = int(84 - 48 * prog)
-            ud.line([(bx1 + 2, row_y), (bx2 - 2, row_y)], fill=(r_c, g_c, b_c, 240))
-        ud.rounded_rectangle((bx1, by, bx2, podium_bottom_y), radius=10, outline=(48, 68, 118, 180), width=1)
-        ud.line([(bx1 + 6, by), (bx2 - 6, by)], fill=(*top_col, 245), width=3)
+        # Build smooth rounded vertical gradient block (NO two-tone glitch!)
+        block = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+        bld = ImageDraw.Draw(block)
+        for ry in range(bh):
+            p = ry / max(1, bh - 1)
+            rc = int(c_top[0] * (1 - p) + c_bot[0] * p)
+            gc = int(c_top[1] * (1 - p) + c_bot[1] * p)
+            bc = int(c_top[2] * (1 - p) + c_bot[2] * p)
+            bld.line([(0, ry), (bw, ry)], fill=(rc, gc, bc, 255))
+        # Subtle inner vertical gloss highlight
+        gloss_ov = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+        ImageDraw.Draw(gloss_ov).polygon([(bw // 6, 0), (bw // 2, 0), (bw // 3, bh), (0, bh)], fill=(255, 255, 255, 18))
+        block = Image.alpha_composite(block, gloss_ov)
+        bmask = Image.new("L", (bw, bh), 0)
+        ImageDraw.Draw(bmask).rounded_rectangle((0, 0, bw, bh), radius=14, fill=255)
+        ui.paste(block, (bx1, by), bmask)
+
+        # Glowing border & neon top cap
+        ud.rounded_rectangle((bx1, by, bx2, podium_bottom_y), radius=14, outline=(*top_col, 160 if entry_idx == 0 else 115), width=2)
+        ud.line([(bx1 + 10, by + 1), (bx2 - 10, by + 1)], fill=(*top_col, 255), width=4 if entry_idx == 0 else 3)
 
         nb = ud.textbbox((0, 0), num_str, font=f_podium_num)
-        ud.text((cx - (nb[2] - nb[0]) // 2, by + max(14, (bh - (nb[3] - nb[1])) // 2 - 4)), num_str, font=f_podium_num, fill=(*num_col, 220))
+        nw_p, nh_p = nb[2] - nb[0], nb[3] - nb[1]
+        ud.text((cx - nw_p // 2 + 1, by + (bh - nh_p) // 2 - 4), num_str, font=f_podium_num, fill=(0, 0, 0, 120))
+        ud.text((cx - nw_p // 2, by + (bh - nh_p) // 2 - 6), num_str, font=f_podium_num, fill=(*num_col, 225))
+        podium_rects.append((bx1, by, bx2, podium_bottom_y, entry_idx, cx, top_col))
 
         if entry_idx >= len(podium_entries):
             continue
         entry = podium_entries[entry_idx]
-        ring_col = entry.get("color", accent_rgb)
-        av_s = 54 if entry_idx == 0 else 46
-        av_y = by - 136 if entry_idx == 0 else by - 126
+        ring_col = entry.get("color", pri)
+        av_s = 60 if entry_idx == 0 else 50
+        av_y = by - 140 if entry_idx == 0 else by - 126
 
-        if mode in ("couple", "streak"):
-            av_s = 48 if entry_idx == 0 else 42
-            overlap = 8
+        if mode_key in ("couple", "streak"):
+            av_s = 50 if entry_idx == 0 else 44
+            overlap = 10
             av1_x = cx - av_s + overlap // 2
             av2_x = cx - overlap // 2
             av1 = _circle_avatar(entry.get("av1"), av_s, entry.get("name1", "?"), ring_col)
             av2 = _circle_avatar(entry.get("av2"), av_s, entry.get("name2", "?"), ring_col)
             ui.paste(av1, (av1_x, av_y), av1)
             ui.paste(av2, (av2_x, av_y), av2)
-            ud.ellipse((av1_x - 2, av_y - 2, av1_x + av_s + 2, av_y + av_s + 2), outline=(*top_col, 245), width=3)
-            ud.ellipse((av2_x - 2, av_y - 2, av2_x + av_s + 2, av_y + av_s + 2), outline=(*ring_col, 245), width=3)
-            display_name = f"{entry.get('name1', 'User')[:10]} & {entry.get('name2', 'Partner')[:10]}"
+            avatar_spots.append((av1_x, av_y, av_s, top_col, entry_idx))
+            avatar_spots.append((av2_x, av_y, av_s, sec if entry_idx == 0 else ring_col, entry_idx))
+            display_name = f"{entry.get('name1', 'User')[:9]} & {entry.get('name2', 'Partner')[:9]}"
         else:
             ax = cx - av_s // 2
             av1 = _circle_avatar(entry.get("av1"), av_s, entry.get("name1", "?"), ring_col)
             ui.paste(av1, (ax, av_y), av1)
-            ud.ellipse((ax - 2, av_y - 2, ax + av_s + 2, av_y + av_s + 2), outline=(*top_col, 245), width=3)
-            display_name = entry.get("name1", "User")[:18]
+            avatar_spots.append((ax, av_y, av_s, top_col, entry_idx))
+            display_name = entry.get("name1", "User")
 
-        pb = ud.textbbox((0, 0), display_name, font=f_pair)
-        ud.text((cx - (pb[2] - pb[0]) // 2, av_y + av_s + 10), display_name, font=f_pair, fill=(245, 247, 255, 255))
+        dn, f_dn, dnw, _ = _podium_fit_text(ud, display_name, bw - 18, 14, 10, True)
+        ud.text((cx - dnw // 2, av_y + av_s + 8), dn, font=f_dn, fill=(248, 250, 255, 255))
 
         val_str = str(entry.get("val_text", "0"))
-        db = ud.textbbox((0, 0), val_str, font=f_day_big)
-        dw = db[2] - db[0]
-        total_w = 20 + 6 + dw
-        num_x = cx - total_w // 2 + 24
-        day_y = av_y + av_s + 32
-        ud.text((num_x, day_y), val_str, font=f_day_big, fill=(255, 255, 255, 255))
-        badge_spots.append((cx - total_w // 2 + 10, day_y + 13, ring_col))
+        vs, f_vs, vsw, _ = _podium_fit_text(ud, val_str, bw - 34, 21 if entry_idx == 0 else 19, 13, True)
+        day_y = av_y + av_s + 27
+        total_w = 22 + vsw
+        ud.text((cx - total_w // 2 + 22, day_y), vs, font=f_vs, fill=(255, 255, 255, 255))
+        badge_spots.append((cx - total_w // 2 + 9, day_y + 12, ring_col))
 
-        meta = (entry.get("meta") or "").upper()[:22]
-        mb = ud.textbbox((0, 0), meta, font=f_meta)
-        ud.text((cx - (mb[2] - mb[0]) // 2, day_y + 30), meta, font=f_meta, fill=(155, 165, 188, 235))
+        meta = (entry.get("meta") or "").upper()
+        ms, f_ms, msw, _ = _podium_fit_text(ud, meta, bw - 16, 10, 8, True)
+        ud.text((cx - msw // 2, day_y + 26), ms, font=f_ms, fill=(175, 185, 210, 235))
 
+    # 4. Sleek #04–#10 List Rows with left rank accent bar & relative progress bar vs #1
+    top_num = _podium_parse_num(podium_entries[0].get("val_text", "0")) if podium_entries else 0.0
     y_pos = podium_area_h - 4
     row_badge_spots = []
-    for item in list_rows:
-        r_col = item.get("color", accent_rgb)
-        ud.rounded_rectangle((30, y_pos, W - 30, y_pos + 44), radius=10, fill=(20, 23, 35, 235), outline=(45, 52, 74, 190), width=1)
-        rank_num = item.get("rank", "04").lstrip("#").zfill(2)
-        ud.text((46, y_pos + 13), rank_num, font=f_row_num, fill=(135, 145, 170, 240))
+    f_row_num = _load_pil_font(15, True)
+    for r_idx, item in enumerate(list_rows):
+        r_col = item.get("color", pri)
+        ud.rounded_rectangle((28, y_pos, W - 28, y_pos + 48), radius=11, fill=(16, 19, 32, 232), outline=(*pri, 55), width=1)
+        # Left rank accent stripe
+        ud.rounded_rectangle((28, y_pos + 8, 33, y_pos + 40), radius=2, fill=(*r_col, 240))
+        rank_num = str(item.get("rank", f"{r_idx + 4:02d}")).lstrip("#").zfill(2)
+        ud.text((46, y_pos + 14), rank_num, font=f_row_num, fill=(*pri, 235))
 
-        label_txt = item.get("label", "-")[:34]
-        ud.text((84, y_pos + 7), label_txt, font=f_row_name, fill=(245, 247, 255, 255))
+        lbl_txt, f_lbl, _, _ = _podium_fit_text(ud, item.get("label", "-"), 360, 14, 10, True)
+        ud.text((84, y_pos + 7), lbl_txt, font=f_lbl, fill=(248, 250, 255, 255))
 
-        meta_txt = (item.get("meta") or "").upper()[:32]
-        ud.text((84, y_pos + 25), meta_txt, font=f_meta, fill=(135, 145, 170, 225))
+        meta_txt, f_mtxt, _, _ = _podium_fit_text(ud, (item.get("meta") or "").upper(), 340, 10, 8, True)
+        ud.text((84, y_pos + 26), meta_txt, font=f_mtxt, fill=(150, 162, 190, 225))
 
-        val_str = str(item.get("val_text", "0"))
-        db = ud.textbbox((0, 0), val_str, font=f_row_day)
-        dw = db[2] - db[0]
-        ud.text((W - 46 - dw, y_pos + 12), val_str, font=f_row_day, fill=(255, 255, 255, 255))
-        row_badge_spots.append((W - 46 - dw - 16, y_pos + 22, r_col))
-        y_pos += 52
+        val_str, f_val, vdw, _ = _podium_fit_text(ud, str(item.get("val_text", "0")), 170, 16, 11, True)
+        ud.text((W - 46 - vdw, y_pos + 13), val_str, font=f_val, fill=(255, 255, 255, 255))
+        row_badge_spots.append((W - 46 - vdw - 16, y_pos + 24, r_col))
 
-    static_img = Image.alpha_composite(bg, ui)
+        # Relative mini progress bar along bottom edge of row
+        row_num = _podium_parse_num(item.get("val_text", "0"))
+        if top_num > 0 and row_num > 0:
+            ratio = max(0.06, min(1.0, row_num / top_num))
+            bar_w = int((W - 140) * ratio)
+            ud.line([(84, y_pos + 45), (84 + bar_w, y_pos + 45)], fill=(*r_col, 150), width=2)
+        y_pos += 56
 
-    FRAMES = 12
+    # 5. Dynamic Animated Frames (14 frames, distinct per-mode stage FX + neon bloom + crown #1!)
+    FRAMES = 14
     frames: list[Image.Image] = []
+    cx1 = W // 2
     for f in range(FRAMES):
         t = f / FRAMES
-        pulse = 0.5 + 0.5 * math.sin(2 * math.pi * t)
-        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
+        ang = 2 * math.pi * t
+        pulse = 0.5 + 0.5 * math.sin(ang)
 
-        sx_sw = int(W // 2 - 120 + t * 240)
-        d.line([(sx_sw - 25, podium_bottom_y - 2), (sx_sw + 25, 234)], fill=(255, 225, 120, 28), width=16)
+        # Clipped soft glass shimmer behind UI
+        base_frame = bg.copy()
+        shimmer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shimmer)
+        sx = int(-160 + t * (W + 320))
+        sd.polygon([(sx - 30, H), (sx + 60, 0), (sx + 100, 0), (sx + 10, H)], fill=(*pri, 26))
+        sd.polygon([(sx + 8, H), (sx + 82, 0), (sx + 92, 0), (sx + 18, H)], fill=(255, 255, 255, 24))
+        shimmer = shimmer.filter(ImageFilter.GaussianBlur(14))
+        shim_clip = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        shim_clip.paste(shimmer, (0, 0), card_mask)
+        base_frame = Image.alpha_composite(base_frame, shim_clip)
+
+        # Mode-specific animated backdrop FX (BEHIND podium blocks & avatars!)
+        fx_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(fx_layer)
+        if mode_key == "voice":
+            # Pulsing audio equalizer bars behind podium
+            for bi in range(18):
+                bx = 48 + bi * 39
+                bh_eq = int(18 + 68 * (0.5 + 0.5 * math.sin(ang * 2 + bi * 0.7)))
+                fd.rounded_rectangle((bx, 366 - bh_eq, bx + 18, 366), radius=4, fill=(*pri, 42))
+                fd.rounded_rectangle((bx, 366 - bh_eq, bx + 18, 366 - bh_eq + 5), radius=2, fill=(*sec, 110))
+        elif mode_key in ("cash", "economy"):
+            # Floating gold diamond dust sparkles
+            for gi in range(16):
+                prog = (t + gi * 0.19) % 1.0
+                gx = 46 + ((gi * 53) % (W - 92))
+                gy = int(350 - prog * 270)
+                ga = int(190 * (1.0 - abs(prog - 0.5) * 1.4))
+                r = 3 + (gi % 3)
+                fd.polygon([(gx, gy - r), (gx + r, gy), (gx, gy + r), (gx - r, gy)], fill=(*gold_rgb, max(40, ga)))
+        elif mode_key == "streak":
+            # Blazing Inferno Stage embers & rising fire aura behind #1
+            for ei in range(20):
+                prog = (t + ei * 0.13) % 1.0
+                ex = int(cx1 - 150 + ((ei * 37) % 300) + math.sin(ang + ei) * 10)
+                ey = int(360 - prog * 270)
+                ea = int(225 * (1.0 - prog))
+                er = 3 if prog < 0.6 else 2
+                ecol = gold_rgb if ei % 3 == 0 else (pri if ei % 2 == 0 else sec)
+                fd.ellipse((ex - er, ey - er, ex + er, ey + er), fill=(*ecol, ea))
+        elif mode_key == "couple":
+            # Soft dreamy aurora sparkle stars
+            for ci in range(14):
+                sx_c = 54 + ((ci * 59) % (W - 108))
+                sy_c = 90 + ((ci * 41) % 240)
+                sp_r = int(2 + 4 * (0.5 + 0.5 * math.sin(ang * 2 + ci)))
+                col_c = pri if ci % 2 == 0 else sec
+                fd.polygon([(sx_c, sy_c - sp_r), (sx_c + 1, sy_c - 1), (sx_c + sp_r, sy_c), (sx_c + 1, sy_c + 1), (sx_c, sy_c + sp_r), (sx_c - 1, sy_c + 1), (sx_c - sp_r, sy_c), (sx_c - 1, sy_c - 1)], fill=(*col_c, 210))
+        elif mode_key == "museum":
+            # Rising translucent gallery bubbles
+            for mi in range(12):
+                prog = (t + mi * 0.21) % 1.0
+                mx = 60 + ((mi * 61) % (W - 120))
+                my = int(365 - prog * 280)
+                mr = 4 + (mi % 4)
+                fd.ellipse((mx - mr, my - mr, mx + mr, my + mr), outline=(*sec, int(130 * (1.0 - prog))), width=2)
+        elif mode_key == "clan":
+            # Tactical emerald energy chevrons pulsing behind #1
+            cy_ch = 155 - int(8 * pulse)
+            for off in (0, 22, 44):
+                fd.line([(cx1 - 75, cy_ch + off + 18), (cx1, cy_ch + off), (cx1 + 75, cy_ch + off + 18)], fill=(*pri, 55 + (44 - off)), width=3)
+
+        frame_rgba = Image.alpha_composite(base_frame, fx_layer)
+        frame_rgba = Image.alpha_composite(frame_rgba, ui)
+
+        # Neon energy layer (avatar rings + rotating #1 halo + floating crown)
+        energy = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ed = ImageDraw.Draw(energy)
+        for ax, ay, av_s, tcol, e_idx in avatar_spots:
+            ed.ellipse((ax - 3, ay - 3, ax + av_s + 3, ay + av_s + 3), outline=(*tcol, int(185 + 65 * pulse)), width=3)
+            if e_idx == 0:
+                deg = (t * 360) % 360
+                for off in (0, 180):
+                    ed.arc((ax - 9, ay - 9, ax + av_s + 9, ay + av_s + 9), start=(deg + off) % 360, end=(deg + off + 65) % 360, fill=(*gold_rgb, 235), width=2)
+            elif e_idx == 1:
+                deg2 = (-t * 360) % 360
+                ed.arc((ax - 8, ay - 8, ax + av_s + 8, ay + av_s + 8), start=deg2, end=(deg2 + 95) % 360, fill=(210, 225, 245, 215), width=2)
+
+        bloom = energy.filter(ImageFilter.GaussianBlur(4))
+        frame_rgba = Image.alpha_composite(frame_rgba, bloom)
+        frame_rgba = Image.alpha_composite(frame_rgba, energy)
+
+        fg = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        fgd = ImageDraw.Draw(fg)
+        # Distinct Rank Crests: #1 Gold Crown, #2 Silver Star Tiara, #3 Bronze Diamond Pin
+        if len(podium_entries) >= 1:
+            cy_cr = 84 - int(3 * pulse)
+            crown_pts = [(cx1 - 15, cy_cr + 7), (cx1 - 12, cy_cr - 4), (cx1 - 5, cy_cr + 2), (cx1, cy_cr - 8), (cx1 + 5, cy_cr + 2), (cx1 + 12, cy_cr - 4), (cx1 + 15, cy_cr + 7)]
+            fgd.polygon(crown_pts, fill=(*gold_rgb, 250), outline=(255, 255, 215, 255))
+        if len(podium_entries) >= 2:
+            # #2 Silver Winged Star Tiara above left podium avatar (cx=152, by=278, av_y=152)
+            cx2, cy2 = 152, 136 - int(2 * pulse)
+            silver_col = (210, 225, 245, 250)
+            silver_hi = (245, 250, 255, 255)
+            # Small sleek wings left & right
+            fgd.polygon([(cx2 - 6, cy2 + 2), (cx2 - 20, cy2 - 3), (cx2 - 15, cy2 + 5)], fill=(185, 205, 230, 230))
+            fgd.polygon([(cx2 + 6, cy2 + 2), (cx2 + 20, cy2 - 3), (cx2 + 15, cy2 + 5)], fill=(185, 205, 230, 230))
+            # Center 4-point silver star gem
+            fgd.polygon([(cx2, cy2 - 9), (cx2 + 3, cy2 - 2), (cx2 + 9, cy2), (cx2 + 3, cy2 + 3), (cx2, cy2 + 9), (cx2 - 3, cy2 + 3), (cx2 - 9, cy2), (cx2 - 3, cy2 - 2)], fill=silver_col, outline=silver_hi)
+        if len(podium_entries) >= 3:
+            # #3 Bronze Diamond Crest above right podium avatar (cx=W-152, by=294, av_y=168)
+            cx3, cy3 = W - 152, 155
+            bronze_col = (215, 135, 80, 245)
+            bronze_hi = (250, 205, 165, 255)
+            fgd.polygon([(cx3, cy3 - 7), (cx3 + 7, cy3), (cx3, cy3 + 7), (cx3 - 7, cy3)], fill=bronze_col, outline=bronze_hi)
 
         for bx, by_c, bcol in badge_spots:
-            _draw_podium_badge_icon(d, bx, by_c, mode, bcol, pulse)
+            _draw_podium_badge_icon(fgd, bx, by_c, mode_key, bcol, pulse)
         for bx, by_c, bcol in row_badge_spots:
-            _draw_podium_badge_icon(d, bx, by_c, mode, bcol, pulse)
+            _draw_podium_badge_icon(fgd, bx, by_c, mode_key, bcol, pulse)
 
-        comp = Image.alpha_composite(static_img, layer).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
+        comp = Image.alpha_composite(frame_rgba, fg).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
         frames.append(comp)
 
     buf = io.BytesIO()
-    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=75, loop=0, optimize=True)
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=65, loop=0, optimize=True)
     buf.seek(0)
     return buf
-
 
 async def build_universal_podium_file(
     guild: discord.Guild | None,
@@ -2006,23 +2454,38 @@ def render_stock_market_gif(
     history_by_sym: dict[str, list[dict]],
     focus_sym: str = "AETH",
 ) -> io.BytesIO:
-    """Render TradingView-style animated candlestick + trendline GIF."""
-    W, H = 860, 470
-    bg = (10, 15, 28)
-    card_bg = (17, 25, 44)
-    grid_c = (30, 41, 64)
+    """Render Pro TradingView-style animated candlestick terminal GIF (S/R, MA5, Area Fill, Sentiment Bar, Auto-Fit)."""
+    W, H = 880, 496
+    bg = (9, 13, 24)
+    card_bg = (15, 22, 38)
+    grid_c = (28, 39, 62)
     txt_main = (241, 245, 249)
     txt_dim = (148, 163, 184)
     bull_c = (34, 197, 94)
-    bear_c = (239, 68, 68)
+    bear_c = (244, 63, 94)
     cyan_c = (56, 189, 248)
     gold_c = (250, 204, 21)
+    purple_c = (192, 132, 252)
 
-    f_title = _load_pil_font(20, bold=True)
-    f_sym = _load_pil_font(16, bold=True)
-    f_price = _load_pil_font(15, bold=True)
-    f_sm = _load_pil_font(12, bold=False)
-    f_sm_b = _load_pil_font(12, bold=True)
+    def _fit_s(draw_obj: ImageDraw.ImageDraw, text: str, max_w: int, start_sz: int, min_sz: int = 9, bold: bool = True):
+        txt = str(text or "")
+        for sz in range(start_sz, min_sz - 1, -1):
+            fnt = _load_pil_font(sz, bold=bold)
+            bb = draw_obj.textbbox((0, 0), txt, font=fnt)
+            if (bb[2] - bb[0]) <= max_w:
+                return txt, fnt, bb[2] - bb[0]
+        fnt = _load_pil_font(min_sz, bold=bold)
+        bb = draw_obj.textbbox((0, 0), txt, font=fnt)
+        return txt, fnt, bb[2] - bb[0]
+
+    def _fmt_k(val: float) -> str:
+        v = int(round(val))
+        return f"{v:,}".replace(",", ".")
+
+    f_title = _load_pil_font(19, bold=True)
+    f_sym = _load_pil_font(15, bold=True)
+    f_sm = _load_pil_font(11, bold=False)
+    f_sm_b = _load_pil_font(11, bold=True)
 
     rows_by_sym = {r["symbol"]: dict(r) for r in market_rows}
     if focus_sym not in rows_by_sym and market_rows:
@@ -2032,32 +2495,48 @@ def render_stock_market_gif(
     candles = _build_candles_from_history(focus_row, history_by_sym.get(focus_sym, []), count=18)
     all_hi = max(c[1] for c in candles)
     all_lo = min(c[2] for c in candles)
-    pad_y = max(20, int((all_hi - all_lo) * 0.14))
+    last_cl = int(candles[-1][3])
+    pad_y = max(20, int((all_hi - all_lo) * 0.16))
     y_max = all_hi + pad_y
     y_min = max(10, all_lo - pad_y)
     y_span = max(1, y_max - y_min)
 
-    # Chart box
-    cx0, cy0, cx1, cy1 = 26, 134, 770, 422
+    # Support & Resistance levels (from 85% / 15% of recent price range)
+    res_lvl = int(all_lo + (all_hi - all_lo) * 0.88)
+    sup_lvl = int(all_lo + (all_hi - all_lo) * 0.12)
+
+    # Real candle sentiment (% bullish candles in window)
+    bull_n = sum(1 for c in candles if c[3] >= c[0])
+    sent_pct = int(round((bull_n / max(1, len(candles))) * 100))
+
+    cx0, cy0, cx1, cy1 = 26, 136, 774, 434
     cw = cx1 - cx0
     ch = cy1 - cy0
     vol_h = 46
-    price_h = ch - vol_h - 10
+    price_h = ch - vol_h - 32
 
     def _py(val: float) -> int:
         ratio = (val - y_min) / y_span
-        return int(cy0 + price_h - ratio * price_h)
+        return int(cy0 + 26 + price_h - ratio * price_h)
 
-    # Pre-render static base frame
-    base = Image.new("RGB", (W, H), bg)
+    base = Image.new("RGBA", (W, H), (*bg, 255))
     bd = ImageDraw.Draw(base)
 
     # Header bar
-    bd.text((26, 16), "AETH STOCK EXCHANGE  •  LIVE CANDLESTICK", font=f_title, fill=txt_main)
+    hdr_txt = "AETH STOCK EXCHANGE"
+    bd.text((26, 16), hdr_txt, font=f_title, fill=txt_main)
+    hb = bd.textbbox((0, 0), hdr_txt, font=f_title)
+    tag_f = _load_pil_font(10, True)
+    tag_txt = "PRO TERMINAL • M10"
+    tb = bd.textbbox((0, 0), tag_txt, font=tag_f)
+    px0 = 26 + (hb[2] - hb[0]) + 14
+    px1 = px0 + (tb[2] - tb[0]) + 20
+    bd.rounded_rectangle((px0, 17, px1, 38), radius=6, fill=(20, 34, 58, 255), outline=cyan_c, width=1)
+    bd.text((px0 + 10, 22), tag_txt, font=tag_f, fill=cyan_c)
 
-    # 4 Ticker Cards
+    # 4 Auto-Fit Ticker Cards
     ordered_syms = [r["symbol"] for r in market_rows][:4]
-    card_w = 192
+    card_w = 198
     gap = 12
     for idx, sym in enumerate(ordered_syms):
         r = rows_by_sym[sym]
@@ -2068,15 +2547,20 @@ def render_stock_market_gif(
         is_focus = (sym == focus_sym)
 
         x0 = 26 + idx * (card_w + gap)
-        y0, x1, y1 = 50, x0 + card_w, 118
+        y0, x1, y1 = 50, x0 + card_w, 120
         border_c = cyan_c if is_focus else (38, 50, 76)
         bd.rounded_rectangle((x0, y0, x1, y1), radius=10, fill=card_bg, outline=border_c, width=2 if is_focus else 1)
+        if is_focus:
+            bd.line([(x0 + 10, y0 + 1), (x1 - 10, y0 + 1)], fill=cyan_c, width=2)
 
         badge_c = bull_c if is_up else bear_c
         sign = "+" if pct > 0 else ""
         bd.text((x0 + 12, y0 + 8), sym, font=f_sym, fill=cyan_c if is_focus else txt_main)
-        bd.text((x0 + 12, y0 + 29), f"{cur_p:,} AETH".replace(",", "."), font=f_price, fill=txt_main)
-        bd.text((x0 + 12, y0 + 49), f"{'▲' if is_up else '▼'} {sign}{pct:.1f}%", font=f_sm_b, fill=badge_c)
+
+        # Auto-fit price text so it NEVER touches the mini sparkline on right
+        p_txt, p_fnt, _ = _fit_s(bd, f"{_fmt_k(cur_p)} AETH", card_w - 84, 14, 10, True)
+        bd.text((x0 + 12, y0 + 30), p_txt, font=p_fnt, fill=txt_main)
+        bd.text((x0 + 12, y0 + 50), f"{'▲' if is_up else '▼'} {sign}{pct:.1f}%", font=f_sm_b, fill=badge_c)
 
         # Mini sparkline on right side of card
         mini_c = _build_candles_from_history(r, history_by_sym.get(sym, []), count=8)
@@ -2085,160 +2569,202 @@ def render_stock_market_gif(
         m_sp = max(1, m_hi - m_lo)
         pts = []
         for mi, mc in enumerate(mini_c):
-            mx = x1 - 64 + int((mi / max(1, len(mini_c) - 1)) * 52)
-            my = y0 + 44 - int(((mc[3] - m_lo) / m_sp) * 26)
+            mx = x1 - 62 + int((mi / max(1, len(mini_c) - 1)) * 50)
+            my = y0 + 46 - int(((mc[3] - m_lo) / m_sp) * 26)
             pts.append((mx, my))
         if len(pts) >= 2:
             bd.line(pts, fill=badge_c, width=2)
 
-    # Chart background & grid
-    bd.rounded_rectangle((cx0, cy0, cx1, cy1), radius=10, fill=(13, 20, 36), outline=(34, 46, 72), width=1)
+    # Chart Panel
+    bd.rounded_rectangle((cx0, cy0, cx1, cy1), radius=12, fill=(12, 18, 34, 255), outline=(36, 48, 76, 255), width=1)
+    # Horizontal grid + Auto-fit Y-axis labels
     for g in range(5):
-        gy = cy0 + int((g / 4.0) * price_h)
+        gy = cy0 + 26 + int((g / 4.0) * price_h)
         bd.line([(cx0 + 6, gy), (cx1 - 6, gy)], fill=grid_c, width=1)
         g_val = int(y_max - (g / 4.0) * y_span)
-        bd.text((cx1 + 10, gy - 7), f"{g_val:,}".replace(",", "."), font=f_sm, fill=txt_dim)
+        gl_txt, gl_fnt, _ = _fit_s(bd, _fmt_k(g_val), 88, 11, 9, False)
+        bd.text((cx1 + 10, gy - 6), gl_txt, font=gl_fnt, fill=txt_dim)
 
-    # Focus label + High/Low/MA5 inside chart
-    bd.text(
-        (cx0 + 14, cy0 + 8),
-        f"{focus_sym} — {focus_row['name']}  •  H: {all_hi:,}  L: {all_lo:,}  •  MA5".replace(",", "."),
-        font=f_sm_b,
-        fill=txt_dim,
-    )
+    # Dashed Support & Resistance Lines
+    def _dashed_h(y_val, col, lbl):
+        yp = _py(y_val)
+        for dx in range(cx0 + 10, cx1 - 36, 12):
+            bd.line([(dx, yp), (min(dx + 6, cx1 - 36), yp)], fill=col, width=1)
+        bd.rounded_rectangle((cx1 - 32, yp - 8, cx1 - 6, yp + 8), radius=4, fill=(12, 18, 34, 255), outline=col, width=1)
+        bd.text((cx1 - 23, yp - 5), lbl, font=_load_pil_font(10, True), fill=col)
 
-    # Candlesticks + Volume + Trend Line
+    _dashed_h(res_lvl, bear_c, "R")
+    _dashed_h(sup_lvl, bull_c, "S")
+
+    # Chart top header + Pro legend
+    info_txt = f"{focus_sym} — {focus_row['name']}  •  H: {_fmt_k(all_hi)}  L: {_fmt_k(all_lo)}"
+    info_txt, info_fnt, _ = _fit_s(bd, info_txt, 430, 11, 9, True)
+    bd.text((cx0 + 14, cy0 + 8), info_txt, font=info_fnt, fill=txt_main)
+
+    leg_x = cx1 - 238
+    for l_lbl, l_col in [("PRICE", gold_c), ("MA5", purple_c), ("R / S", cyan_c), ("VOL", bull_c)]:
+        bd.ellipse((leg_x, cy0 + 11, leg_x + 6, cy0 + 17), fill=l_col)
+        bd.text((leg_x + 9, cy0 + 8), l_lbl, font=_load_pil_font(10, True), fill=txt_dim)
+        leg_x += 58
+
+    # Candlesticks + Volume + Trend Area
     n = len(candles)
-    step_x = (cw - 36) / max(1, n)
-    bar_w = max(10, int(step_x * 0.52))
+    step_x = (cw - 62) / max(1, n)
+    bar_w = max(9, int(step_x * 0.54))
     line_pts = []
+    candle_draw = []
 
     for i, (op, hi, lo, cl, sc) in enumerate(candles):
-        mx = int(cx0 + 22 + i * step_x + step_x * 0.4)
+        mx = int(cx0 + 20 + i * step_x + step_x * 0.4)
         c_col = bull_c if cl >= op else bear_c
+        line_pts.append((mx, _py(cl)))
+        candle_draw.append((mx, op, hi, lo, cl, sc, c_col))
 
-        # Wick
+    # Subtle translucent area fill under close trendline
+    if len(line_pts) >= 2:
+        area_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ad = ImageDraw.Draw(area_ov)
+        base_y_area = cy0 + 26 + price_h
+        poly = [(line_pts[0][0], base_y_area)] + line_pts + [(line_pts[-1][0], base_y_area)]
+        ad.polygon(poly, fill=(56, 189, 248, 22))
+        base = Image.alpha_composite(base, area_ov)
+        bd = ImageDraw.Draw(base)
+
+    for mx, op, hi, lo, cl, sc, c_col in candle_draw:
         bd.line([(mx, _py(hi)), (mx, _py(lo))], fill=c_col, width=2)
-        # Body (kotak-kotak naik turun)
         by0 = _py(max(op, cl))
         by1 = _py(min(op, cl))
         if by1 - by0 < 4:
             by1 = by0 + 4
         bd.rectangle((mx - bar_w // 2, by0, mx + bar_w // 2, by1), fill=c_col)
-
-        # Volume bar at bottom
         vh = max(4, min(vol_h - 4, int((sc / 1.5) * (vol_h - 6))))
         vy0 = cy1 - 6 - vh
-        bd.rectangle((mx - bar_w // 2, vy0, mx + bar_w // 2, cy1 - 6), fill=(36, 99, 68) if cl >= op else (110, 40, 48))
-        line_pts.append((mx, _py(cl)))
+        bd.rectangle((mx - bar_w // 2, vy0, mx + bar_w // 2, cy1 - 6), fill=(36, 99, 68, 220) if cl >= op else (120, 42, 54, 220))
 
     # MA5 Moving Average line
-    ma_pts = []
     closes_only = [c[3] for c in candles]
+    ma_pts = []
     for i in range(len(closes_only)):
         win = closes_only[max(0, i - 4):i + 1]
-        ma_val = sum(win) / len(win)
-        ma_pts.append((line_pts[i][0], _py(ma_val)))
+        ma_pts.append((line_pts[i][0], _py(sum(win) / len(win))))
     if len(ma_pts) >= 2:
-        bd.line(ma_pts, fill=(168, 85, 247), width=2)
+        bd.line(ma_pts, fill=purple_c, width=2)
 
-    # Trend line connecting closes
     if len(line_pts) >= 2:
         bd.line(line_pts, fill=gold_c, width=2)
 
     # X-axis time labels
-    time_labels = [(cx0 + 20, "-3h"), (cx0 + cw // 3, "-2h"), (cx0 + (cw * 2) // 3, "-1h"), (cx1 - 32, "Now")]
-    for tx, tlbl in time_labels:
+    for tx, tlbl in [(cx0 + 18, "-3h"), (cx0 + cw // 3, "-2h"), (cx0 + (cw * 2) // 3, "-1h"), (cx1 - 44, "Now")]:
         bd.text((tx, cy1 + 4), tlbl, font=f_sm, fill=txt_dim)
 
-    # Footer
-    bd.text((26, 444), "Update otomatis tiap 10 menit (Volatility + Trend + Aktivitas Server)  •  Klik ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
+    # Footer + Market Sentiment Meter (Bull vs Bear)
+    bd.text((26, 464), "Update tiap 10 menit • Fee jual 1.5% • Cooldown 10 dtk • Klik ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
+    sm_x1, sm_x2 = 626, W - 26
+    sm_y1, sm_y2 = 465, 477
+    bd.text((sm_x1 - 74, 464), "SENTIMEN", font=_load_pil_font(10, True), fill=txt_dim)
+    bd.rounded_rectangle((sm_x1, sm_y1, sm_x2, sm_y2), radius=5, fill=bear_c)
+    bull_w = int((sm_x2 - sm_x1) * (sent_pct / 100.0))
+    if bull_w > 4:
+        bd.rounded_rectangle((sm_x1, sm_y1, sm_x1 + bull_w, sm_y2), radius=5, fill=bull_c)
+    s_lbl = f"BULL {sent_pct}%" if sent_pct >= 50 else f"BEAR {100 - sent_pct}%"
+    bd.text((sm_x2 - 58, 449), s_lbl, font=_load_pil_font(10, True), fill=bull_c if sent_pct >= 50 else bear_c)
 
-    # Build 4 animated frames with pulsing LIVE badge & latest price marker
-    last_x, last_y = line_pts[-1]
-    cur_price_val = int(focus_row["current_price"])
+    # 6 smooth animated frames (LIVE radar pulse + current price line & marker glow)
     frames = []
-    for f_idx in range(4):
+    last_mx, last_my = line_pts[-1]
+    cp_txt, cp_fnt, _ = _fit_s(bd, _fmt_k(last_cl), 82, 11, 9, True)
+    for f_idx in range(6):
+        ang = (f_idx / 6.0) * math.pi * 2
+        pulse = 0.5 + 0.5 * math.sin(ang)
         fr = base.copy()
-        fd = ImageDraw.Draw(fr)
-        pulse_on = (f_idx % 2 == 0)
+        ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
 
-        # LIVE pill top-right
-        pill_c = (22, 163, 74) if pulse_on else (15, 118, 110)
-        fd.rounded_rectangle((746, 16, 834, 40), radius=12, fill=pill_c)
-        dot_c = (255, 255, 255) if pulse_on else (167, 243, 208)
-        fd.ellipse((756, 24, 764, 32), fill=dot_c)
-        fd.text((770, 21), "LIVE", font=f_sm_b, fill=(255, 255, 255))
+        # Pulsing LIVE badge top-right
+        lx0, ly0, lx1, ly1 = W - 114, 16, W - 26, 39
+        d.rounded_rectangle((lx0, ly0, lx1, ly1), radius=11, fill=(14, 52, 46, 255), outline=(52, 211, 153, int(140 + 110 * pulse)), width=1)
+        dot_r = 3 + (1 if pulse > 0.5 else 0)
+        d.ellipse((lx0 + 14 - dot_r, 27 - dot_r, lx0 + 14 + dot_r, 27 + dot_r), fill=(74, 222, 128, 255))
+        d.text((lx0 + 25, 21), "LIVE", font=_load_pil_font(11, True), fill=(240, 253, 244, 255))
 
-        # Dashed/solid current price line & glowing price tag
-        fd.line([(cx0 + 6, last_y), (cx1, last_y)], fill=cyan_c, width=1)
-        fd.rounded_rectangle((cx1 + 4, last_y - 10, W - 8, last_y + 10), radius=4, fill=cyan_c)
-        fd.text((cx1 + 10, last_y - 7), f"{cur_price_val:,}".replace(",", "."), font=f_sm_b, fill=(10, 15, 28))
+        # Horizontal dashed current price guide + right Y-axis pill
+        for dx in range(cx0 + 8, cx1 - 2, 10):
+            d.line([(dx, last_my), (min(dx + 5, cx1 - 2), last_my)], fill=(56, 189, 248, 170), width=1)
+        d.rounded_rectangle((cx1 + 4, last_my - 11, W - 10, last_my + 11), radius=5, fill=(14, 165, 233, 255))
+        d.text((cx1 + 10, last_my - 6), cp_txt, font=cp_fnt, fill=(8, 12, 24, 255))
 
-        r_rad = 6 if pulse_on else 4
-        fd.ellipse((last_x - r_rad, last_y - r_rad, last_x + r_rad, last_y + r_rad), fill=cyan_c, outline=(255, 255, 255), width=2)
+        # Glowing radar ring on latest candle close
+        pr = int(6 + 5 * pulse)
+        d.ellipse((last_mx - pr, last_my - pr, last_mx + pr, last_my + pr), outline=(56, 189, 248, int(220 * (1.0 - 0.5 * pulse))), width=2)
+        d.ellipse((last_mx - 4, last_my - 4, last_mx + 4, last_my + 4), fill=(255, 255, 255, 255), outline=cyan_c, width=2)
 
-        frames.append(fr.convert("P", palette=Image.Palette.ADAPTIVE))
+        comp = Image.alpha_composite(fr, ov).convert("P", palette=Image.Palette.ADAPTIVE, colors=224)
+        frames.append(comp)
 
     buf = io.BytesIO()
-    frames[0].save(
-        buf,
-        format="GIF",
-        save_all=True,
-        append_images=frames[1:],
-        duration=450,
-        loop=0,
-    )
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=140, loop=0, optimize=True)
     buf.seek(0)
     return buf
 
-
-def _make_circular_avatar(avatar_bytes: bytes | None, size: int) -> Image.Image:
-    if avatar_bytes:
-        try:
-            av = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        except Exception:
-            av = Image.new("RGBA", (size, size), (30, 41, 59, 255))
-    else:
-        av = Image.new("RGBA", (size, size), (30, 41, 59, 255))
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
-    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    out.paste(av, (0, 0), mask)
-    return out
-
-
-def _fit_text_in_box(draw: ImageDraw.ImageDraw, text: str, max_w: int, start_size: int, min_size: int = 12, bold: bool = True):
-    """Perkecil font otomatis dan beri '...' jika masih melebihi lebar kotak."""
-    txt = str(text or "").strip()
+def _fit_text_in_box(
+    draw_obj: ImageDraw.ImageDraw,
+    text: str,
+    max_w: int,
+    start_size: int = 24,
+    min_size: int = 12,
+    bold: bool = True,
+):
+    txt = str(text or "").strip() or "-"
     for sz in range(start_size, min_size - 1, -1):
         font = _load_pil_font(sz, bold=bold)
-        bbox = draw.textbbox((0, 0), txt, font=font)
+        bbox = draw_obj.textbbox((0, 0), txt, font=font)
         if (bbox[2] - bbox[0]) <= max_w:
             return txt, font
     font = _load_pil_font(min_size, bold=bold)
-    while len(txt) > 3:
-        cand = txt[:-1] + "..."
-        bbox = draw.textbbox((0, 0), cand, font=font)
+    trimmed = txt
+    while len(trimmed) > 3:
+        cand = trimmed[:-1] + "…"
+        bbox = draw_obj.textbbox((0, 0), cand, font=font)
         if (bbox[2] - bbox[0]) <= max_w:
             return cand, font
-        txt = txt[:-1]
+        trimmed = trimmed[:-1]
     return txt, font
 
 
-def _draw_y_center(draw: ImageDraw.ImageDraw, x: int, y_center: int, text: str, font, fill):
-    # Pakai referensi tinggi huruf kapital 'H' agar simbol unicode (seperti ⚜) tidak menggeser posisi vertikal
-    bb = draw.textbbox((0, 0), "H", font=font)
-    y = y_center - (bb[1] + bb[3]) // 2
-    draw.text((x, y), text, font=font, fill=fill)
+def _draw_y_center(
+    draw_obj: ImageDraw.ImageDraw,
+    x: int,
+    y_center: int,
+    text: str,
+    font,
+    fill,
+    shadow: bool = True,
+):
+    bbox = draw_obj.textbbox((0, 0), text, font=font)
+    th = bbox[3] - bbox[1]
+    y = int(round(y_center - th / 2 - bbox[1]))
+    if shadow:
+        draw_obj.text((x + 1, y + 2), text, font=font, fill=(0, 0, 0, 175))
+    draw_obj.text((x, y), text, font=font, fill=fill)
 
 
-def _draw_xy_center(draw: ImageDraw.ImageDraw, x_center: int, y_center: int, text: str, font, fill):
-    bb_x = draw.textbbox((0, 0), text, font=font)
-    bb_y = draw.textbbox((0, 0), "H", font=font)
-    x = x_center - (bb_x[0] + bb_x[2]) // 2
-    y = y_center - (bb_y[1] + bb_y[3]) // 2
-    draw.text((x, y), text, font=font, fill=fill)
+def _draw_xy_center(
+    draw_obj: ImageDraw.ImageDraw,
+    x_center: int,
+    y_center: int,
+    text: str,
+    font,
+    fill,
+    shadow: bool = True,
+):
+    bbox = draw_obj.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    x = int(round(x_center - tw / 2 - bbox[0]))
+    y = int(round(y_center - th / 2 - bbox[1]))
+    if shadow:
+        draw_obj.text((x + 1, y + 2), text, font=font, fill=(0, 0, 0, 175))
+    draw_obj.text((x, y), text, font=font, fill=fill)
 
 
 def _render_profile_base_image(
@@ -2282,60 +2808,60 @@ def _render_profile_base_image(
         img = Image.open(tpl_path).convert("RGBA").resize((1280, 720), Image.Resampling.LANCZOS)
         d = ImageDraw.Draw(img)
 
-        # 1. Avatar bulat di frame kiri (center 205, 322, diameter 216)
-        av_size = 216
-        av = _make_circular_avatar(avatar_bytes, av_size)
-        img.paste(av, (205 - av_size // 2, 322 - av_size // 2), av)
+        # 1. Avatar bulat di frame kiri (center 214, 324, diameter 224)
+        av_size = 224
+        av = _circle_avatar(avatar_bytes, av_size, display_name or 'M', (168, 85, 247))
+        img.paste(av, (214 - av_size // 2, 324 - av_size // 2), av)
 
-        # 2. Level number tepat di tengah kotak LEVEL (y_center=492)
-        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=76, start_size=36, min_size=18, bold=True)
-        _draw_y_center(d, 232, 492, lvl_txt, f_lvl, (255, 255, 255, 255))
+        # 2. Level number tepat di kanan teks LEVEL & kiri ikon crown (x=242..300, y_center=491)
+        lvl_txt, f_lvl = _fit_text_in_box(d, str(level), max_w=58, start_size=36, min_size=18, bold=True)
+        _draw_y_center(d, 242, 491, lvl_txt, f_lvl, (255, 255, 255, 255))
 
-        # 3. Pill bawah kiri (Title / Fish Skill) — tepat di tengah pill (x_center=224, y_center=559)
+        # 3. Pill bawah kiri (Title / Fish Skill) — tepat di tengah pill sebelah kanan ikon bintang
         sub_pill = title_str if title_str else f"Fish Lv.{fish_level}"
-        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=150, start_size=22, min_size=12, bold=True)
-        _draw_xy_center(d, 224, 559, p_txt, f_pill, (235, 240, 248, 255))
+        p_txt, f_pill = _fit_text_in_box(d, sub_pill, max_w=138, start_size=20, min_size=12, bold=True)
+        _draw_xy_center(d, 228, 557, p_txt, f_pill, (235, 240, 248, 255))
 
-        # 4. Nama Display — besar & pas di tengah area header (x=405..735, y_center=274)
-        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=330, start_size=52, min_size=22, bold=True)
-        _draw_y_center(d, 405, 274, name_txt, f_name, (255, 255, 255, 255))
+        # 4. Nama Display — besar & pas di area header tanpa menabrak rambut karakter
+        name_txt, f_name = _fit_text_in_box(d, display_name or "Member", max_w=310, start_size=50, min_size=22, bold=True)
+        _draw_y_center(d, 405, 275, name_txt, f_name, (255, 255, 255, 255))
 
         # 5. Nama Server tepat sejajar tengah ikon Discord (y_center=331)
-        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=275, start_size=24, min_size=13, bold=True)
+        srv_txt, f_srv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=270, start_size=23, min_size=13, bold=True)
         _draw_y_center(d, 462, 331, srv_txt, f_srv, (226, 232, 240, 255))
 
-        # 6. Bio box (x=414..818, y_center=385)
+        # 6. Bio box (x=416..816, y_center=388)
         clean_bio = bio_text.strip() if bio_text and bio_text.strip() else "Always active with AETHERBOT"
         bio_quoted = f'"{clean_bio}"'
-        bio_fit, f_bio = _fit_text_in_box(d, bio_quoted, max_w=400, start_size=25, min_size=13, bold=True)
-        _draw_y_center(d, 416, 385, bio_fit, f_bio, (241, 245, 249, 255))
+        bio_fit, f_bio = _fit_text_in_box(d, bio_quoted, max_w=400, start_size=23, min_size=13, bold=True)
+        _draw_y_center(d, 416, 388, bio_fit, f_bio, (241, 245, 249, 255))
 
-        # 7. Box 1: Total AETH Cash
-        _draw_y_center(d, 462, 466, "TOTAL AETH CASH:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
-        cash_fit, f_cash = _fit_text_in_box(d, total_cash_str, max_w=242, start_size=27, min_size=15, bold=True)
-        _draw_y_center(d, 412, 514, cash_fit, f_cash, (74, 222, 128, 255))
+        # 7. Box 1: Total AETH Cash (ikon headset di kiri)
+        _draw_y_center(d, 464, 470, "TOTAL AETH CASH:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
+        cash_fit, f_cash = _fit_text_in_box(d, total_cash_str, max_w=246, start_size=26, min_size=14, bold=True)
+        _draw_y_center(d, 416, 516, cash_fit, f_cash, (74, 222, 128, 255))
 
-        # 8. Box 2: Total Voice Time
-        _draw_y_center(d, 748, 466, "TOTAL VOICE TIME:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
-        voice_fit, f_voice = _fit_text_in_box(d, total_voice_str, max_w=244, start_size=27, min_size=15, bold=True)
-        _draw_y_center(d, 704, 514, voice_fit, f_voice, (103, 232, 249, 255))
+        # 8. Box 2: Total Voice Time (ikon jam di kiri)
+        _draw_y_center(d, 754, 470, "TOTAL VOICE TIME:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
+        voice_fit, f_voice = _fit_text_in_box(d, total_voice_str, max_w=246, start_size=26, min_size=14, bold=True)
+        _draw_y_center(d, 706, 516, voice_fit, f_voice, (103, 232, 249, 255))
 
         # 9. Box 3: Partner Status
-        _draw_y_center(d, 996, 466, "PARTNER STATUS:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
+        _draw_y_center(d, 998, 470, "PARTNER STATUS:", _load_pil_font(15, bold=True), (203, 213, 225, 255))
         part_val = partner_str if partner_str else "Single"
-        part_fit, f_part = _fit_text_in_box(d, part_val, max_w=230, start_size=28, min_size=15, bold=True)
-        _draw_y_center(d, 996, 514, part_fit, f_part, (244, 114, 182, 255))
+        part_fit, f_part = _fit_text_in_box(d, part_val, max_w=228, start_size=27, min_size=14, bold=True)
+        _draw_y_center(d, 998, 516, part_fit, f_part, (244, 114, 182, 255))
 
-        # 10. Status label
-        _draw_y_center(d, 444, 603, st_lbl, _load_pil_font(20, bold=True), st_col)
+        # 10. Status label (sejajar dot status di x=416..436)
+        _draw_y_center(d, 446, 603, st_lbl, _load_pil_font(20, bold=True), st_col)
 
-        # 11. Tanggal gabung sejajar persis dengan 'Member Sejak' (y_center=604)
-        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=210, start_size=21, min_size=13, bold=True)
-        _draw_y_center(d, 726, 604, join_fit, f_join, (248, 250, 252, 255))
+        # 11. Tanggal gabung sejajar persis dengan 'Member Sejak' (y_center=603)
+        join_fit, f_join = _fit_text_in_box(d, joined_str, max_w=225, start_size=21, min_size=13, bold=True)
+        _draw_y_center(d, 726, 603, join_fit, f_join, (248, 250, 252, 255))
 
-        # 12. Bottom-right server pill
-        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=190, start_size=21, min_size=11, bold=True)
-        _draw_xy_center(d, 1138, 602, bsrv_fit, f_bsrv, (235, 240, 248, 255))
+        # 12. Bottom-right server pill (kanan ikon crown)
+        bsrv_fit, f_bsrv = _fit_text_in_box(d, (server_name or "SERVER").upper(), max_w=180, start_size=20, min_size=11, bold=True)
+        _draw_xy_center(d, 1138, 603, bsrv_fit, f_bsrv, (235, 240, 248, 255))
         return img, st_col
 
     # Fallback jika profile_template.png tidak ditemukan
@@ -2343,7 +2869,7 @@ def _render_profile_base_image(
     img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((16, 16, W - 16, H - 16), radius=18, fill=(17, 24, 42, 245), outline=(124, 58, 237, 180), width=2)
-    av = _make_circular_avatar(avatar_bytes, 128)
+    av = _circle_avatar(avatar_bytes, 128, display_name or 'M', (168, 85, 247))
     img.paste(av, (52, 56), av)
     d.text((220, 40), (display_name or "Member")[:24], font=_load_pil_font(28, bold=True), fill=(248, 250, 252, 255))
     d.text((220, 82), f'"{bio_text or "AETHERBOT MEMBER"}"'[:45], font=_load_pil_font(15), fill=(56, 189, 248, 255))
@@ -2355,7 +2881,7 @@ def render_profile_card_png(**kwargs) -> io.BytesIO:
     img, st_col = _render_profile_base_image(**kwargs)
     d = ImageDraw.Draw(img)
     if img.size == (1280, 720):
-        d.ellipse((414, 603 - 10, 434, 603 + 10), fill=st_col)
+        d.ellipse((416, 603 - 10, 436, 603 + 10), fill=st_col)
         d.rounded_rectangle((6, 6, 1274, 714), radius=20, outline=(168, 85, 247, 220), width=4)
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="PNG")
@@ -2372,11 +2898,11 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
         base_rgba = base_rgba.resize((1024, 576), Image.Resampling.LANCZOS)
 
     W, H = base_rgba.size
-    cx = int(round(205 * scale))
-    cy = int(round(322 * scale))
-    r_in = int(round(112 * scale))
-    r_out = int(round(120 * scale))
-    st_x = int(round(424 * scale))
+    cx = int(round(214 * scale))
+    cy = int(round(324 * scale))
+    r_in = int(round(115 * scale))
+    r_out = int(round(124 * scale))
+    st_x = int(round(426 * scale))
     st_y = int(round(603 * scale))
     st_r = int(round(8 * scale))
 
@@ -2456,22 +2982,83 @@ def render_fish_catch_card_png(
     avatar_bytes: bytes | None = None,
     species_key: str | None = None,
 ) -> io.BytesIO:
-    """Render kartu tangkapan langka (Rare / Epic / Mythic / Legendary) 780x240 PNG dengan artwork museum."""
+    """Render kartu tangkapan langka (Rare → Secret) 800x264 PNG dengan neon aura, grid cyber, bintang tier & auto-fit."""
     import os
-    W, H = 780, 240
+    W, H = 800, 264
     palette = {
-        "rare": ((168, 85, 247, 255), "RARE CATCH"),
-        "epic": ((249, 115, 22, 255), "EPIC CATCH"),
-        "mythic": ((250, 204, 21, 255), "MYTHIC CATCH"),
-        "legendary": ((244, 63, 94, 255), "LEGENDARY CATCH"),
+        "rare": ((168, 85, 247), (192, 132, 252), "RARE CATCH", 1),
+        "epic": ((249, 115, 22), (251, 146, 60), "EPIC CATCH", 2),
+        "mythic": ((250, 204, 21), (254, 240, 138), "MYTHIC CATCH", 3),
+        "legendary": ((244, 63, 94), (254, 205, 211), "LEGENDARY CATCH", 4),
+        "divine": ((56, 189, 248), (224, 242, 254), "DIVINE CATCH", 5),
+        "transcendent": ((192, 132, 252), (244, 114, 182), "TRANSCENDENT", 6),
+        "primordial": ((251, 146, 60), (254, 240, 138), "PRIMORDIAL CATCH", 7),
+        "secret": ((255, 255, 255), (34, 211, 238), "SECRET ANOMALY", 8),
     }
-    accent, tag = palette.get(rarity, ((56, 189, 248, 255), "SPECIAL CATCH"))
+    pri, sec, tag, tier_n = palette.get(rarity, ((56, 189, 248), (186, 230, 253), "SPECIAL CATCH", 1))
 
-    img = Image.new("RGBA", (W, H), (10, 15, 28, 255))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((12, 12, W - 12, H - 12), radius=18, fill=(15, 22, 40, 255), outline=accent, width=3)
+    def _fit_c(draw_obj: ImageDraw.ImageDraw, text: str, max_w: int, start_sz: int, min_sz: int = 10, bold: bool = True):
+        txt = str(text or "")
+        for sz in range(start_sz, min_sz - 1, -1):
+            fnt = _load_pil_font(sz, bold=bold)
+            bb = draw_obj.textbbox((0, 0), txt, font=fnt)
+            if (bb[2] - bb[0]) <= max_w:
+                return txt, fnt, bb[2] - bb[0]
+        fnt = _load_pil_font(min_sz, bold=bold)
+        trimmed = txt
+        while len(trimmed) > 2:
+            cand = trimmed + "…"
+            bb = draw_obj.textbbox((0, 0), cand, font=fnt)
+            if (bb[2] - bb[0]) <= max_w:
+                return cand, fnt, bb[2] - bb[0]
+            trimmed = trimmed[:-1]
+        bb = draw_obj.textbbox((0, 0), trimmed, font=fnt)
+        return trimmed, fnt, bb[2] - bb[0]
 
-    # Cari artwork PNG museum (root maupun subfolder assets/*)
+    # 1. Dark atmospheric gradient background
+    bg = Image.new("RGBA", (W, H), (8, 12, 24, 255))
+    bdraw = ImageDraw.Draw(bg)
+    for y in range(H):
+        t = y / max(1, H - 1)
+        bdraw.line([(0, y), (W, y)], fill=(
+            int(8 + pri[0] * 0.08 * (1 - t)),
+            int(12 + pri[1] * 0.06 * t),
+            int(24 + pri[2] * 0.10 * (1 - t)),
+            255,
+        ))
+
+    # Subtle alpha-blended cyber grid
+    grid = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grid)
+    for gx in range(0, W, 36):
+        gd.line([(gx, 0), (gx, H)], fill=(*pri, 16), width=1)
+    for gy in range(0, H, 36):
+        gd.line([(0, gy), (W, gy)], fill=(*pri, 16), width=1)
+    bg = Image.alpha_composite(bg, grid)
+
+    # Ambient rarity spotlight glow behind fish showcase & right edge
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gld = ImageDraw.Draw(glow)
+    gld.ellipse((8, 18, 256, H - 18), fill=(*pri, min(140, 58 + tier_n * 10)))
+    gld.ellipse((W - 220, -40, W + 60, 180), fill=(*sec, 42 + tier_n * 4))
+    glow = glow.filter(ImageFilter.GaussianBlur(30))
+    bg = Image.alpha_composite(bg, glow)
+
+    # 2. Card Frame + holographic double-glitch border for SECRET
+    ui = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ui)
+    if rarity == "secret":
+        d.rounded_rectangle((9, 10, W - 13, H - 12), radius=20, outline=(34, 211, 238, 210), width=2)
+        d.rounded_rectangle((13, 12, W - 9, H - 10), radius=20, outline=(244, 63, 94, 200), width=2)
+    d.rounded_rectangle((12, 12, W - 12, H - 12), radius=20, fill=(13, 18, 34, 185), outline=(*pri, 215), width=3)
+    if tier_n >= 4:
+        d.rounded_rectangle((18, 18, W - 18, H - 18), radius=15, outline=(*sec, 95), width=1)
+
+    # Corner HUD brackets
+    for (cx0, cy0, dx, dy) in [(12, 12, 1, 1), (W - 12, 12, -1, 1), (12, H - 12, 1, -1), (W - 12, H - 12, -1, -1)]:
+        d.line([(cx0, cy0 + dy * 22), (cx0, cy0), (cx0 + dx * 22, cy0)], fill=(*sec, 245), width=3)
+
+    # 3. Artwork PNG museum OR animated species emoji showcase
     art_path = ""
     if species_key:
         base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -2490,56 +3077,78 @@ def render_fish_catch_card_png(
                 art_path = cand
                 break
 
-    text_x = 318
+    text_x = 324
     if art_path:
         try:
-            cw, ch = 264, 186
-            ax0, ay0 = 28, 27
+            cw, ch = 266, 196
+            ax0, ay0 = 30, 34
             art_im = Image.open(art_path).convert("RGBA").resize((cw, ch), Image.Resampling.LANCZOS)
-            c = 12
-            poly = [
-                (c, 0), (cw - c, 0), (cw, c), (cw, ch - c),
-                (cw - c, ch), (c, ch), (0, ch - c), (0, c),
-            ]
+            c = 14
+            poly = [(c, 0), (cw - c, 0), (cw, c), (cw, ch - c), (cw - c, ch), (c, ch), (0, ch - c), (0, c)]
             mask = Image.new("L", (cw, ch), 0)
             ImageDraw.Draw(mask).polygon(poly, fill=255)
-            img.paste(art_im, (ax0, ay0), mask)
+            ui.paste(art_im, (ax0, ay0), mask)
+            d.rounded_rectangle((ax0 - 2, ay0 - 2, ax0 + cw + 2, ay0 + ch + 2), radius=14, outline=(*pri, 210), width=2)
         except Exception:
             art_path = ""
 
     if not art_path:
-        text_x = 176
-        av_size = 104
-        d.ellipse((38, 54, 38 + av_size + 8, 54 + av_size + 8), fill=(12, 22, 46, 255), outline=accent, width=3)
+        text_x = 204
+        cx_s, cy_s = 112, H // 2
+        # Multi-ring neon showcase frame around fish icon
+        d.ellipse((cx_s - 72, cy_s - 72, cx_s + 72, cy_s + 72), outline=(*sec, 95), width=2)
+        d.ellipse((cx_s - 62, cy_s - 62, cx_s + 62, cy_s + 62), fill=(10, 15, 28, 240), outline=(*pri, 240), width=3)
         if species_key:
             try:
                 sp_gif = render_fish_species_emoji_gif(species_key, size=64)
-                sp_im = Image.open(io.BytesIO(sp_gif)).convert("RGBA").resize((92, 92), Image.Resampling.LANCZOS)
-                img.paste(sp_im, (42 + (av_size - 92) // 2, 58 + (av_size - 92) // 2), sp_im)
+                sp_im = Image.open(io.BytesIO(sp_gif)).convert("RGBA").resize((100, 100), Image.Resampling.NEAREST)
+                ui.paste(sp_im, (cx_s - 50, cy_s - 50), sp_im)
             except Exception:
-                av = _make_circular_avatar(avatar_bytes, av_size)
-                img.paste(av, (42, 58), av)
+                av = _circle_avatar(avatar_bytes, 104, angler_name, pri)
+                ui.paste(av, (cx_s - 52, cy_s - 52), av)
         else:
-            av = _make_circular_avatar(avatar_bytes, av_size)
-            img.paste(av, (42, 58), av)
+            av = _circle_avatar(avatar_bytes, 104, angler_name, pri)
+            ui.paste(av, (cx_s - 52, cy_s - 52), av)
 
-    f_xl = _load_pil_font(26, bold=True)
-    f_md = _load_pil_font(16, bold=True)
-    f_sm = _load_pil_font(13, bold=False)
+    # Tier star flares (Mythic+)
+    if tier_n >= 3:
+        for sx, sy, sr in [(W - 44, 48, 8), (W - 76, 84, 5), (text_x - 16, 48, 5)]:
+            if tier_n >= 5 or sr >= 7:
+                d.polygon([(sx, sy - sr), (sx + 2, sy - 2), (sx + sr, sy), (sx + 2, sy + 2), (sx, sy + sr), (sx - 2, sy + 2), (sx - sr, sy), (sx - 2, sy - 2)], fill=(*sec, 235))
 
-    d.rounded_rectangle((text_x, 34, text_x + 158, 62), radius=12, fill=accent)
-    d.text((text_x + 14, 41), tag, font=f_sm, fill=(10, 15, 28, 255))
+    # 4. Crisp Auto-Fit Text Content
+    max_tw = W - text_x - 36
+    f_badge = _load_pil_font(12, bold=True)
+    tb = d.textbbox((0, 0), tag, font=f_badge)
+    bw_p = (tb[2] - tb[0]) + 28
+    d.rounded_rectangle((text_x, 38, text_x + bw_p, 66), radius=12, fill=(*pri, 255))
+    badge_txt_col = (10, 14, 24, 255) if rarity in ("mythic", "divine", "primordial", "secret") else (255, 255, 255, 255)
+    d.text((text_x + 14, 45), tag, font=f_badge, fill=badge_txt_col)
 
-    d.text((text_x, 76), fish_name[:26], font=f_xl, fill=(248, 250, 252, 255))
-    d.text((text_x, 118), f"Nilai Jual Shop: {sell_price_str}", font=f_md, fill=(34, 197, 94, 255))
-    d.text((text_x, 152), f"Pemancing: {angler_name[:20]}  •  {rod_name}", font=f_sm, fill=(148, 163, 184, 255))
-    d.text((text_x, 178), f"Fishing Skill Lv.{skill_level}  •  Pajang di !museum atau !shop sell", font=f_sm, fill=(100, 116, 139, 255))
+    # Rarity stars pill right beside badge for high tiers
+    if tier_n >= 4:
+        star_txt = "★" * min(5, tier_n - 3)
+        d.text((text_x + bw_p + 12, 44), star_txt, font=_load_pil_font(14, True), fill=(254, 240, 138, 255))
 
+    fn_txt, f_fn, _ = _fit_c(d, fish_name, max_tw, 30, 18, bold=True)
+    d.text((text_x + 1, 80), fn_txt, font=f_fn, fill=(0, 0, 0, 160))
+    d.text((text_x, 78), fn_txt, font=f_fn, fill=(248, 250, 252, 255))
+
+    # Price highlight bar
+    val_txt, f_val, _ = _fit_c(d, f"Nilai Jual Shop: {sell_price_str}", max_tw - 18, 17, 12, bold=True)
+    d.rounded_rectangle((text_x, 122, text_x + min(max_tw, 360), 156), radius=9, fill=(16, 42, 34, 220), outline=(74, 222, 128, 165), width=1)
+    d.text((text_x + 12, 129), val_txt, font=f_val, fill=(74, 222, 128, 255))
+
+    info1, f_i1, _ = _fit_c(d, f"Pemancing: {angler_name}  •  {rod_name}", max_tw, 13, 10, bold=False)
+    d.text((text_x, 172), info1, font=f_i1, fill=(203, 213, 225, 255))
+    info2, f_i2, _ = _fit_c(d, f"Fishing Skill Lv.{skill_level}  •  Pajang di !museum atau jual di !shop sell", max_tw, 12, 10, bold=False)
+    d.text((text_x, 198), info2, font=f_i2, fill=(148, 163, 184, 230))
+
+    final = Image.alpha_composite(bg, ui)
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, format="PNG")
+    final.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
     return buf
-
 
 # =========================================
 # ANIMATED FISHING ROD & FISH TIER EMOJIS
@@ -2555,6 +3164,9 @@ def render_fish_rod_emoji_gif(rod_key: str = "basic", size: int = 64) -> bytes:
         "celestial": ((79, 70, 229, 255), (192, 132, 252, 255), (244, 114, 182, 255)),
         "quantum": ((14, 116, 144, 255), (34, 211, 238, 255), (250, 204, 21, 255)),
         "sovereign": ((190, 18, 60, 255), (244, 63, 94, 255), (254, 240, 138, 255)),
+        "divine_rod": ((2, 132, 199, 255), (56, 189, 248, 255), (254, 249, 195, 255)),
+        "transcendent_rod": ((126, 34, 206, 255), (192, 132, 252, 255), (244, 114, 182, 255)),
+        "primordial_rod": ((194, 65, 12, 255), (251, 146, 60, 255), (254, 240, 138, 255)),
     }
     shaft_c, accent_c, spark_c = palettes.get(rod_key, palettes["basic"])
 
@@ -2576,16 +3188,47 @@ def render_fish_rod_emoji_gif(rod_key: str = "basic", size: int = 64) -> bytes:
         d.arc((hx - 5, hy, hx + 5, hy + 10), start=0, end=200, fill=spark_c, width=2)
 
         # Tier energy aura
-        if rod_key in ("pro", "mythic", "celestial", "quantum", "sovereign"):
+        if rod_key in ("pro", "mythic", "celestial", "quantum", "sovereign", "divine_rod", "transcendent_rod", "primordial_rod"):
             sx = 44 + int(4 * math.cos(f_idx))
             sy = 12 + int(4 * math.sin(f_idx))
             d.line([(sx - 5, sy), (sx + 5, sy)], fill=spark_c, width=2)
             d.line([(sx, sy - 5), (sx, sy + 5)], fill=spark_c, width=2)
-        if rod_key in ("mythic", "celestial", "quantum", "sovereign"):
-            ring_c = (250, 204, 21, 220) if rod_key == "mythic" else ((192, 132, 252, 230) if rod_key == "celestial" else (34, 211, 238, 240))
+        if rod_key in ("mythic", "celestial", "quantum", "sovereign", "divine_rod", "transcendent_rod", "primordial_rod"):
+            if rod_key == "mythic":
+                ring_c = (250, 204, 21, 220)
+            elif rod_key in ("celestial", "transcendent_rod"):
+                ring_c = (192, 132, 252, 235)
+            elif rod_key == "divine_rod":
+                ring_c = (56, 189, 248, 245)
+            elif rod_key == "primordial_rod":
+                ring_c = (251, 146, 60, 245)
+            else:
+                ring_c = (34, 211, 238, 240)
             d.ellipse((39, 7, 49, 17), outline=ring_c, width=2)
-        if rod_key in ("quantum", "sovereign"):
-            d.ellipse((35, 3, 53, 21), outline=(250, 204, 21, 200), width=1)
+        if rod_key in ("quantum", "sovereign", "divine_rod", "transcendent_rod", "primordial_rod"):
+            d.ellipse((35, 3, 53, 21), outline=spark_c, width=1)
+        if rod_key == "divine_rod":
+            # Seraphic winged cross halo at rod tip
+            d.polygon([(38, 12), (28, 6 + bob_y // 2), (34, 15)], fill=(224, 242, 254, 220))
+            d.polygon([(50, 12), (60, 6 + bob_y // 2), (54, 15)], fill=(224, 242, 254, 220))
+            d.ellipse((36, 1, 52, 6), outline=(254, 240, 138, 235), width=2)
+        elif rod_key == "transcendent_rod":
+            # Orbiting cosmic nebula dots & diagonal ring
+            ox = 44 + int(11 * math.cos(f_idx * 1.05))
+            oy = 12 + int(7 * math.sin(f_idx * 1.05))
+            d.ellipse((ox - 3, oy - 3, ox + 3, oy + 3), fill=(244, 114, 182, 255))
+            ox2 = 44 - int(11 * math.cos(f_idx * 1.05))
+            oy2 = 12 - int(7 * math.sin(f_idx * 1.05))
+            d.ellipse((ox2 - 2, oy2 - 2, ox2 + 2, oy2 + 2), fill=(56, 189, 248, 255))
+            d.arc((30, 4, 58, 20), start=20, end=210, fill=(216, 180, 254, 235), width=2)
+        elif rod_key == "primordial_rod":
+            # Fiery meteor crown & pulsing solar aura
+            r_out = 13 + int(2 * phase)
+            d.ellipse((44 - r_out, 12 - r_out, 44 + r_out, 12 + r_out), outline=(239, 68, 68, 220), width=2)
+            d.polygon([(38, 7), (41, 1), (44, 6), (47, 1), (50, 7)], fill=(250, 204, 21, 255))
+            mx = 18 + int(18 * ((f_idx % 6) / 6.0))
+            my = 16 + int(12 * ((f_idx % 6) / 6.0))
+            d.ellipse((mx - 2, my - 2, mx + 2, my + 2), fill=(254, 215, 170, 235))
 
         frames.append(img.convert("P", palette=Image.Palette.ADAPTIVE))
 
@@ -2613,6 +3256,10 @@ def render_fish_tier_emoji_gif(rarity: str = "common", size: int = 64) -> bytes:
         "epic": ((234, 88, 12, 255), (251, 146, 60, 255), (255, 237, 213, 255)),
         "mythic": ((202, 138, 4, 255), (250, 204, 21, 255), (255, 255, 255, 255)),
         "legendary": ((190, 18, 60, 255), (244, 63, 94, 255), (254, 240, 138, 255)),
+        "divine": ((2, 132, 199, 255), (56, 189, 248, 255), (254, 249, 195, 255)),
+        "transcendent": ((107, 33, 168, 255), (192, 132, 252, 255), (249, 168, 212, 255)),
+        "primordial": ((154, 52, 18, 255), (251, 146, 60, 255), (254, 240, 138, 255)),
+        "secret": ((15, 23, 42, 255), (255, 255, 255, 255), (34, 211, 238, 255)),
     }
     dark_c, main_c, hi_c = palettes.get(rarity, palettes["common"])
 
@@ -2624,7 +3271,42 @@ def render_fish_tier_emoji_gif(rarity: str = "common", size: int = 64) -> bytes:
         dy = int(round(3 * phase))
         tail_wag = int(round(4 * math.cos((f_idx / 6.0) * math.pi * 2)))
 
-        if rarity in ("mythic", "legendary"):
+        if rarity == "divine":
+            # Celestial winged diamond + golden halo
+            flap = int(round(3 * phase))
+            d.polygon([(22, 32 + dy), (4, 18 - flap), (10, 38 + dy)], fill=(224, 242, 254, 230))
+            d.polygon([(42, 32 + dy), (60, 18 - flap), (54, 38 + dy)], fill=(224, 242, 254, 230))
+            d.ellipse((20, 5 + dy, 44, 13 + dy), outline=(254, 240, 138, 255), width=2)
+            d.polygon([(32, 14 + dy), (48, 32 + dy), (32, 52 + dy), (16, 32 + dy)], fill=dark_c, outline=main_c, width=2)
+            d.polygon([(32, 21 + dy), (41, 32 + dy), (32, 45 + dy), (23, 32 + dy)], fill=hi_c)
+        elif rarity == "transcendent":
+            # Cosmic galaxy swirl ring + star core
+            d.ellipse((8, 12, 56, 52), outline=main_c, width=2)
+            d.arc((10, 16, 54, 48), start=(f_idx * 40) % 360, end=(f_idx * 40 + 210) % 360, fill=hi_c, width=3)
+            d.polygon([(32, 10 + dy), (38, 26 + dy), (54, 32 + dy), (38, 38 + dy), (32, 54 + dy), (26, 38 + dy), (10, 32 + dy), (26, 26 + dy)], fill=dark_c, outline=hi_c, width=2)
+            d.ellipse((26, 26 + dy, 38, 38 + dy), fill=(255, 255, 255, 255))
+        elif rarity == "primordial":
+            # Blazing meteor sun core + flame crown
+            r_glow = 21 + int(3 * phase)
+            d.ellipse((32 - r_glow, 32 - r_glow, 32 + r_glow, 32 + r_glow), outline=(239, 68, 68, 240), width=3)
+            for k in range(8):
+                ka = (k / 8.0) * math.pi * 2 + (f_idx * 0.25)
+                x1, y1 = 32 + int(16 * math.cos(ka)), 32 + int(16 * math.sin(ka))
+                x2, y2 = 32 + int(27 * math.cos(ka)), 32 + int(27 * math.sin(ka))
+                d.line([(x1, y1), (x2, y2)], fill=hi_c, width=3)
+            d.ellipse((18, 18, 46, 46), fill=dark_c, outline=main_c, width=3)
+            d.ellipse((24, 24, 40, 40), fill=(254, 240, 138, 255))
+        elif rarity == "secret":
+            # Glitch eclipse anomaly with cyan/magenta shift
+            gx = 2 if f_idx % 2 == 0 else -2
+            d.ellipse((8 + gx, 8, 56 + gx, 56), outline=(34, 211, 238, 240), width=2)
+            d.ellipse((8 - gx, 8, 56 - gx, 56), outline=(244, 63, 94, 220), width=2)
+            d.ellipse((12, 12, 52, 52), fill=(9, 13, 24, 255), outline=(255, 255, 255, 255), width=3)
+            # Bold white '?' mark
+            d.arc((24, 18 + dy, 40, 32 + dy), start=190, end=45, fill=(255, 255, 255, 255), width=4)
+            d.line([(32, 31 + dy), (32, 39 + dy)], fill=(255, 255, 255, 255), width=4)
+            d.ellipse((29, 43 + dy, 35, 49 + dy), fill=(34, 211, 238, 255))
+        elif rarity in ("mythic", "legendary"):
             # Glowing Void Pearl / Gem with pulsing aura
             r_glow = 22 + int(2 * phase)
             d.ellipse((32 - r_glow, 32 - r_glow, 32 + r_glow, 32 + r_glow), outline=main_c, width=3)
@@ -3013,6 +3695,201 @@ def render_fish_species_emoji_gif(species_key: str = "cyber_catfish", size: int 
             d.ellipse((29, cy - 3, 35, cy + 3), fill=(56, 189, 248, 255))
             if f_idx % 2 == 0:
                 d.ellipse((48, 10, 54, 16), fill=(255, 255, 255, 255))
+
+        # --- DIVINE (6) ---
+        elif species_key == "seraphim_ray":
+            cy = 34 + dy
+            wing = int(round(6 * ph))
+            d.ellipse((18, 4 + dy, 46, 12 + dy), outline=(254, 240, 138, 255), width=2)
+            d.polygon([(32, cy - 12), (4, cy - 6 - wing), (20, cy + 12)], fill=(224, 242, 254, 255), outline=(56, 189, 248, 255))
+            d.polygon([(32, cy - 12), (60, cy - 6 - wing), (44, cy + 12)], fill=(224, 242, 254, 255), outline=(56, 189, 248, 255))
+            d.line([(32, cy + 10), (32 + dx, 58)], fill=(56, 189, 248, 255), width=3)
+            d.ellipse((24, cy - 9, 40, cy + 9), fill=(56, 189, 248, 255), outline=(254, 249, 195, 255), width=2)
+            d.ellipse((27, cy - 4, 31, cy), fill=(255, 255, 255, 255))
+            d.ellipse((33, cy - 4, 37, cy), fill=(255, 255, 255, 255))
+
+        elif species_key == "aurelia_jelly":
+            cy = 24 + dy
+            d.chord((14, cy - 14, 50, cy + 18), start=180, end=0, fill=(56, 189, 248, 235), outline=(254, 240, 138, 255), width=2)
+            d.chord((20, cy - 9, 44, cy + 14), start=180, end=0, fill=(224, 242, 254, 230))
+            for tx in (20, 27, 37, 44):
+                sw = int(round(4 * math.sin(ang + tx * 0.2)))
+                d.line([(tx, cy + 10), (tx + sw, cy + 28)], fill=(254, 240, 138, 240), width=2)
+            d.ellipse((28, cy - 4, 36, cy + 4), fill=(255, 255, 255, 240))
+
+        elif species_key == "valkyrie_marlin":
+            cy = 34 + dy
+            d.polygon([(18, cy), (4, cy - 11 + dx), (10, cy), (4, cy + 11 - dx)], fill=(250, 204, 21, 255))
+            d.ellipse((15, cy - 10, 46, cy + 10), fill=(14, 165, 233, 255), outline=(254, 249, 195, 255), width=2)
+            d.polygon([(22, cy - 10), (30, cy - 23), (38, cy - 10)], fill=(250, 204, 21, 255))
+            d.polygon([(44, cy - 3), (61, cy), (44, cy + 3)], fill=(254, 249, 195, 255))
+            d.ellipse((37, cy - 5, 42, cy), fill=(255, 255, 255, 255))
+
+        elif species_key == "solaris_turtle":
+            cy = 34 + dy
+            d.ellipse((6, 8, 58, 56), outline=(254, 240, 138, 220), width=2)
+            d.ellipse((14, cy - 12, 46, cy + 12), fill=(2, 132, 199, 255), outline=(254, 240, 138, 255), width=2)
+            d.ellipse((22, cy - 7, 38, cy + 7), fill=(250, 204, 21, 255))
+            d.ellipse((43, cy - 5, 55, cy + 6), fill=(186, 230, 253, 255), outline=(254, 240, 138, 255), width=1)
+            d.polygon([(18, cy + 10), (14, cy + 19), (25, cy + 12)], fill=(56, 189, 248, 255))
+            d.polygon([(38, cy + 10), (42, cy + 19), (32, cy + 12)], fill=(56, 189, 248, 255))
+
+        elif species_key == "zephyr_koi":
+            cy = 34 + dy
+            d.ellipse((18, 5 + dy, 46, 12 + dy), outline=(254, 249, 195, 235), width=2)
+            d.polygon([(18, cy), (4, cy - 13 + dx), (9, cy), (4, cy + 13 - dx)], fill=(254, 240, 138, 255))
+            d.ellipse((15, cy - 11, 52, cy + 11), fill=(224, 242, 254, 255), outline=(56, 189, 248, 255), width=2)
+            d.ellipse((24, cy - 7, 36, cy + 4), fill=(250, 204, 21, 255))
+            d.ellipse((42, cy - 4, 47, cy + 1), fill=(14, 165, 233, 255))
+
+        elif species_key == "archangel_whale":
+            cy = 36 + dy
+            flap = int(round(5 * ph))
+            d.ellipse((16, 4 + dy, 48, 12 + dy), outline=(254, 240, 138, 255), width=2)
+            d.polygon([(26, cy - 10), (6, cy - 20 - flap), (18, cy - 4)], fill=(255, 255, 255, 240))
+            d.polygon([(38, cy - 10), (58, cy - 20 - flap), (46, cy - 4)], fill=(255, 255, 255, 240))
+            d.ellipse((10, cy - 11, 54, cy + 13), fill=(56, 189, 248, 255), outline=(254, 249, 195, 255), width=2)
+            d.ellipse((41, cy - 4, 47, cy + 2), fill=(255, 255, 255, 255))
+
+        # --- TRANSCENDENT (6) ---
+        elif species_key == "nebula_leviathan":
+            d.ellipse((6, 10, 58, 54), outline=(192, 132, 252, 220), width=2)
+            pts = [(10 + i * 9, 34 + int(round(7 * math.sin(ang + i * 0.9)))) for i in range(6)]
+            for px, py in pts[:-1]:
+                d.ellipse((px - 6, py - 6, px + 6, py + 6), fill=(126, 34, 206, 255), outline=(244, 114, 182, 255), width=2)
+            hx, hy = pts[-1]
+            d.ellipse((hx - 8, hy - 8, hx + 8, hy + 8), fill=(56, 189, 248, 255), outline=(255, 255, 255, 255), width=2)
+            d.ellipse((hx + 1, hy - 3, hx + 5, hy + 1), fill=(254, 240, 138, 255))
+
+        elif species_key == "pulsar_shark":
+            cy = 34 + dy
+            d.ellipse((7, 7, 57, 57), outline=(244, 114, 182, 230), width=2)
+            d.polygon([(14, cy), (4, cy - 12 + dx), (4, cy + 12 + dx)], fill=(126, 34, 206, 255))
+            d.polygon([(26, cy - 11), (34, cy - 24), (42, cy - 11)], fill=(232, 121, 249, 255))
+            d.ellipse((12, cy - 11, 54, cy + 11), fill=(88, 28, 135, 255), outline=(56, 189, 248, 255), width=2)
+            d.ellipse((42, cy - 4, 48, cy + 2), fill=(34, 211, 238, 255))
+
+        elif species_key == "astral_hydra":
+            cy = 36 + dy
+            for hx_off, hy_off in [(-14, -10), (0, -17), (14, -10)]:
+                hx = 32 + hx_off + int(2 * math.sin(ang + hx_off))
+                hy = cy + hy_off
+                d.line([(32, cy + 12), (hx, hy)], fill=(168, 85, 247, 255), width=4)
+                d.ellipse((hx - 6, hy - 6, hx + 6, hy + 6), fill=(192, 132, 252, 255), outline=(255, 255, 255, 255), width=1)
+                d.ellipse((hx - 2, hy - 2, hx + 2, hy + 2), fill=(34, 211, 238, 255))
+            d.ellipse((18, cy + 2, 46, cy + 20), fill=(88, 28, 135, 255), outline=(244, 114, 182, 255), width=2)
+
+        elif species_key == "quasar_kraken":
+            cy = 25 + dy
+            d.ellipse((12, cy - 15, 52, cy + 15), fill=(147, 51, 234, 255), outline=(56, 189, 248, 255), width=2)
+            for tx in (18, 27, 37, 46):
+                sw = int(round(5 * math.sin(ang + tx * 0.25)))
+                d.line([(tx, cy + 12), (tx + sw, cy + 29)], fill=(232, 121, 249, 255), width=3)
+            d.ellipse((22, cy - 3, 28, cy + 3), fill=(254, 240, 138, 255))
+            d.ellipse((36, cy - 3, 42, cy + 3), fill=(254, 240, 138, 255))
+
+        elif species_key == "infinity_serpent":
+            # Figure-8 cosmic infinity loop serpent
+            d.arc((8, 18, 34, 46), start=0, end=360, fill=(192, 132, 252, 255), width=4)
+            d.arc((30, 18, 56, 46), start=0, end=360, fill=(56, 189, 248, 255), width=4)
+            ox = 32 + int(20 * math.cos(ang))
+            oy = 32 + int(10 * math.sin(2 * ang))
+            d.ellipse((ox - 5, oy - 5, ox + 5, oy + 5), fill=(244, 114, 182, 255), outline=(255, 255, 255, 255), width=1)
+
+        elif species_key == "galaxy_phoenix_koi":
+            cy = 34 + dy
+            flap = int(round(6 * ph))
+            d.ellipse((6, 6, 58, 58), outline=(192, 132, 252, 235), width=2)
+            d.polygon([(26, cy), (6, cy - 14 - flap), (16, cy + 8)], fill=(244, 114, 182, 255))
+            d.polygon([(38, cy), (58, cy - 14 - flap), (48, cy + 8)], fill=(56, 189, 248, 255))
+            d.ellipse((18, cy - 11, 46, cy + 11), fill=(126, 34, 206, 255), outline=(255, 255, 255, 255), width=2)
+            d.ellipse((28, cy - 4, 36, cy + 4), fill=(254, 240, 138, 255))
+
+        # --- PRIMORDIAL (6) ---
+        elif species_key == "genesis_megalodon":
+            cy = 35 + dy
+            d.ellipse((6, 6, 58, 58), outline=(251, 146, 60, 245), width=3)
+            d.polygon([(14, cy), (3, cy - 14 + dx), (3, cy + 14 + dx)], fill=(154, 52, 18, 255))
+            d.polygon([(25, cy - 12), (35, cy - 26), (43, cy - 12)], fill=(239, 68, 68, 255))
+            d.ellipse((12, cy - 12, 54, cy + 12), fill=(30, 41, 59, 255), outline=(251, 146, 60, 255), width=2)
+            d.ellipse((42, cy - 5, 48, cy + 1), fill=(254, 240, 138, 255))
+            d.line((38, cy + 6, 51, cy + 6), fill=(251, 146, 60, 255), width=2)
+
+        elif species_key == "chaos_behemoth":
+            cy = 36 + dy
+            d.ellipse((8, 8, 56, 56), outline=(239, 68, 68, 240), width=2)
+            d.polygon([(14, cy + 12), (10, cy - 10), (24, cy - 20), (40, cy - 20), (54, cy - 10), (50, cy + 12)], fill=(124, 45, 18, 255), outline=(251, 146, 60, 255), width=2)
+            d.polygon([(18, cy - 16), (12, cy - 28), (25, cy - 20)], fill=(254, 240, 138, 255))
+            d.polygon([(46, cy - 16), (52, cy - 28), (39, cy - 20)], fill=(254, 240, 138, 255))
+            d.ellipse((21, cy - 7, 29, cy + 1), fill=(254, 240, 138, 255))
+            d.ellipse((35, cy - 7, 43, cy + 1), fill=(254, 240, 138, 255))
+
+        elif species_key == "titan_world_turtle":
+            cy = 36 + dy
+            d.ellipse((14, cy - 16, 48, cy + 14), fill=(22, 163, 74, 255), outline=(251, 146, 60, 255), width=2)
+            d.ellipse((20, cy - 10, 42, cy + 8), fill=(14, 165, 233, 255))
+            d.polygon([(26, cy - 16), (32, cy - 26), (38, cy - 16)], fill=(250, 204, 21, 255))
+            d.ellipse((44, cy - 4, 56, cy + 8), fill=(180, 83, 9, 255), outline=(254, 240, 138, 255), width=1)
+
+        elif species_key == "eternity_dragon":
+            d.ellipse((6, 6, 58, 58), outline=(250, 204, 21, 235), width=2)
+            pts = [(10 + i * 9, 34 + int(round(7 * math.sin(ang + i * 0.9)))) for i in range(6)]
+            for px, py in pts[:-1]:
+                d.ellipse((px - 6, py - 6, px + 6, py + 6), fill=(234, 88, 12, 255), outline=(254, 240, 138, 255), width=2)
+            hx, hy = pts[-1]
+            d.ellipse((hx - 9, hy - 9, hx + 9, hy + 9), fill=(239, 68, 68, 255), outline=(254, 240, 138, 255), width=2)
+            d.ellipse((hx + 1, hy - 4, hx + 5, hy), fill=(255, 255, 255, 255))
+
+        elif species_key == "omega_leviathan":
+            cy = 34 + dy
+            d.ellipse((5, 5, 59, 59), outline=(251, 146, 60, 250), width=3)
+            # Stylized Omega ring + lightning fin
+            d.arc((16, 16, 48, 48), start=130, end=50, fill=(254, 240, 138, 255), width=5)
+            d.line([(16, 46), (26, 46)], fill=(254, 240, 138, 255), width=4)
+            d.line([(38, 46), (48, 46)], fill=(254, 240, 138, 255), width=4)
+            d.ellipse((26, 26, 38, 38), fill=(239, 68, 68, 255), outline=(255, 255, 255, 255), width=2)
+
+        elif species_key == "origin_aether_god":
+            cy = 35 + dy
+            r_glow = 24 + int(2 * ph)
+            d.ellipse((32 - r_glow, 32 - r_glow, 32 + r_glow, 32 + r_glow), outline=(250, 204, 21, 255), width=3)
+            d.polygon([(14, cy + 10), (12, cy - 8), (22, cy), (32, cy - 18), (42, cy), (52, cy - 8), (50, cy + 10)], fill=(251, 146, 60, 255), outline=(254, 249, 195, 255), width=2)
+            d.ellipse((24, cy - 2, 40, cy + 14), fill=(254, 240, 138, 255), outline=(239, 68, 68, 255), width=2)
+            d.ellipse((29, cy + 3, 35, cy + 9), fill=(255, 255, 255, 255))
+
+        # --- SECRET (3) ---
+        elif species_key == "glitch_phantom_koi":
+            cy = 34 + dy
+            gx = 3 if f_idx % 2 == 0 else -3
+            # Cyan/Magenta ghost offset koi silhouette
+            d.ellipse((15 + gx, cy - 11, 51 + gx, cy + 11), outline=(34, 211, 238, 240), width=2)
+            d.ellipse((15 - gx, cy - 11, 51 - gx, cy + 11), outline=(244, 63, 94, 220), width=2)
+            d.polygon([(18, cy), (5, cy - 12 + dx), (5, cy + 12 - dx)], fill=(255, 255, 255, 255))
+            d.ellipse((15, cy - 10, 50, cy + 10), fill=(15, 23, 42, 255), outline=(255, 255, 255, 255), width=2)
+            d.line([(20, cy - 2), (44, cy - 2)], fill=(34, 211, 238, 255), width=2)
+            d.ellipse((40, cy - 5, 45, cy), fill=(255, 255, 255, 255))
+
+        elif species_key == "eclipse_void_monarch":
+            cy = 34 + dy
+            d.ellipse((6, 6, 58, 58), outline=(255, 255, 255, 245), width=3)
+            d.ellipse((12, 12, 52, 52), fill=(9, 13, 24, 255), outline=(192, 132, 252, 255), width=2)
+            # Floating sovereign crown above eclipse
+            d.polygon([(20, 22 + dy), (18, 10 + dy), (26, 17 + dy), (32, 7 + dy), (38, 17 + dy), (46, 10 + dy), (44, 22 + dy)], fill=(250, 204, 21, 255))
+            d.ellipse((25, cy - 4, 39, cy + 6), fill=(255, 255, 255, 255))
+            d.ellipse((28, cy - 2, 36, cy + 4), fill=(9, 13, 24, 255))
+
+        elif species_key == "zero_aether_sovereign":
+            gx = 2 if f_idx % 2 == 0 else -2
+            # Singularity void core with double orbital rings & crown
+            d.ellipse((4 + gx, 4, 60 + gx, 60), outline=(34, 211, 238, 245), width=2)
+            d.ellipse((8 - gx, 8, 56 - gx, 56), outline=(255, 255, 255, 255), width=2)
+            d.ellipse((15, 15, 49, 49), fill=(5, 7, 15, 255), outline=(250, 204, 21, 255), width=2)
+            # Glowing "0" singularity emblem inside
+            d.ellipse((24, 21 + dy // 2, 40, 43 + dy // 2), outline=(255, 255, 255, 255), width=4)
+            d.line([(24, 43 + dy // 2), (40, 21 + dy // 2)], fill=(34, 211, 238, 255), width=2)
+            ox = 32 + int(24 * math.cos(ang))
+            oy = 32 + int(24 * math.sin(ang))
+            d.ellipse((ox - 3, oy - 3, ox + 3, oy + 3), fill=(254, 240, 138, 255))
 
         else:
             # Mutiara Void (void_pearl) / fallback: glowing void pearl in shell
