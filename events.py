@@ -762,7 +762,7 @@ async def on_member_join_intro_prompt(member: discord.Member):
 
 @bot.listen("on_message")
 async def on_message_sticky_intro(message: discord.Message):
-    if message.guild is None or is_server_blacklisted(message.guild.id):
+    if message.guild is None or is_server_blacklisted(message.guild.id) or is_guild_access_locked(message.guild.id, bot):
         return
     if not isinstance(message.channel, discord.TextChannel):
         return
@@ -781,7 +781,7 @@ async def on_message_sticky_intro(message: discord.Message):
 
 @bot.listen("on_message")
 async def on_message_pair_streak(message: discord.Message):
-    if message.guild is None or message.author.bot or is_server_blacklisted(message.guild.id):
+    if message.guild is None or message.author.bot or is_server_blacklisted(message.guild.id) or is_guild_access_locked(message.guild.id, bot):
         return
     if not isinstance(message.channel, discord.TextChannel):
         return
