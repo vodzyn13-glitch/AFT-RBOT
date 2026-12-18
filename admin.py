@@ -36,7 +36,7 @@ async def econadmin_addmoney(ctx, member: discord.Member, jumlah: str):
     now_iso = now_utc().isoformat()
     uid = str(member.id)
     admin_id = str(ctx.author.id)
-    gid = str(ctx.guild.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
 
     async with get_user_lock(member.id):
         with get_db_immediate() as db:
@@ -98,7 +98,7 @@ async def econadmin_removemoney(ctx, member: discord.Member, jumlah: str):
     now_iso = now_utc().isoformat()
     uid = str(member.id)
     admin_id = str(ctx.author.id)
-    gid = str(ctx.guild.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
 
     async with get_user_lock(member.id):
         with get_db_immediate() as db:
@@ -166,7 +166,7 @@ async def econadmin_setbalance(ctx, member: discord.Member, jumlah: str):
     now_iso = now_utc().isoformat()
     uid = str(member.id)
     admin_id = str(ctx.author.id)
-    gid = str(ctx.guild.id)
+    gid = str(ctx.guild.id) if ctx.guild else None
 
     async with get_user_lock(member.id):
         with get_db_immediate() as db:
@@ -234,6 +234,8 @@ def build_update_embed(title: str, body: str, author: discord.User = None) -> di
 @is_admin_or_owner()
 async def updatechannel(ctx):
     """Lihat status channel pengumuman update server."""
+    if ctx.guild is None:
+        return await ctx.send("❌ Perintah ini harus dijalankan di dalam server, bukan di DM.")
     setting = get_update_channel_setting(ctx.guild.id)
     if setting and setting["enabled"] and setting["channel_id"]:
         ch = ctx.guild.get_channel(int(setting["channel_id"]))
@@ -287,6 +289,8 @@ async def updatechannel_set(ctx, channel: discord.TextChannel = None):
 @is_admin_or_owner()
 async def updatechannel_off(ctx):
     """Nonaktifkan pengumuman update di server ini."""
+    if ctx.guild is None:
+        return await ctx.send("❌ Perintah ini harus dijalankan di dalam server, bukan di DM.")
     setting = get_update_channel_setting(ctx.guild.id)
     ch_id = setting["channel_id"] if setting else None
     set_update_channel(ctx.guild.id, ch_id, enabled=False)
@@ -303,6 +307,8 @@ async def updatechannel_off(ctx):
 @is_admin_or_owner()
 async def updatechannel_test(ctx):
     """Kirim tes pengumuman update ke channel yang diatur."""
+    if ctx.guild is None:
+        return await ctx.send("❌ Perintah ini harus dijalankan di dalam server, bukan di DM.")
     setting = get_update_channel_setting(ctx.guild.id)
     if not setting or not setting["enabled"] or not setting["channel_id"]:
         return await send_econ_error(
@@ -564,7 +570,7 @@ class DevServerInspectView(discord.ui.View):
 class DevServerInspectModal(discord.ui.Modal, title="🔍 Inspeksi Detail Server"):
     server_id = discord.ui.TextInput(
         label="Server ID",
-        placeholder="Masukkan ID server (kosongkan jika di dalam server)",
+        placeholder="Masukkan ID server numerik",
         max_length=24,
         required=True,
     )
@@ -4206,7 +4212,7 @@ async def devprivacy_command(ctx, mode: str = "status"):
     await ctx.send(embed=make_econ_embed("🔒 STATUS DEV PRIVACY", f"Mode saat ini: {status_txt}\nGunakan `!devprivacy on` atau `!devprivacy off`.", ECON_COLOR_PRIMARY))
 
 
-_SPAWN_FISH_RARITY_ORDER = ("legendary", "mythic", "epic", "rare", "uncommon", "common", "trash")
+_SPAWN_FISH_RARITY_ORDER = ("secret", "primordial", "transcendent", "divine", "legendary", "mythic", "epic", "rare", "uncommon", "common", "trash")
 
 
 def _spawn_fish_to_dev_bag(user_id: int, fish_key: str, qty: int) -> tuple[int, int]:
