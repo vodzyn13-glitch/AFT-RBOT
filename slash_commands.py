@@ -1184,9 +1184,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
         else:
             await _run_prefix_command(interaction, "rep", member)
 
-    @tree.command(name="boss", description="Panggil atau ikuti World Boss Raid Laut co-op di channel ini")
-    async def slash_boss(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "boss")
+    # World Boss berjalan otomatis oleh sistem setiap jam 13:00 & 20:00 WIB (durasi 30 menit).
 
     turnamen_group = app_commands.Group(name="turnamen", description="Turnamen Mancing Server berhadiah AETH Cash")
 
