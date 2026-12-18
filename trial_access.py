@@ -31,8 +31,7 @@ _REQUEST_COOLDOWN_SEC = 300.0  # 5 menit per user per server
 
 def init_trial_access_db() -> None:
     """Buat tabel guild_access, guild_join_logs, dan guild_access_requests jika belum ada."""
-    db = get_db()
-    try:
+    with get_db() as db:
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS guild_access (
@@ -76,21 +75,15 @@ def init_trial_access_db() -> None:
             )
             """
         )
-        db.commit()
-    finally:
-        db.close()
     load_guild_access_cache()
 
 
 def load_guild_access_cache() -> None:
     _ACCESS_CACHE.clear()
-    db = get_db()
-    try:
+    with get_db() as db:
         rows = db.execute(
             "SELECT guild_id, guild_name, status, expires_at, trial_days, expired_notified, updated_by, updated_at, note FROM guild_access"
         ).fetchall()
-    finally:
-        db.close()
     for r in rows:
         try:
             gid = int(r[0])
@@ -146,8 +139,7 @@ def set_guild_access(
     if not guild_name and gid in _ACCESS_CACHE:
         guild_name = _ACCESS_CACHE[gid].get("guild_name", "")
 
-    db = get_db_immediate()
-    try:
+    with get_db_immediate() as db:
         db.execute(
             """
             INSERT INTO guild_access (guild_id, guild_name, status, expires_at, trial_days, expired_notified, updated_by, updated_at, note)
@@ -174,8 +166,6 @@ def set_guild_access(
                 note,
             ),
         )
-    finally:
-        db.close()
 
     rec = {
         "guild_id": gid,
@@ -217,8 +207,7 @@ def log_guild_join(
     inviter_name: str,
 ) -> int:
     now = time.time()
-    db = get_db_immediate()
-    try:
+    with get_db_immediate() as db:
         cur = db.execute(
             """
             INSERT INTO guild_join_logs (guild_id, guild_name, member_count, owner_id, owner_name, inviter_id, inviter_name, joined_at)
@@ -236,13 +225,10 @@ def log_guild_join(
             ),
         )
         return int(cur.lastrowid or 0)
-    finally:
-        db.close()
 
 
 def get_recent_join_logs(limit: int = 10) -> list[dict]:
-    db = get_db()
-    try:
+    with get_db() as db:
         rows = db.execute(
             """
             SELECT id, guild_id, guild_name, member_count, owner_id, owner_name, inviter_id, inviter_name, joined_at
@@ -252,8 +238,6 @@ def get_recent_join_logs(limit: int = 10) -> list[dict]:
             """,
             (int(limit),),
         ).fetchall()
-    finally:
-        db.close()
     return [
         {
             "id": r[0],
@@ -271,8 +255,7 @@ def get_recent_join_logs(limit: int = 10) -> list[dict]:
 
 
 def log_access_request(guild_id: int, guild_name: str, user_id: int, user_name: str, is_admin: bool) -> None:
-    db = get_db_immediate()
-    try:
+    with get_db_immediate() as db:
         db.execute(
             """
             INSERT INTO guild_access_requests (guild_id, guild_name, user_id, user_name, is_admin, requested_at)
@@ -280,8 +263,6 @@ def log_access_request(guild_id: int, guild_name: str, user_id: int, user_name: 
             """,
             (str(guild_id), guild_name, str(user_id), user_name, 1 if is_admin else 0, time.time()),
         )
-    finally:
-        db.close()
 
 
 def is_guild_access_locked(guild_id: Optional[int], bot: Optional[commands.Bot] = None) -> bool:
