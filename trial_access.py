@@ -9,11 +9,12 @@ from discord.ext import commands, tasks
 
 from core import (
     OWNER_USER_ID,
-    TRANSIENT_NET_ERRORS,
     get_db,
     get_db_immediate,
     is_developer,
 )
+
+TRANSIENT_NET_ERRORS = (discord.HTTPException, OSError, asyncio.TimeoutError)
 
 logger = logging.getLogger("aetherbot.trial_access")
 
