@@ -47,11 +47,20 @@ async def economy_menu(ctx):
         inline=False
     )
     embed.add_field(
-        name="🎮 Mini Games",
+        name="📈 Saham, Mancing & Quest",
         value=(
-            "`!coinflip <heads|tails> <taruhan>` • `!dice <1-6> <taruhan>`\n"
-            "`!roulette <red|black|green|even|odd> <taruhan>` • `!slot <taruhan>`\n"
-            "`!blackjack <taruhan>` • `!gamestats [@user]`"
+            "`!stock` / `!trade` — Pasar saham dinamis (fee jual **1,5%**, cooldown **10 dtk**)\n"
+            "`!fish` • `!sellfish` • `!museum` • `!topmuseum` • `!lelang` — Mancing hingga tier Primordial & Secret\n"
+            "`!spin` • `!quest` • `!contract` • `!badges` • `!pass` — Misi harian & hadiah rutin"
+        ),
+        inline=False
+    )
+    embed.add_field(
+        name="💍 Couple & Mini Games",
+        value=(
+            "`!marry` • `!couple` • `!date` • `!rings` • `!upgradering` • `!divorce`\n"
+            "`!coinflip` • `!dice` • `!roulette` • `!slot` • `!blackjack`\n"
+            "`!duel` • `!trivia` • `!drop` • `!gamestats [@user]`"
         ),
         inline=False
     )
@@ -262,6 +271,7 @@ async def daily(ctx):
                     guild_id=gid, timestamp=now_iso
                 )
             _increment_daily_quest_tx(db, uid, "daily_claim", 1, today_jakarta_str(), now_iso)
+            add_season_xp(ctx.author.id, 15, db=db)
 
     embed = make_econ_embed(
         "✦ DAILY REWARD CLAIMED",
@@ -361,6 +371,7 @@ async def work(ctx):
                 f"Work: {job_title}", guild_id=gid, timestamp=now_iso
             )
             increment_weekly_contract(ctx.author.id, "couple_or_work", 1, db=db)
+            add_season_xp(ctx.author.id, 10, db=db)
 
     embed = make_econ_embed(
         "◈ CONTRACT COMPLETED",
@@ -577,9 +588,9 @@ async def richest(ctx):
 
 @bot.command(name="transactions", aliases=["tx"])
 async def transactions(ctx, member: discord.User = None):
+    """Lihat 10 riwayat transaksi AETH Cash terakhir."""
     if is_dev_private(ctx.author, member or ctx.author):
         return await send_dev_private_notice(ctx)
-    """Lihat 10 riwayat transaksi AETH Cash terakhir."""
     target = member or ctx.author
     if target.bot:
         return await send_econ_error(ctx, "Akun bot tidak memiliki riwayat transaksi.")
@@ -623,9 +634,9 @@ async def transactions(ctx, member: discord.User = None):
 
 @bot.command(name="gamestats")
 async def gamestats(ctx, member: discord.User = None):
+    """Tampilkan statistik mini games pengguna."""
     if is_dev_private(ctx.author, member or ctx.author):
         return await send_dev_private_notice(ctx)
-    """Tampilkan statistik mini games pengguna."""
     target = member or ctx.author
     if target.bot:
         return await send_econ_error(ctx, "Akun bot tidak memiliki statistik permainan.")
@@ -1430,7 +1441,7 @@ async def blackjack(ctx, taruhan: str):
         return await send_econ_error(ctx, spam_err)
 
     try:
-        bet = parse_positive_int(taruhan)
+        bet = resolve_bet_amount(ctx.author.id, taruhan)
     except ValueError as err:
         return await send_econ_error(ctx, str(err))
 
@@ -1819,9 +1830,9 @@ class DuelView(discord.ui.View):
 
 @bot.command(name="duel", aliases=["pvp"])
 async def duel_command(ctx, opponent: discord.Member, jumlah: str, mode: str = "coinflip"):
+    '''Tantang member lain duel PvP (coinflip atau dice).'''
     if is_dev_private(ctx.author, opponent):
         return await send_dev_private_notice(ctx)
-    '''Tantang member lain duel PvP (coinflip atau dice).'''
     if ctx.guild is None:
         return await ctx.send("Duel hanya bisa dilakukan di dalam server.")
     if opponent.bot:
@@ -2272,7 +2283,7 @@ class MarryRingSelect(discord.ui.Select):
                 emoji=get_ring_display_emoji(k),
                 default=(k == selected_key),
             ))
-        super().__init__(placeholder="Pilih cincin pernikahan (10.000 - 5.000.000)...", min_values=1, max_values=1, options=options)
+        super().__init__(placeholder="Pilih cincin pernikahan (10.000 - 150.000.000)...", min_values=1, max_values=1, options=options)
 
     async def callback(self, interaction: discord.Interaction):
         view: MarryRingPickerView = self.view
@@ -2291,6 +2302,7 @@ class MarryRingPickerView(discord.ui.View):
         self.target = target
         self.guild_id = guild_id
         self.ring_key = ring_key
+        self.done = False
         self.add_item(MarryRingSelect(ring_key))
 
     def build_embed(self) -> discord.Embed:
@@ -2314,6 +2326,17 @@ class MarryRingPickerView(discord.ui.View):
     async def send_proposal_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.proposer.id:
             return await interaction.response.send_message("Hanya pengirim lamaran yang dapat menekan tombol ini.", ephemeral=True)
+        if self.done:
+            return await interaction.response.send_message("Lamaran sudah diproses.", ephemeral=True)
+        with get_db() as db:
+            if db.execute("SELECT 1 FROM marriages WHERE user_id IN (?, ?)", (str(self.proposer.id), str(self.target.id))).fetchone():
+                self.done = True
+                for c in self.children:
+                    c.disabled = True
+                return await interaction.response.edit_message(
+                    embed=make_econ_embed("❌ GAGAL", "Salah satu dari kalian sudah keburu memiliki pasangan.", ECON_COLOR_ERROR),
+                    view=self
+                )
         r = MARRIAGE_RINGS[self.ring_key]
         acc = get_econ_account(self.proposer.id)
         if acc["wallet"] < r["price"]:
@@ -2321,6 +2344,7 @@ class MarryRingPickerView(discord.ui.View):
                 f"❌ Wallet tidak cukup! Butuh **{format_cash(r['price'])}** untuk {get_ring_display_emoji(self.ring_key)} **{r['name']}**.",
                 ephemeral=True
             )
+        self.done = True
         for c in self.children:
             c.disabled = True
         proposal_embed = make_econ_embed(
@@ -2400,7 +2424,7 @@ class RingCatalogView(discord.ui.View):
 
 @bot.command(name="rings", aliases=["cincin"])
 async def rings_command(ctx):
-    """Lihat katalog cincin pernikahan (10.000 - 5.000.000) beserta bentuk & efek spesialnya."""
+    """Lihat katalog cincin pernikahan (10.000 - 150.000.000) beserta bentuk & efek spesialnya."""
     from streak_emojis import sync_streak_application_emojis
     await sync_streak_application_emojis(bot)
     default_key = "silver"
@@ -2417,7 +2441,7 @@ async def rings_command(ctx):
 
 @bot.command(name="marry", aliases=["nikah", "lamar"])
 async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
-    """Lamar member lain dengan pilihan cincin (10.000 - 5.000.000 AETH Cash)."""
+    """Lamar member lain dengan pilihan cincin (10.000 - 150.000.000 AETH Cash)."""
     if ctx.guild is None:
         return
     from streak_emojis import sync_streak_application_emojis
@@ -2533,33 +2557,102 @@ def _ensure_couple_bank_tx(db, pair_key: str, ts: str):
     )
 
 
-@bot.command(name="divorce")
+class DivorceConfirmView(discord.ui.View):
+    def __init__(self, author_id: int, partner_id: str, guild_id: str | None, ring_name: str, cbal: int):
+        super().__init__(timeout=60)
+        self.author_id = author_id
+        self.partner_id = partner_id
+        self.guild_id = guild_id
+        self.ring_name = ring_name
+        self.cbal = cbal
+        self.done = False
+
+    @discord.ui.button(label="💔 Ya, Konfirmasi Cerai", style=discord.ButtonStyle.danger)
+    async def confirm_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.author_id:
+            return await interaction.response.send_message("Hanya pengaju perceraian yang bisa menekan tombol ini.", ephemeral=True)
+        if self.done:
+            return
+        self.done = True
+        for c in self.children:
+            c.disabled = True
+        uid = str(self.author_id)
+        now_iso = now_utc().isoformat()
+        split_note = ""
+        first_id, second_id = sorted([int(uid), int(self.partner_id)])
+        async with get_user_lock(first_id):
+            async with get_user_lock(second_id):
+                with get_db_immediate() as db:
+                    row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+                    if not row or row["partner_id"] != self.partner_id:
+                        return await interaction.response.edit_message(
+                            embed=make_econ_embed("ℹ️ DIBATALKAN", "Status pernikahan sudah berubah.", ECON_COLOR_DARK),
+                            view=self
+                        )
+                    pid = row["partner_id"]
+                    pkey = _couple_pair_key(uid, pid)
+                    cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
+                    cbal = int(cb["balance"]) if cb else 0
+                    if cbal > 0:
+                        half_partner = cbal // 2
+                        half_self = cbal - half_partner
+                        _ensure_econ_account_tx(db, uid, now_iso)
+                        _ensure_econ_account_tx(db, pid, now_iso)
+                        if half_self > 0:
+                            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (half_self, now_iso, uid))
+                            acc_u = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                            _log_econ_tx(db, uid, "divorce_split", half_self, int(acc_u["wallet"]), int(acc_u["bank"]), "Pembagian Bank Couple (Cerai)", related_user_id=pid, guild_id=self.guild_id, timestamp=now_iso)
+                        if half_partner > 0:
+                            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (half_partner, now_iso, pid))
+                            acc_p = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (pid,)).fetchone()
+                            _log_econ_tx(db, pid, "divorce_split", half_partner, int(acc_p["wallet"]), int(acc_p["bank"]), "Pembagian Bank Couple (Cerai)", related_user_id=uid, guild_id=self.guild_id, timestamp=now_iso)
+                        split_note = f"\n\n🏦 Saldo Bank Couple (**{format_cash(cbal)}**) dibagi rata (**{format_cash(half_self)}** / **{format_cash(half_partner)}**) ke Wallet masing-masing."
+                    db.execute("DELETE FROM couple_banks WHERE pair_key = ?", (pkey,))
+                    db.execute("DELETE FROM marriages WHERE user_id IN (?, ?)", (uid, pid))
+        await interaction.response.edit_message(
+            embed=make_econ_embed("💔 BERPISAH", f"{interaction.user.mention} dan <@{self.partner_id}> kini resmi berpisah.{split_note}", color=ECON_COLOR_DARK),
+            view=self
+        )
+
+    @discord.ui.button(label="✖️ Batal", style=discord.ButtonStyle.secondary)
+    async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.author_id:
+            return await interaction.response.send_message("Hanya pengaju perceraian yang bisa membatalkan.", ephemeral=True)
+        self.done = True
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(
+            embed=make_econ_embed("💚 DIBATALKAN", "Perceraian dibatalkan. Pernikahan tetap utuh!", ECON_COLOR_SUCCESS),
+            view=self
+        )
+
+
+@bot.command(name="divorce", aliases=["cerai"])
 async def divorce_command(ctx):
-    """Berpisah dari pasangan saat ini (saldo Bank Couple dibagi rata)."""
+    """Berpisah dari pasangan saat ini dengan konfirmasi (saldo Bank Couple dibagi rata)."""
     uid = str(ctx.author.id)
-    now_iso = now_utc().isoformat()
-    split_note = ""
-    with get_db_immediate() as db:
-        row = db.execute("SELECT partner_id FROM marriages WHERE user_id = ?", (uid,)).fetchone()
+    with get_db() as db:
+        row = db.execute("SELECT partner_id, ring_key FROM marriages WHERE user_id = ?", (uid,)).fetchone()
         if not row:
             return await ctx.send(embed=make_econ_embed("ℹ️ BELUM BERPASANGAN", "Kamu belum memiliki pasangan.", ECON_COLOR_DARK))
         pid = row["partner_id"]
+        r_key = row["ring_key"] if "ring_key" in row.keys() and row["ring_key"] in MARRIAGE_RINGS else "silver"
+        r_name = MARRIAGE_RINGS[r_key]["name"]
         pkey = _couple_pair_key(uid, pid)
         cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
         cbal = int(cb["balance"]) if cb else 0
-        if cbal > 0:
-            half_partner = cbal // 2
-            half_self = cbal - half_partner
-            _ensure_econ_account_tx(db, uid, now_iso)
-            _ensure_econ_account_tx(db, pid, now_iso)
-            if half_self > 0:
-                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (half_self, now_iso, uid))
-            if half_partner > 0:
-                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (half_partner, now_iso, pid))
-            split_note = f"\n\n🏦 Saldo Bank Couple (**{format_cash(cbal)}**) dibagi rata ke Wallet masing-masing."
-        db.execute("DELETE FROM couple_banks WHERE pair_key = ?", (pkey,))
-        db.execute("DELETE FROM marriages WHERE user_id IN (?, ?)", (uid, pid))
-    await ctx.send(embed=make_econ_embed("💔 BERPISAH", f"{ctx.author.mention} dan <@{pid}> kini resmi berpisah.{split_note}", color=ECON_COLOR_DARK))
+    gid = str(ctx.guild.id) if ctx.guild else None
+    embed = make_econ_embed(
+        "⚠️ KONFIRMASI PERCERAIAN",
+        (
+            f"Kamu yakin ingin berpisah dari <@{pid}>?\n\n"
+            f"💍 **Cincin yang hangus (tanpa refund):** **{r_name}**\n"
+            f"🏦 **Saldo Bank Couple:** **{format_cash(cbal)}** (akan dibagi rata ke Wallet berdua)\n\n"
+            f"Tekan tombol di bawah dalam **60 detik** untuk melanjutkan atau membatalkan."
+        ),
+        color=ECON_COLOR_ERROR
+    )
+    await ctx.send(embed=embed, view=DivorceConfirmView(ctx.author.id, pid, gid, r_name, cbal))
 
 
 @bot.group(name="couple", invoke_without_command=True)
@@ -2709,7 +2802,9 @@ async def couple_withdraw(ctx, jumlah: str):
                 return await send_econ_error(ctx, f"Saldo Bank Couple tidak cukup (Saldo: {format_cash(cbal)}).")
 
             _ensure_econ_account_tx(db, uid, now_iso)
-            db.execute("UPDATE couple_banks SET balance = balance - ?, updated_at = ? WHERE pair_key = ?", (amount, now_iso, pkey))
+            wd_cur = db.execute("UPDATE couple_banks SET balance = balance - ?, updated_at = ? WHERE pair_key = ? AND balance >= ?", (amount, now_iso, pkey, amount))
+            if wd_cur.rowcount == 0:
+                return await send_econ_error(ctx, "Saldo Bank Couple tidak mencukupi atau baru saja berubah.")
             db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (amount, now_iso, uid))
             new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
             new_cb = db.execute("SELECT balance FROM couple_banks WHERE pair_key = ?", (pkey,)).fetchone()
@@ -3179,6 +3274,22 @@ async def stock_chart(ctx, kode: str = "AETH"):
         await ctx.send(embed=emb)
 
 
+_STOCK_TRADE_COOLDOWN_SEC = 10.0
+_STOCK_SELL_FEE_RATE = 0.015  # Fee bursa 1.5% saat jual (cegah wash-trading/pump gratis)
+_STOCK_LAST_TRADE_AT: dict[int, float] = {}
+
+
+def _check_stock_trade_cd(user_id: int) -> float:
+    now_m = time.monotonic()
+    last = _STOCK_LAST_TRADE_AT.get(user_id, 0.0)
+    rem = _STOCK_TRADE_COOLDOWN_SEC - (now_m - last)
+    return rem if rem > 0 else 0.0
+
+
+def _mark_stock_trade_cd(user_id: int) -> None:
+    _STOCK_LAST_TRADE_AT[user_id] = time.monotonic()
+
+
 @stock_group.command(name="buy", aliases=["beli"])
 async def stock_buy(ctx, kode: str = None, jumlah: int = None):
     """Beli lembar saham: !stock buy <KODE> <jumlah>"""
@@ -3191,6 +3302,9 @@ async def stock_buy(ctx, kode: str = None, jumlah: int = None):
     if jumlah <= 0 or jumlah > 100000:
         return await send_econ_error(ctx, "Jumlah lembar harus antara `1` sampai `100.000`.")
 
+    cd_rem = _check_stock_trade_cd(ctx.author.id)
+    if cd_rem > 0:
+        return await ctx.send(embed=make_econ_embed("⏳ COOLDOWN BURSA", f"Tunggu **{cd_rem:.1f} detik** lagi sebelum transaksi saham berikutnya.", color=ECON_COLOR_DANGER))
     uid = str(ctx.author.id)
     gid = str(ctx.guild.id) if ctx.guild else None
     now_iso = now_utc().isoformat()
@@ -3239,11 +3353,12 @@ async def stock_buy(ctx, kode: str = None, jumlah: int = None):
             )
             increment_weekly_contract(ctx.author.id, "stock_trades", 1, db=db)
             base_p_b = int(STOCK_DEFS[sym]["base_price"])
-            buy_impact = min(0.08, jumlah * 0.0025)
+            buy_impact = min(0.03, jumlah * 0.0010)
             new_market_p = min(int(base_p_b * 12), max(price, int(round(price * (1.0 + buy_impact)))))
             if new_market_p != price:
                 db.execute("UPDATE stock_market SET prev_price = ?, current_price = ?, updated_at = ? WHERE symbol = ?", (price, new_market_p, now_iso, sym))
                 db.execute("INSERT INTO stock_history (symbol, price, activity_score, recorded_at) VALUES (?, ?, ?, ?)", (sym, new_market_p, round(buy_impact, 4), now_iso))
+    _mark_stock_trade_cd(ctx.author.id)
 
     emoji = STOCK_DEFS[sym]["emoji"]
     impact_line = f"\n📈 Efek Pasar: **{format_cash(price)} → {format_cash(new_market_p)}**" if new_market_p != price else ""
@@ -3271,6 +3386,9 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
         valid = ", ".join(f"`{k}`" for k in STOCK_DEFS)
         return await send_econ_error(ctx, f"Kode saham tidak ditemukan. Pilihan: {valid}")
 
+    cd_rem = _check_stock_trade_cd(ctx.author.id)
+    if cd_rem > 0:
+        return await ctx.send(embed=make_econ_embed("⏳ COOLDOWN BURSA", f"Tunggu **{cd_rem:.1f} detik** lagi sebelum transaksi saham berikutnya.", color=ECON_COLOR_DANGER))
     uid = str(ctx.author.id)
     gid = str(ctx.guild.id) if ctx.guild else None
     now_iso = now_utc().isoformat()
@@ -3303,7 +3421,9 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
 
             srow = db.execute("SELECT current_price, name FROM stock_market WHERE symbol = ?", (sym,)).fetchone()
             price = int(srow["current_price"])
-            proceeds = price * qty
+            gross_proceeds = price * qty
+            sell_fee = int(round(gross_proceeds * _STOCK_SELL_FEE_RATE))
+            proceeds = max(0, gross_proceeds - sell_fee)
             avg_p = float(port["avg_buy_price"])
             pnl = int(round(proceeds - (avg_p * qty)))
             rem_shares = held - qty
@@ -3325,12 +3445,13 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
             )
             increment_weekly_contract(ctx.author.id, "stock_trades", 1, db=db)
             base_p_s = int(STOCK_DEFS[sym]["base_price"])
-            sell_impact = min(0.06, qty * 0.0020)
+            sell_impact = min(0.035, qty * 0.0012)
             min_floor_s = max(250, int(base_p_s * 0.45))
             new_market_p = max(min_floor_s, min(price, int(round(price * (1.0 - sell_impact)))))
             if new_market_p != price:
                 db.execute("UPDATE stock_market SET prev_price = ?, current_price = ?, updated_at = ? WHERE symbol = ?", (price, new_market_p, now_iso, sym))
                 db.execute("INSERT INTO stock_history (symbol, price, activity_score, recorded_at) VALUES (?, ?, ?, ?)", (sym, new_market_p, round(-sell_impact, 4), now_iso))
+    _mark_stock_trade_cd(ctx.author.id)
 
     emoji = STOCK_DEFS[sym]["emoji"]
     sign = "+" if pnl >= 0 else ""
@@ -3340,7 +3461,8 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
         (
             f"**{ctx.author.display_name}** menjual **{qty} lembar {sym}** ({srow['name']})\n"
             f"💵 Harga Eksekusi: **{format_cash(price)}** / lembar\n"
-            f"💰 Dana Masuk: **+{format_cash(proceeds)}**\n"
+            f"🧾 Fee Bursa (1.5%): **-{format_cash(sell_fee)}**\n"
+            f"💰 Dana Bersih: **+{format_cash(proceeds)}**\n"
             f"📊 Realized P/L: **{sign}{format_cash(pnl)}**\n"
             f"📦 Sisa Kepemilikan {sym}: **{rem_shares} lembar**{impact_line}"
         ),
@@ -3352,9 +3474,9 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
 
 @stock_group.command(name="portfolio", aliases=["porto", "pf", "portofolio"])
 async def stock_portfolio(ctx, member: discord.Member = None):
+    """Lihat portofolio saham milikmu atau member lain."""
     if is_dev_private(ctx.author, member or ctx.author):
         return await send_dev_private_notice(ctx)
-    """Lihat portofolio saham milikmu atau member lain."""
     target = member or ctx.author
     embed, tot_pages = _build_portfolio_embed(target, page=0)
     await ctx.send(embed=embed, view=PortfolioView(target, 0, tot_pages))
@@ -3540,10 +3662,19 @@ def _roll_fish_catch(rod_key: str, skill_level: int, bait_key: str = None) -> di
         weights["epic"] = int(weights.get("epic", 0) * 1.85) + 4
         weights["mythic"] = int(weights.get("mythic", 0) * 2.75) + 4
 
-    if weights.get("legendary", 0) > 0:
-        leg_pct = float(rod["weights"].get("legendary", 1.0))
-        other_sum = sum(w for k, w in weights.items() if k != "legendary" and w > 0)
-        weights["legendary"] = max(0.01, other_sum * leg_pct / max(1.0, 100.0 - leg_pct))
+    # Kunci persentase tetap untuk tier langka (legendary, divine, transcendent, primordial, secret)
+    fixed_tiers = ("legendary", "divine", "transcendent", "primordial", "secret")
+    fixed_pcts = {k: float(rod["weights"].get(k, 0.0)) for k in fixed_tiers if float(rod["weights"].get(k, 0.0)) > 0}
+    if fixed_pcts:
+        total_fixed_pct = min(99.0, sum(fixed_pcts.values()))
+        other_sum = sum(w for k, w in weights.items() if k not in fixed_tiers and w > 0)
+        if other_sum > 0:
+            total_weight = other_sum / max(0.01, 1.0 - (total_fixed_pct / 100.0))
+            for fk, fp in fixed_pcts.items():
+                weights[fk] = max(0.0001, total_weight * (fp / 100.0))
+        else:
+            for fk, fp in fixed_pcts.items():
+                weights[fk] = fp
 
     tiers = [k for k, w in weights.items() if w > 0]
     tier_weights = [weights[k] for k in tiers]
@@ -3748,8 +3879,14 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             xp_mult = (2 if fbuffs["xp_boost_active"] else 1) * float(sea_weather.get("xp_mult", 1.0))
 
             # Cek peluang zonk & ikan lepas (standar & seimbang di semua joran)
-            rod_miss_reduce_map = {"pro": 0.01, "mythic": 0.02, "celestial": 0.03, "quantum": 0.04, "sovereign": 0.05}
-            rod_esc_mult_map = {"mythic": 0.85, "celestial": 0.70, "quantum": 0.55, "sovereign": 0.40}
+            rod_miss_reduce_map = {
+                "pro": 0.01, "mythic": 0.02, "celestial": 0.03, "quantum": 0.04, "sovereign": 0.05,
+                "divine_rod": 0.055, "transcendent_rod": 0.06, "primordial_rod": 0.065,
+            }
+            rod_esc_mult_map = {
+                "mythic": 0.85, "celestial": 0.70, "quantum": 0.55, "sovereign": 0.45,
+                "divine_rod": 0.38, "transcendent_rod": 0.32, "primordial_rod": 0.25,
+            }
             bait_miss_reduce = 0.02 if used_bait == "bait_neon" else (0.04 if used_bait == "bait_mythic" else 0.0)
             rod_miss_reduce = rod_miss_reduce_map.get(rod_key, 0.0)
             miss_chance = max(0.02, 0.08 - min(0.03, (skill_level - 1) * 0.003) - bait_miss_reduce - rod_miss_reduce)
@@ -3759,7 +3896,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                 zonk_reason = "Kail ditarik arus kencang, tapi tidak ada ikan yang menyambar!"
             else:
                 catch = _roll_fish_catch(rod_key, skill_level, bait_key=used_bait)
-                esc_map = {"rare": 0.03, "epic": 0.05, "mythic": 0.08, "legendary": 0.10}
+                esc_map = {"rare": 0.03, "epic": 0.05, "mythic": 0.08, "legendary": 0.10, "divine": 0.13, "transcendent": 0.16, "primordial": 0.20, "secret": 0.25}
                 if catch["rarity"] in esc_map:
                     esc_chance = esc_map[catch["rarity"]] * rod_esc_mult_map.get(rod_key, 1.0) * (0.5 if used_bait else 1.0)
                     if SECURE_RNG.random() < esc_chance:
@@ -3823,7 +3960,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                         (str(guild_obj.id), now_iso),
                     ).fetchone()
                     if trow:
-                        pts_map = {"trash": 2, "common": 10, "uncommon": 25, "rare": 60, "epic": 140, "mythic": 350, "legendary": 750}
+                        pts_map = {"trash": 2, "common": 10, "uncommon": 25, "rare": 60, "epic": 140, "mythic": 350, "legendary": 750, "divine": 1400, "transcendent": 2500, "primordial": 4500, "secret": 10000}
                         tourn_pts_gained = int(pts_map.get(catch["rarity"], 10))
                         db.execute(
                             """INSERT INTO fishing_tournament_scores (tournament_id, user_id, score, catches)
@@ -3883,7 +4020,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}x (Unlimited)**", inline=True)
 
     catch_file = None
-    if catch["rarity"] in ("rare", "epic", "mythic", "legendary"):
+    if catch["rarity"] in ("rare", "epic", "mythic", "legendary", "divine", "transcendent", "primordial", "secret"):
         try:
             from streak_emojis import render_fish_catch_card_png
             card_buf = render_fish_catch_card_png(
@@ -4032,25 +4169,57 @@ class FishView(discord.ui.View):
     async def secure_rare_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         uid = str(interaction.user.id)
         now_iso = now_utc().isoformat()
-        rare_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") in ("rare", "epic", "mythic", "legendary")]
+        rare_keys = [k for k, v in FISH_SPECIES.items() if v.get("rarity") in ("rare", "epic", "mythic", "legendary", "divine", "transcendent", "primordial", "secret")]
         moved = 0
+        museum_full = False
+        skipped = 0
         with get_db_immediate() as db:
-            if rare_keys:
+            tot_row = db.execute(
+                "SELECT COALESCE(SUM(qty), 0) AS total FROM user_fish_museum WHERE user_id = ?",
+                (uid,),
+            ).fetchone()
+            cur_museum = int(tot_row["total"] or 0)
+            slots_left = max(0, MUSEUM_MAX_SLOTS - cur_museum)
+            if slots_left <= 0:
+                museum_full = True
+            elif rare_keys:
                 ph = ",".join("?" for _ in rare_keys)
-                rows = db.execute(f"SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0 AND fish_key IN ({ph})", [uid] + rare_keys).fetchall()
+                rows = db.execute(
+                    f"SELECT fish_key, qty FROM fish_inventory WHERE user_id = ? AND qty > 0 AND fish_key IN ({ph})",
+                    [uid] + rare_keys,
+                ).fetchall()
                 for r in rows:
                     fk, q = r["fish_key"], int(r["qty"])
+                    if slots_left <= 0:
+                        skipped += q
+                        continue
+                    take = min(q, slots_left)
                     db.execute(
                         """INSERT INTO user_fish_museum (user_id, fish_key, qty, added_at)
                         VALUES (?, ?, ?, ?)
-                        ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + excluded.qty""",
-                        (uid, fk, q, now_iso),
+                        ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + excluded.qty, added_at = excluded.added_at""",
+                        (uid, fk, take, now_iso),
                     )
-                    db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fk))
-                    moved += q
+                    rem = q - take
+                    if rem <= 0:
+                        db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fk))
+                    else:
+                        db.execute(
+                            "UPDATE fish_inventory SET qty = ?, updated_at = ? WHERE user_id = ? AND fish_key = ?",
+                            (rem, now_iso, uid, fk),
+                        )
+                    moved += take
+                    slots_left -= take
+                    skipped += rem
+        if museum_full:
+            return await interaction.response.send_message(
+                f"🏛️ Museum Pribadi sudah penuh (**{MUSEUM_MAX_SLOTS}/{MUSEUM_MAX_SLOTS}**)! Tarik beberapa ikan dulu lewat `!museum`.",
+                ephemeral=True,
+            )
         if moved <= 0:
             return await interaction.response.send_message("ℹ️ Tidak ada ikan **Rare / Epic / Mythic / Legendary** di tas saat ini.", ephemeral=True)
-        await interaction.response.send_message(f"🏛️ Berhasil mengamankan **{moved} ikan langka (Rare+)** dari tas ke **Museum Pribadi**! Aman dari `!fish sell`.", ephemeral=True)
+        extra = f" ({skipped} ikan tersisa di tas karena slot museum penuh **{MUSEUM_MAX_SLOTS}/{MUSEUM_MAX_SLOTS}**)." if skipped > 0 else " Aman dari `!fish sell`."
+        await interaction.response.send_message(f"🏛️ Berhasil mengamankan **{moved} ikan langka (Rare+)** dari tas ke **Museum Pribadi**!{extra}", ephemeral=True)
 
 
 @stock_group.command(name="testalert", aliases=["testnotif", "test"])
@@ -4153,9 +4322,9 @@ async def fish_group(ctx):
 
 @fish_group.command(name="bag", aliases=["tas", "inv", "inventory"])
 async def fish_bag(ctx, member: discord.Member = None):
+    """Lihat isi tas ikan dan estimasi nilai jualnya di Shop."""
     if is_dev_private(ctx.author, member or ctx.author):
         return await send_dev_private_notice(ctx)
-    """Lihat isi tas ikan dan estimasi nilai jualnya di Shop."""
     target = member or ctx.author
     await ctx.send(embed=_build_fish_bag_embed(target))
 
@@ -4204,7 +4373,7 @@ async def fish_rod(ctx, target_rod: str = None):
                 (
                     f"**Kode:** `{selected_key}` | **Status:** {status}\n"
                     f"**Durability:** `{r['max_durability']} cast` • **Repair:** `{format_cash(r['repair_cost'])}`\n"
-                    f"**Drop Rate:** Rare `{wt.get('rare', 0)}%` • Epic `{wt.get('epic', 0)}%` • Mythic `{wt.get('mythic', 0)}%` • Legend `{wt.get('legendary', 0)}%`\n"
+                    f"**Drop Rate:** Rare `{wt.get('rare', 0)}%` • Epic `{wt.get('epic', 0)}%` • Mythic `{wt.get('mythic', 0)}%` • Legend `{wt.get('legendary', 0)}%`" + (f" • Divine `{wt.get('divine', 0)}%`" if wt.get('divine', 0) > 0 else "") + (f" • Transc `{wt.get('transcendent', 0)}%`" if wt.get('transcendent', 0) > 0 else "") + (f" • Primord `{wt.get('primordial', 0)}%`" if wt.get('primordial', 0) > 0 else "") + (f" • Secret `{wt.get('secret', 0)}%`" if wt.get('secret', 0) > 0 else "") + "\n"
                     f"*{r['desc']}*{next_hint}"
                 ),
                 color=ECON_COLOR_PRIMARY,
@@ -4346,9 +4515,9 @@ def _build_badges_embed(target: discord.abc.User, guild_id: int = None) -> disco
 
 @bot.command(name="badges", aliases=["ach", "achievement", "achievements"])
 async def badges_cmd(ctx, member: discord.Member = None):
+    """Lihat daftar Achievement & Badges milikmu atau member lain."""
     if is_dev_private(ctx.author, member or ctx.author):
         return await send_dev_private_notice(ctx)
-    """Lihat daftar Achievement & Badges milikmu atau member lain."""
     target = member or ctx.author
     gid = ctx.guild.id if ctx.guild else None
     await ctx.send(embed=_build_badges_embed(target, guild_id=gid))
@@ -4482,7 +4651,7 @@ async def contract_cmd(ctx):
 # =========================================
 
 MUSEUM_MAX_SLOTS = 25
-_MUSEUM_RARITY_ORDER = ["legendary", "mythic", "epic", "rare", "uncommon", "common", "trash"]
+_MUSEUM_RARITY_ORDER = ["secret", "primordial", "transcendent", "divine", "legendary", "mythic", "epic", "rare", "uncommon", "common", "trash"]
 
 
 def _get_museum_items(db, uid: str) -> list[dict]:
@@ -4785,9 +4954,9 @@ class MuseumLikeButton(discord.ui.Button):
 
 @bot.command(name="museum", aliases=["pajang", "fishmuseum"])
 async def museum_command(ctx, member: discord.Member = None):
+    """Lihat & kelola Museum Pribadi koleksi ikan langkamu: !museum [@member]"""
     if is_dev_private(ctx.author, member or ctx.author):
         return await send_dev_private_notice(ctx)
-    """Lihat & kelola Museum Pribadi koleksi ikan langkamu: !museum [@member]"""
     target = member or ctx.author
     is_owner = (target.id == ctx.author.id)
     with get_db() as db:
@@ -4995,33 +5164,88 @@ async def _place_auction_bid(interaction: discord.Interaction, auction_id: int, 
     await interaction.followup.send(f"🔨 Bid **{format_cash(bid_amount)}** berhasil dipasang!", ephemeral=True)
 
 
-class AuctionView(discord.ui.View):
-    def __init__(self, auction_id: int):
-        super().__init__(timeout=None)
-        self.auction_id = auction_id
-
-    @discord.ui.button(label="Bid +10%", emoji="🔨", style=discord.ButtonStyle.success)
-    async def quick_bid(self, interaction: discord.Interaction, button: discord.ui.Button):
-        with get_db() as db:
-            auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (self.auction_id,)).fetchone()
-        if not auc or auc["status"] != "active":
-            return await interaction.response.send_message("⚠️ Lelang ini sudah berakhir.", ephemeral=True)
+async def _handle_auction_action(interaction: discord.Interaction, auction_id: int, action: str):
+    with get_db() as db:
+        auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (auction_id,)).fetchone()
+    if not auc:
+        return await interaction.response.send_message("Lelang tidak ditemukan.", ephemeral=True)
+    is_active = (auc["status"] == "active")
+    if action == "quick":
+        if not is_active:
+            v = AuctionView(auction_id, disabled=True)
+            return await interaction.response.edit_message(embed=_build_auction_embed(auc), view=v)
         cur_bid = int(auc["current_bid"] or 0)
         start_p = int(auc["start_price"])
         next_bid = max(start_p, int(cur_bid * 1.1)) if cur_bid > 0 else start_p
-        await _place_auction_bid(interaction, self.auction_id, next_bid)
+        return await _place_auction_bid(interaction, auction_id, next_bid)
+    if action == "custom":
+        if not is_active:
+            return await interaction.response.send_message("⚠️ Lelang ini sudah berakhir.", ephemeral=True)
+        return await interaction.response.send_modal(AuctionCustomBidModal(auction_id))
+    # refresh
+    v = AuctionView(auction_id, disabled=not is_active)
+    return await interaction.response.edit_message(embed=_build_auction_embed(auc), view=v)
 
-    @discord.ui.button(label="Custom Bid", emoji="💰", style=discord.ButtonStyle.primary)
-    async def custom_bid(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(AuctionCustomBidModal(self.auction_id))
 
-    @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.secondary)
-    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        with get_db() as db:
-            auc = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (self.auction_id,)).fetchone()
-        if not auc:
-            return await interaction.response.send_message("Lelang tidak ditemukan.", ephemeral=True)
-        await interaction.response.edit_message(embed=_build_auction_embed(auc), view=self)
+class AuctionView(discord.ui.View):
+    def __init__(self, auction_id: int, disabled: bool = False):
+        super().__init__(timeout=None)
+        self.auction_id = int(auction_id)
+        b_quick = discord.ui.Button(
+            label="Bid +10%",
+            emoji="🔨",
+            style=discord.ButtonStyle.success,
+            custom_id=f"aetherbot_auction:quick:{self.auction_id}",
+            disabled=disabled,
+        )
+        b_custom = discord.ui.Button(
+            label="Custom Bid",
+            emoji="💰",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"aetherbot_auction:custom:{self.auction_id}",
+            disabled=disabled,
+        )
+        b_refresh = discord.ui.Button(
+            label="Refresh",
+            emoji="🔄",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"aetherbot_auction:refresh:{self.auction_id}",
+            disabled=disabled,
+        )
+
+        async def _cb_quick(interaction: discord.Interaction):
+            await _handle_auction_action(interaction, self.auction_id, "quick")
+
+        async def _cb_custom(interaction: discord.Interaction):
+            await _handle_auction_action(interaction, self.auction_id, "custom")
+
+        async def _cb_refresh(interaction: discord.Interaction):
+            await _handle_auction_action(interaction, self.auction_id, "refresh")
+
+        b_quick.callback = _cb_quick
+        b_custom.callback = _cb_custom
+        b_refresh.callback = _cb_refresh
+        self.add_item(b_quick)
+        self.add_item(b_custom)
+        self.add_item(b_refresh)
+
+
+@bot.listen("on_interaction")
+async def _auction_persistent_listener(interaction: discord.Interaction):
+    if interaction.type != discord.InteractionType.component:
+        return
+    cid = str((interaction.data or {}).get("custom_id") or "")
+    if not cid.startswith("aetherbot_auction:"):
+        return
+    if interaction.response.is_done():
+        return
+    parts = cid.split(":")
+    if len(parts) != 3:
+        return
+    action, raw_id = parts[1], parts[2]
+    if action not in {"quick", "custom", "refresh"} or not raw_id.isdigit():
+        return
+    await _handle_auction_action(interaction, int(raw_id), action)
 
 
 @tasks.loop(seconds=20)
@@ -5633,9 +5857,9 @@ class TradeRequestView(discord.ui.View):
 
 @bot.command(name="barter", aliases=["tukar", "trader"])
 async def barter_command(ctx, member: discord.Member = None):
+    """Sistem Trader sesama user (Cash, Ikan, Item Shop): !barter @member"""
     if member is not None and is_dev_private(ctx.author, member):
         return await send_dev_private_notice(ctx)
-    """Sistem Trader sesama user (Cash, Ikan, Item Shop): !barter @member"""
     if ctx.guild is None:
         return await send_econ_error(ctx, "Fitur barter/trade hanya bisa digunakan di dalam server.")
     if member is None:
@@ -5666,9 +5890,9 @@ async def barter_command(ctx, member: discord.Member = None):
 
 @bot.command(name="rep", aliases=["reputasi"])
 async def rep_command(ctx, member: discord.Member = None, *, catatan: str = None):
+    """Berikan +1 Reputasi harian ke member lain: !rep @member [catatan]"""
     if member is not None and is_dev_private(ctx.author, member):
         return await send_dev_private_notice(ctx)
-    """Berikan +1 Reputasi harian ke member lain: !rep @member [catatan]"""
     if ctx.guild is None:
         return await send_econ_error(ctx, "Perintah ini hanya bisa digunakan di dalam server.")
     if member is None:
