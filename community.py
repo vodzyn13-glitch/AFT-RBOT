@@ -146,17 +146,28 @@ async def profile(ctx, member: discord.Member = None):
     level_sec = LEVEL_MINUTES * 60
     progress_pct = (total % level_sec) / max(1, level_sec) if total > 0 else 0.0
     joined_str = member.joined_at.strftime("%d %b %Y") if getattr(member, "joined_at", None) else "-"
-    status_str = str(getattr(member, "status", "online"))
+    _raw_status = str(getattr(member, "status", "offline")).lower()
+    if _raw_status == "offline" and member.id == ctx.author.id:
+        _raw_status = "online"
+    status_str = _raw_status
 
+    has_sultan_frame = False
+    try:
+        with get_db() as _sdb:
+            _sr = _sdb.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = 'frame_sultan' AND qty > 0", (str(member.id),)).fetchone()
+            has_sultan_frame = _sr is not None
+    except Exception:
+        has_sultan_frame = False
+    _sultan_tag = " `👑 SULTAN`" if has_sultan_frame else ""
     embed = discord.Embed(
-        title="✦ ΛΞTHERBØT • MEMBER PROFILE",
+        title="👑 ΛΞTHERBØT • SULTAN PROFILE" if has_sultan_frame else "✦ ΛΞTHERBØT • MEMBER PROFILE",
         description=(
-            f"**{discord.utils.escape_markdown(member.display_name)}**{title_line}\n"
+            f"**{discord.utils.escape_markdown(member.display_name)}**{_sultan_tag}{title_line}\n"
             f"{clan_line}"
             f"💍 Status: {partner_embed_val}\n"
             f"⭐ Reputasi: **+{rep_cnt}** • 🏆 Juara Turnamen: **{wins_cnt}x** • 🎖️ Badges: **{badge_cnt}x**"
         ),
-        color=0x0F172A,
+        color=0xFACC15 if has_sultan_frame else 0x0F172A,
     )
     embed.set_footer(text=f"ΛΞTHERBØT • Level {level} • Gunakan !bio <teks> untuk ubah bio")
 
@@ -182,6 +193,7 @@ async def profile(ctx, member: discord.Member = None):
             bio_text=bio_text,
             status_str=status_str,
             joined_str=joined_str,
+            is_sultan=has_sultan_frame,
         )
         card_file = discord.File(card_buf, filename="profile_card.gif")
         embed.set_image(url="attachment://profile_card.gif")
