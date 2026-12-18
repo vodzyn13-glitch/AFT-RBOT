@@ -321,7 +321,7 @@ def _build_leaderboard_embed(
         if not ranking:
             return make_econ_embed(
                 f"🏛️ LEADERBOARD {scope_icon} {scope_tag} • MUSEUM IKAN",
-                "Belum ada koleksi ikan di Museum server ini. Pajang ikan dengan `!museum add <ikan>`.",
+                "Belum ada koleksi ikan di Museum server ini. Pajang ikan lewat menu dropdown di `!museum`.",
                 ECON_COLOR_PRIMARY,
             )
         lines = []
@@ -4746,9 +4746,9 @@ async def _streak_invite_persistent_listener(interaction: discord.Interaction):
 
 @bot.group(name="streak", aliases=["api", "streaks"], invoke_without_command=True)
 async def streak_cmd(ctx, partner: discord.Member = None):
+    """Lihat status streak ala TikTok atau ajak teman/pasangan mulai streak harian."""
     if partner is not None and is_dev_private(ctx.author, partner):
         return await send_dev_private_notice(ctx)
-    """Lihat status streak ala TikTok atau ajak teman/pasangan mulai streak harian."""
     if ctx.guild is None:
         return await ctx.send("Perintah `!streak` hanya dapat digunakan di dalam server.")
     from streak_emojis import sync_streak_application_emojis
@@ -4843,9 +4843,9 @@ async def streak_cmd(ctx, partner: discord.Member = None):
 
 @streak_cmd.command(name="profil", aliases=["profile", "card", "kartu"])
 async def streak_profil(ctx, partner: discord.Member):
+    """Lihat kartu profil streak animasi berdua dengan teman/pasangan."""
     if is_dev_private(ctx.author, partner):
         return await send_dev_private_notice(ctx)
-    """Lihat kartu profil streak animasi berdua dengan teman/pasangan."""
     await ctx.invoke(streak_cmd, partner=partner)
 
 @streak_cmd.command(name="list", aliases=["cek", "status"])
@@ -5048,9 +5048,9 @@ async def streak_stop(ctx, partner: discord.Member):
 @bot.command(name="syncfire", aliases=["syncapi"], hidden=True)
 @is_developer()
 async def sync_fire_emojis_cmd(ctx):
-    """[Developer] Upload & sinkronkan 6 emotikon api animasi berwarna via Discord Application Emoji API."""
+    """[Developer] Upload & sinkronkan 7 emotikon api animasi berwarna via Discord Application Emoji API."""
     from streak_emojis import sync_streak_application_emojis
-    msg = await ctx.send("🔥 **Mengupload & menyinkronkan 6 emotikon api animasi ke Discord Application Emoji API...**")
+    msg = await ctx.send("🔥 **Mengupload & menyinkronkan 7 emotikon api animasi ke Discord Application Emoji API...**")
     cache = await sync_streak_application_emojis(bot, force=True)
     if not cache:
         return await msg.edit(content="❌ Gagal menyinkronkan Application Emojis. Cek log bot untuk detailnya.")
