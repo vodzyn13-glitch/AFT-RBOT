@@ -4,6 +4,7 @@ import economy_games  # noqa: F401
 import admin  # noqa: F401
 import events  # noqa: F401
 from dev_diagnostics import setup_dev_diagnostics
+from trial_access import setup_trial_access
 import slash_commands  # noqa: F401
 
 
@@ -261,6 +262,7 @@ if __name__ == "__main__":
     load_dev_privacy_cache()
     register_hidden_short_aliases(bot)
     setup_dev_diagnostics(bot, OWNER_USER_ID)
+    setup_trial_access(bot)
     setup_spam_block_handlers(bot)
     slash_commands.setup_slash_commands(bot)
 
@@ -274,6 +276,7 @@ if __name__ == "__main__":
     print("Shop      : OK (5 Items + Auto Expiry)")
     print("Extras    : OK (Quest, Games, Ticket, Giveaway, Voice, Role, RPG)")
     print("DevCheck  : READY (!devcheck)")
+    print("TrialCtrl : READY (!trialpanel / !joinlogs — DM Dev Only)")
     print("Moderation: OK")
     print("AutoDetect: CONFIGURABLE")
     print("Developer : OWNER ID ONLY")
