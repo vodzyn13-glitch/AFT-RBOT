@@ -293,18 +293,24 @@ FISH_SPECIES_EMOJI_SPECS = {
     "prism_dolphin": {"emoji_name": "aether_sp_dolphin", "fallback": "🐬"},
     "thunder_ray": {"emoji_name": "aether_sp_ray", "fallback": "🐟"},
     "amethyst_octo": {"emoji_name": "aether_sp_octo", "fallback": "🐙"},
+    "neon_seahorse": {"emoji_name": "aether_sp_neon_seahorse", "fallback": "🪸"},
     # Epic
     "star_whale": {"emoji_name": "aether_sp_whale", "fallback": "🐋"},
     "lava_angler": {"emoji_name": "aether_sp_angler", "fallback": "🏮"},
     "frost_narwhal": {"emoji_name": "aether_sp_narwhal", "fallback": "🦄"},
     "sea_dragon": {"emoji_name": "aether_sp_dragon", "fallback": "🐉"},
     "crimson_hydra": {"emoji_name": "aether_sp_hydra", "fallback": "🐍"},
+    "storm_kraken": {"emoji_name": "aether_sp_storm_kraken", "fallback": "⛈️"},
     # Mythic
     "poseidon_crown": {"emoji_name": "aether_sp_crown", "fallback": "👑"},
     "abyss_leviathan": {"emoji_name": "aether_sp_leviathan", "fallback": "🌊"},
     "void_pearl": {"emoji_name": "aether_sp_pearl", "fallback": "💎"},
     "golden_kraken": {"emoji_name": "aether_sp_kraken", "fallback": "🐙"},
     "celestial_phoenix_fish": {"emoji_name": "aether_sp_phoenix_koi", "fallback": "🔥"},
+    "eclipse_serpent": {"emoji_name": "aether_sp_eclipse_serpent", "fallback": "🐍"},
+    "boss_abyssal_leviathan": {"emoji_name": "aether_boss_leviathan", "fallback": "🐉"},
+    "boss_void_kraken": {"emoji_name": "aether_boss_kraken", "fallback": "🐙"},
+    "boss_chronos_megalodon": {"emoji_name": "aether_boss_megalodon", "fallback": "🦈"},
     # Legendary (6)
     "aether_god_whale": {"emoji_name": "aether_sp_god_whale", "fallback": "🐳"},
     "neptune_serpent": {"emoji_name": "aether_sp_neptune_serp", "fallback": "🐍"},
@@ -2781,6 +2787,7 @@ def _render_profile_base_image(
     bio_text: str = "",
     status_str: str = "online",
     joined_str: str = "-",
+    is_sultan: bool = False,
 ) -> tuple[Image.Image, tuple[int, int, int, int]]:
     import os
 
@@ -2915,43 +2922,137 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
         (int(860 * scale), int(380 * scale), 0.8),
     ]
 
-    # Buat palet 256 warna bersama yang memberi bobot ekstra pada warna asli avatar agar foto profil tidak jadi abu-abu
+    # Buat palet 256 warna bersama yang memberi bobot ekstra pada warna asli avatar (& emas untuk Sultan!)
     av_crop = base_rgba.crop((max(0, cx - r_in), max(0, cy - r_in), min(W, cx + r_in), min(H, cy + r_in))).convert("RGB")
     pal_canvas = base_rgba.convert("RGB").copy()
-    pal_canvas.paste(av_crop.resize((360, 360), Image.Resampling.BILINEAR), (0, 0))
+    pal_canvas.paste(av_crop.resize((320, 320), Image.Resampling.BILINEAR), (0, 0))
+    if bool(kwargs.get("is_sultan", False)):
+        _pd = ImageDraw.Draw(pal_canvas)
+        _gold_swatches = [
+            (250, 204, 21), (245, 158, 11), (254, 240, 138), (255, 251, 235),
+            (217, 119, 6), (180, 83, 9), (253, 224, 71), (234, 179, 8),
+        ]
+        for _i, _gc in enumerate(_gold_swatches):
+            _pd.rectangle((0, 320 + _i * 28, 320, 320 + (_i + 1) * 28), fill=_gc)
     shared_palette = pal_canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
 
     frames = []
-    n_frames = 8
+    is_sultan = bool(kwargs.get("is_sultan", False))
+    sultan_sparkles = [
+        (int(365 * scale), int(235 * scale), 0.0),
+        (int(760 * scale), int(250 * scale), 1.1),
+        (int(640 * scale), int(165 * scale), 2.2),
+        (int(345 * scale), int(445 * scale), 3.3),
+        (int(1190 * scale), int(160 * scale), 4.4),
+        (int(860 * scale), int(380 * scale), 0.7),
+        (int(95 * scale), int(190 * scale), 1.8),
+        (int(325 * scale), int(205 * scale), 2.9),
+        (int(585 * scale), int(218 * scale), 4.0),
+        (int(1235 * scale), int(340 * scale), 5.1),
+        (int(1220 * scale), int(640 * scale), 0.4),
+        (int(60 * scale), int(630 * scale), 3.6),
+    ]
+    n_frames = 12 if is_sultan else 8
     for f_idx in range(n_frames):
         fr = base_rgba.copy()
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
 
-        ang = (f_idx / n_frames) * 360.0
-        pulse = 0.5 + 0.5 * math.sin((f_idx / n_frames) * math.pi * 2)
+        t = f_idx / n_frames
+        ang = t * 360.0
+        pulse = 0.5 + 0.5 * math.sin(t * math.pi * 2)
 
-        # 1. Efek border luar neon berdenyut + sudut glow
-        b_alpha = int(145 + 100 * pulse)
-        od.rounded_rectangle((3, 3, W - 4, H - 4), radius=18, outline=(168, 85, 247, b_alpha), width=5)
-        od.rounded_rectangle((7, 7, W - 8, H - 8), radius=15, outline=(56, 189, 248, int(90 + 110 * (1.0 - pulse))), width=2)
+        if is_sultan:
+            g_a = int(175 + 75 * pulse)
+            g_in_a = int(115 + 110 * (1.0 - pulse))
+            # 1a. Triple ornate golden border
+            od.rounded_rectangle((2, 2, W - 3, H - 3), radius=18, outline=(251, 191, 36, int(70 + 60 * pulse)), width=9)
+            od.rounded_rectangle((4, 4, W - 5, H - 5), radius=17, outline=(250, 204, 21, g_a), width=4)
+            od.rounded_rectangle((10, 10, W - 11, H - 11), radius=13, outline=(254, 240, 138, g_in_a), width=2)
 
-        # 2. Ring neon berputar di sekitar avatar
-        if scale != 1.0:
-            od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang, end=ang + 115, fill=(56, 189, 248, 235), width=4)
-            od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang + 180, end=ang + 295, fill=(244, 114, 182, 235), width=4)
-            od.arc((cx - r_out, cy - r_out, cx + r_out, cy + r_out), start=-ang, end=-ang + 90, fill=(192, 132, 252, 180), width=3)
+            # 1b. Traveling golden laser shimmer sweeping top/right/bottom/left
+            seg = int(190 * scale)
+            tx = int((W + seg) * t) - seg
+            od.line([(max(8, tx), 4), (min(W - 8, tx + seg), 4)], fill=(255, 251, 235, 245), width=4)
+            bx = W - tx - seg
+            od.line([(max(8, bx), H - 5), (min(W - 8, bx + seg), H - 5)], fill=(255, 251, 235, 245), width=4)
+            ly = int((H + seg // 2) * ((t + 0.5) % 1.0)) - seg // 2
+            od.line([(4, max(8, ly)), (4, min(H - 8, ly + seg // 2))], fill=(255, 251, 235, 225), width=4)
+            ry = H - ly - seg // 2
+            od.line([(W - 5, max(8, ry)), (W - 5, min(H - 8, ry + seg // 2))], fill=(255, 251, 235, 225), width=4)
 
-            # 3. Pulsing status dot glow
-            glow_r = st_r + int(3 + 3 * pulse)
-            od.ellipse((st_x - glow_r, st_y - glow_r, st_x + glow_r, st_y + glow_r), fill=(st_col[0], st_col[1], st_col[2], int(80 + 70 * pulse)))
-            od.ellipse((st_x - st_r, st_y - st_r, st_x + st_r, st_y + st_r), fill=st_col)
+            # 1c. Ornate royal corner brackets + diamond jewels
+            bl = int(46 * scale)
+            bl2 = int(28 * scale)
+            for (kx, ky, dx, dy) in ((4, 4, 1, 1), (W - 5, 4, -1, 1), (4, H - 5, 1, -1), (W - 5, H - 5, -1, -1)):
+                od.line([(kx, ky), (kx + dx * bl, ky)], fill=(250, 204, 21, 255), width=6)
+                od.line([(kx, ky), (kx, ky + dy * bl)], fill=(250, 204, 21, 255), width=6)
+                od.line([(kx + dx * 10, ky + dy * 10), (kx + dx * bl2, ky + dy * 10)], fill=(254, 240, 138, 220), width=2)
+                od.line([(kx + dx * 10, ky + dy * 10), (kx + dx * 10, ky + dy * bl2)], fill=(254, 240, 138, 220), width=2)
+                jr = int(5 + 2 * pulse)
+                jx, jy = kx + dx * 11, ky + dy * 11
+                od.polygon([(jx, jy - jr), (jx + jr, jy), (jx, jy + jr), (jx - jr, jy)], fill=(255, 251, 235, int(190 + 65 * pulse)))
 
-        # 4. Sparkle twinkles
-        for sx, sy, ph in sparkles:
-            sp = 0.5 + 0.5 * math.sin((f_idx / n_frames) * math.pi * 2 + ph)
-            sz = int(4 + 5 * sp)
-            sa = int(90 + 165 * sp)
+            # 1d. Animated chamfered diamond-edge ★ SULTAN banner (above name, zero overlap!)
+            px1, py1, px2, py2 = int(404 * scale), int(203 * scale), int(548 * scale), int(236 * scale)
+            ch = int(10 * scale)
+            b_poly = [
+                (px1 + ch, py1), (px2 - ch, py1),
+                (px2, (py1 + py2) // 2),
+                (px2 - ch, py2), (px1 + ch, py2),
+                (px1, (py1 + py2) // 2),
+            ]
+            od.polygon([(x, y) for x, y in b_poly], fill=(32, 20, 6, 240), outline=(250, 204, 21, int(210 + 45 * pulse)))
+            # Double rim & glowing star points
+            od.line(b_poly + [b_poly[0]], fill=(250, 204, 21, int(205 + 50 * pulse)), width=2)
+            # Sweeping glint inside banner
+            gx = px1 + int((px2 - px1) * ((t * 1.4) % 1.0))
+            if px1 + 10 < gx < px2 - 10:
+                od.line([(gx - 6, py2 - 3), (gx + 8, py1 + 3)], fill=(255, 251, 235, 110), width=5)
+            f_sul = _load_pil_font(max(12, int(16 * scale)), bold=True)
+            _draw_xy_center(od, (px1 + px2) // 2, (py1 + py2) // 2, "★ SULTAN", f_sul, (254, 240, 138, 255))
+
+            # 1e. Animated golden divider shimmer beneath stat boxes
+            y_div = int(558 * scale)
+            x_d1, x_d2 = int(406 * scale), int(1236 * scale)
+            od.line([(x_d1, y_div), (x_d2, y_div)], fill=(245, 158, 11, 135), width=2)
+            dx_sh = x_d1 + int((x_d2 - x_d1) * t)
+            od.line([(max(x_d1, dx_sh - 55), y_div), (min(x_d2, dx_sh + 55), y_div)], fill=(255, 251, 235, 235), width=3)
+
+            # 2. Triple counter-rotating gold halo arcs around avatar
+            if scale != 1.0:
+                od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang, end=ang + 125, fill=(250, 204, 21, 250), width=5)
+                od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang + 180, end=ang + 305, fill=(254, 240, 138, 240), width=4)
+                od.arc((cx - r_out, cy - r_out, cx + r_out, cy + r_out), start=-ang, end=-ang + 110, fill=(245, 158, 11, 220), width=4)
+                od.arc((cx - r_out, cy - r_out, cx + r_out, cy + r_out), start=-ang + 180, end=-ang + 250, fill=(255, 251, 235, 215), width=3)
+
+                # 3. Pulsing status dot glow
+                glow_r = st_r + int(3 + 3 * pulse)
+                od.ellipse((st_x - glow_r, st_y - glow_r, st_x + glow_r, st_y + glow_r), fill=(st_col[0], st_col[1], st_col[2], int(80 + 70 * pulse)))
+                od.ellipse((st_x - st_r, st_y - st_r, st_x + st_r, st_y + st_r), fill=st_col)
+        else:
+            # 1. Efek border luar neon berdenyut + sudut glow (Normal)
+            b_alpha = int(145 + 100 * pulse)
+            od.rounded_rectangle((3, 3, W - 4, H - 4), radius=18, outline=(168, 85, 247, b_alpha), width=5)
+            od.rounded_rectangle((7, 7, W - 8, H - 8), radius=15, outline=(56, 189, 248, int(90 + 110 * (1.0 - pulse))), width=2)
+
+            # 2. Ring neon berputar di sekitar avatar
+            if scale != 1.0:
+                od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang, end=ang + 115, fill=(56, 189, 248, 235), width=4)
+                od.arc((cx - r_in, cy - r_in, cx + r_in, cy + r_in), start=ang + 180, end=ang + 295, fill=(244, 114, 182, 235), width=4)
+                od.arc((cx - r_out, cy - r_out, cx + r_out, cy + r_out), start=-ang, end=-ang + 90, fill=(192, 132, 252, 180), width=3)
+
+                # 3. Pulsing status dot glow
+                glow_r = st_r + int(3 + 3 * pulse)
+                od.ellipse((st_x - glow_r, st_y - glow_r, st_x + glow_r, st_y + glow_r), fill=(st_col[0], st_col[1], st_col[2], int(80 + 70 * pulse)))
+                od.ellipse((st_x - st_r, st_y - st_r, st_x + st_r, st_y + st_r), fill=st_col)
+
+        # 4. Sparkle twinkles (gold stardust for Sultan, white for Normal)
+        _sp_list = sultan_sparkles if is_sultan else sparkles
+        for sx, sy, ph in _sp_list:
+            sp = 0.5 + 0.5 * math.sin(t * math.pi * 2 + ph)
+            sz = int((5 + 6 * sp) if is_sultan else (4 + 5 * sp))
+            sa = int((110 + 145 * sp) if is_sultan else (90 + 165 * sp))
             od.line([(sx - sz, sy), (sx + sz, sy)], fill=(233, 213, 255, sa), width=2)
             od.line([(sx, sy - sz), (sx, sy + sz)], fill=(233, 213, 255, sa), width=2)
             od.ellipse((sx - 2, sy - 2, sx + 2, sy + 2), fill=(255, 255, 255, sa))
