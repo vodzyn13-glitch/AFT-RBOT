@@ -467,7 +467,7 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None, a
     ok_items.extend(db_audit["oks"])
 
     # 5. Cek Izin Bot di Server Saat Ini
-    if guild is not None:
+    if guild is not None and guild.me is not None:
         perms = guild.me.guild_permissions
         perm_checks = [
             ("Administrator / Manage Channels", perms.manage_channels or perms.administrator, "`!buildserver`, `!tempvoice`, `!ticket` gagal buat channel."),
@@ -481,6 +481,8 @@ async def run_full_diagnostics(bot: commands.Bot, guild: discord.Guild | None, a
                 ok_items.append(f"✅ **Permission Bot `{pname}`:** Diizinkan di `{guild.name}`")
             else:
                 bug_items.append(f"❌ **[Permission `{pname}` Kurang]** — Alasan: {reason}")
+    elif guild is not None:
+        warn_items.append("⚠️ **[Permission Server]** Data member bot belum ter-cache (`guild.me` None), cek izin dilewati.")
     else:
         warn_items.append("⚠️ **[Permission Server]** Dicek lewat DM, izin role server dilewati.")
 
@@ -738,4 +740,4 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             tb = traceback.format_exc(limit=3)
             await loading.edit(
                 content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
-        )
+    )
