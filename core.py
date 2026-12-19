@@ -6591,12 +6591,12 @@ async def generate_marriage_gif(
 
 HELP_CATEGORIES = [
     ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
-    ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member, voice level, leaderboard, streak, couple, cincin nikah, ticket, dan giveaway.", [
+    ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member & Sultan AAA, voice level, leaderboard 6 tema podium mewah, streak luxury, topstreak, couple, cincin nikah, ticket & giveaway.", [
         "profile", "bio", "title", "rep", "menu", "voicetime", "leaderboard", "levelreward",
         "streak", "topstreak", "marry", "couple", "date", "rings", "upgradering", "divorce",
         "ticket", "gstart", "gend", "greroll", "glist"
     ]),
-    ("economy", "💎 Economy, Saham & Quest", "Saldo AETH Cash, daily, work, spin, bank, transfer, saham dinamis, quest harian & kontrak mingguan.", [
+    ("economy", "💎 Economy, Saham & Quest", "Saldo AETH Cash, daily, work, spin, bank, transfer, saham Terminal Pro (Mode HP/PC), quest harian & kontrak mingguan.", [
         "balance", "daily", "work", "spin", "deposit", "withdraw", "send", "richest",
         "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
@@ -6604,14 +6604,14 @@ HELP_CATEGORIES = [
         "fish", "sellfish", "codex", "museum", "topmuseum", "cuaca", "goldenhour", "seasonlb", "craft", "crate", "medali", "toko", "lelang", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
         "trivia", "drop"
     ]),
-    ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin nikah, perlengkapan mancing, daftar harga ikan & inventaris.", [
+    ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin & joran (preview PNG + konfirmasi beli), tema ATM, frame Sultan, perlengkapan mancing, harga ikan & inventaris.", [
         "shop", "buy", "inventory"
     ]),
     ("server", "👋 Utilitas Server, Voice & Komunitas", "Welcome/goodbye, intro member, temp voice, self-role, AFK, ulang tahun, polling & saran.", [
         "welcome", "goodbye", "intro", "tempvoice", "rolepanel",
         "afk", "birthday", "poll", "pollclose", "suggest", "serverstats", "status"
     ]),
-    ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server, styling channel, pengumuman server, moderasi & konfigurasi admin.", [
+    ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server (preset Official Hub & font aetherbot), styling channel, pengumuman server, moderasi & konfigurasi admin.", [
         "buildserver", "stylechannels", "announceupdate", "updatechannel",
         "ticketadmin", "suggestadmin", "levelreward", "rolepanel", "tempvoice",
         "setprefix", "audit", "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
