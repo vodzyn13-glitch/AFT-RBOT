@@ -863,6 +863,18 @@ def render_streak_card_gif_sync(
     is_frozen: bool = False,
 ) -> io.BytesIO:
     """Kartu profil streak dengan upgrade otomatis, soft glass shimmer, neon bloom, progress bar milestone & auto-fit text."""
+    try:
+        from streak_card_luxury import render_luxury_streak_card_gif_sync
+        return render_luxury_streak_card_gif_sync(
+            name1=name1, name2=name2,
+            av1_bytes=av1_bytes, av2_bytes=av2_bytes,
+            count=count, tier_name=tier_name,
+            relation_label=relation_label, created_str=created_str,
+            interactions=interactions, lv1=lv1, lv2=lv2,
+            cash1=cash1, cash2=cash2, is_frozen=is_frozen,
+        )
+    except Exception:
+        pass
     W, H = 760, 382
     if is_frozen:
         outer_rgb, mid_rgb, core_rgb = FIRE_EMOJI_SPECS["aether_fire_frozen"]
