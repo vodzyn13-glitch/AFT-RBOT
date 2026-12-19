@@ -4953,7 +4953,7 @@ async def streak_top(ctx):
     """Lihat podium Juara 1–3 & daftar peringkat 4–10 pasangan streak tertinggi di server."""
     if ctx.guild is None:
         return
-    from streak_emojis import sync_streak_application_emojis, build_streak_podium_file
+    from streak_emojis import sync_streak_application_emojis, build_universal_podium_file
     await sync_streak_application_emojis(bot)
     with get_db() as db:
         raw_rows = db.execute(
@@ -4968,6 +4968,7 @@ async def streak_top(ctx):
         return await ctx.send(embed=make_econ_embed("🏆 TOP STREAK SERVER", "Belum ada streak aktif di server ini.", ECON_COLOR_DARK))
 
     lines = []
+    podium_items = []
     today = _streak_today_wib()
     for idx, r in enumerate(rows, start=1):
         cnt = int(r["streak_count"] or 0)
@@ -4976,21 +4977,36 @@ async def streak_top(ctx):
         rel = r["relation_label"] if "relation_label" in r.keys() else None
         rel_tag = f" `[{rel}]`" if rel else ""
         lines.append(f"**#{idx}** {badge} **`{cnt} hari`** *({tier_name})* — <@{r['user1_id']}> × <@{r['user2_id']}>{rel_tag}")
+        u1, u2 = int(r["user1_id"]), int(r["user2_id"])
+        n1 = _resolve_lb_user_name(ctx.guild, u1)[:12]
+        n2 = _resolve_lb_user_name(ctx.guild, u2)[:12]
+        frz = int(r["freeze_count"] or 0) if "freeze_count" in r.keys() else 0
+        podium_items.append({
+            "u1_id": u1,
+            "u2_id": u2,
+            "label": f"{n1} × {n2}",
+            "val_text": f"{cnt} HARI",
+            "meta": f"FREEZE: {frz}",
+            "color": (251, 146, 60),
+        })
 
     emb = make_econ_embed(f"🏆 PODIUM TOP STREAK • {ctx.guild.name}", "\n".join(lines), color=ECON_COLOR_ACCENT)
     top_val = int(rows[0]["streak_count"] or 0) if rows else 0
     uid_str = str(ctx.author.id)
     your_rk = next((f"#{i}" for i, r in enumerate(rows, 1) if r["user1_id"] == uid_str or r["user2_id"] == uid_str), "—")
-    board_file = await build_streak_podium_file(
+    board_file = await build_universal_podium_file(
         ctx.guild,
-        rows,
+        bot,
         "Top Streak",
         f"LEADERBOARD • {ctx.guild.name[:24]}",
+        "streak",
+        podium_items,
         filename="streak_top.gif",
-        accent_rgb=(250, 185, 55),
-        highest_count=top_val,
+        accent_rgb=(251, 146, 60),
+        highest_text=f"{top_val}H",
+        highest_label="TOP STREAK",
         your_rank_text=your_rk,
-        your_rank_label="YOUR PAIR",
+        your_rank_label="YOUR STREAK",
     )
     if board_file:
         emb.set_image(url="attachment://streak_top.gif")
