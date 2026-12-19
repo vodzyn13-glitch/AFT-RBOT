@@ -4490,7 +4490,7 @@ class _ShopRingSelect(discord.ui.Select):
             await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-SHOP_CATEGORY_ORDER = ["boosters", "rings", "atm_themes", "fish", "fish_rods", "fish_bag", "fish_prices"]
+SHOP_CATEGORY_ORDER = ["boosters", "rings", "atm_themes", "fish", "fish_rods", "fish_bag", "fish_prices", "special"]
 UI_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 SHOP_DIVIDER = UI_DIVIDER
 
@@ -4602,6 +4602,102 @@ class _ShopAtmThemeSelect(discord.ui.Select):
         await interaction.followup.send(msg, ephemeral=True)
 
 
+class _ShopSpecialSelect(discord.ui.Select):
+    def __init__(self, author_id: int, row: int = 0):
+        fs = get_daily_flash_sale()
+        opts = [
+            discord.SelectOption(label="Ramuan Keberuntungan (30m)", value="lucky_potion", description="+20% peluang Rare/Epic/Mythic • 25.000 AETH", emoji="🍀"),
+            discord.SelectOption(label="Elixir Raid (30m)", value="boss_elixir", description="+20% DMG World Boss & Bajak Laut • 40.000 AETH", emoji="🧪"),
+            discord.SelectOption(label="Asuransi Joran (+20x)", value="rod_shield", description="20 tarikan bebas rusak durability • 20.000 AETH", emoji="🛡️"),
+            discord.SelectOption(label=f"Flash Sale: {fs['name']}"[:95], value="flash", description=f"Maks 1x/hari • {format_cash(fs['price'])}"[:100], emoji="⚡"),
+            discord.SelectOption(label="Starter Pack Pemula", value="starter_pack", description="1x/akun • 10x Umpan Neon + Ramuan Lucky • 15.000 AETH", emoji="🎁"),
+            discord.SelectOption(label="Frame Profil Sultan", value="frame_sultan", description="Permanen animasi emas !profile • 2.000.000 AETH", emoji="👑"),
+        ]
+        super().__init__(placeholder="✨ Pilih Item Toko Spesial / Flash Sale...", options=opts, min_values=1, max_values=1, row=row)
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ShopCatalogView = self.view
+        item_key = self.values[0]
+        uid = str(interaction.user.id)
+        now_dt = now_utc()
+        now_iso = now_dt.isoformat()
+        gid = str(interaction.guild.id) if interaction.guild else None
+        fs = get_daily_flash_sale()
+        prices = {
+            "lucky_potion": (25000, "🍀 Ramuan Keberuntungan (30m)"),
+            "boss_elixir": (40000, "🧪 Elixir Raid (+20% DMG, 30m)"),
+            "rod_shield": (20000, "🛡️ Asuransi Joran (+20 Tarikan)"),
+            "flash": (fs["price"], f"⚡ Flash Sale: {fs['name']}"),
+            "starter_pack": (15000, "🎁 Starter Pack Pemula"),
+            "frame_sultan": (2000000, "👑 Frame Profil Sultan"),
+        }
+        cost, label = prices[item_key]
+        async with get_user_lock(interaction.user.id):
+            with get_db_immediate() as db:
+                if item_key in ("starter_pack", "frame_sultan"):
+                    ex = db.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = ? AND qty > 0", (uid, item_key)).fetchone()
+                    if ex:
+                        return await interaction.response.send_message(f"ℹ️ **{label}** sudah pernah kamu miliki/beli!", ephemeral=True)
+                elif item_key == "flash":
+                    ex = db.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = ?", (uid, fs["key"])).fetchone()
+                    if ex:
+                        return await interaction.response.send_message("ℹ️ Flash Sale hari ini sudah kamu beli! Tunggu rotasi besok.", ephemeral=True)
+                _ensure_econ_account_tx(db, uid, now_iso)
+                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                if int(acc["wallet"]) < cost:
+                    return await interaction.response.send_message(f"💸 Wallet tidak cukup! Butuh **{format_cash(cost)}** (Wallet: **{format_cash(int(acc['wallet']))}**).", ephemeral=True)
+                db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (cost, now_iso, uid))
+                na = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                _log_econ_tx(db, uid, "shop_extra", -cost, int(na["wallet"]), int(na["bank"]), f"Beli {label}", guild_id=gid, timestamp=now_iso)
+                if item_key in ("lucky_potion", "boss_elixir"):
+                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
+                    db.execute(
+                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, ?, ?)
+                        ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
+                        (uid, item_key, until_iso, now_iso),
+                    )
+                elif item_key == "rod_shield":
+                    db.execute(
+                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'rod_shield', 20, NULL, ?)
+                        ON CONFLICT(user_id, item_key) DO UPDATE SET qty=shop_extra_items.qty+20, updated_at=excluded.updated_at""",
+                        (uid, now_iso),
+                    )
+                elif item_key == "flash":
+                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, NULL, ?)", (uid, fs["key"], now_iso))
+                    bk, bn = fs["bait"]
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET bait_key=excluded.bait_key, bait_uses=CASE WHEN fish_shop_buffs.bait_key=excluded.bait_key THEN fish_shop_buffs.bait_uses+excluded.bait_uses ELSE excluded.bait_uses END, updated_at=excluded.updated_at""",
+                        (uid, bk, bn, now_iso),
+                    )
+                    if fs["repair"]:
+                        frow = db.execute("SELECT rod_key FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+                        rk = frow["rod_key"] if (frow and frow["rod_key"] in FISH_RODS) else "basic"
+                        db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (int(FISH_RODS[rk]["max_durability"]), now_iso, uid))
+                elif item_key == "starter_pack":
+                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'starter_pack', 1, NULL, ?)", (uid, now_iso))
+                    db.execute(
+                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, 'bait_neon', 10, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET bait_key='bait_neon', bait_uses=CASE WHEN fish_shop_buffs.bait_key='bait_neon' THEN fish_shop_buffs.bait_uses+10 ELSE 10 END, updated_at=excluded.updated_at""",
+                        (uid, now_iso),
+                    )
+                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
+                    db.execute(
+                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'lucky_potion', 1, ?, ?)
+                        ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
+                        (uid, until_iso, now_iso),
+                    )
+                elif item_key == "frame_sultan":
+                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'frame_sultan', 1, NULL, ?)", (uid, now_iso))
+        view._rebuild_components()
+        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category="special")
+        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.followup.send(
+            f"✅ **BERHASIL MEMBELI {label}!** (`-{format_cash(cost)}` • Sisa Wallet: **{format_cash(int(na['wallet']))}**)",
+            ephemeral=True,
+        )
+
+
 class ShopCatalogView(discord.ui.View):
     def __init__(self, author_id: int, guild_id: int, category: str = "boosters"):
         super().__init__(timeout=180)
@@ -4633,6 +4729,8 @@ class ShopCatalogView(discord.ui.View):
         elif self.category == "fish_bag":
             self.add_item(_ShopSellFishButton("Jual Semua Ikan", row=0, common_only=False))
             self.add_item(_ShopSellFishButton("Jual Trash & Common", row=0, common_only=True))
+        elif self.category == "special":
+            self.add_item(_ShopSpecialSelect(self.author_id, row=0))
 
         for ck, lbl, em, r_idx in [
             ("boosters", "Booster", "⚡", 3),
@@ -4642,6 +4740,7 @@ class ShopCatalogView(discord.ui.View):
             ("fish_rods", "Joran", "🎣", 4),
             ("fish_bag", "Tas Ikan", "🎒", 4),
             ("fish_prices", "Harga Ikan", "🐟", 4),
+            ("special", "Spesial", "✨", 4),
         ]:
             self.add_item(_ShopCategoryButton(ck, lbl, em, active=(ck == self.category), row=r_idx))
 
@@ -4680,7 +4779,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             r_em = get_ring_display_emoji(k)
             embed.add_field(
                 name=f"Tier {idx} • {r_em} {r['name']} (`{k}`)",
-                value=f"💎 **Harga:** {format_cash(r['price'])} • `{r['shape']}`\n✨ **Efek:** {_format_ring_effects(r)}",
+                value=f"💎 **Harga:** {format_cash(r['price'])} • `{r['art']}`\n✨ **Efek:** {_format_ring_effects(r)}",
                 inline=False
             )
         embed.set_footer(text="ΛΞTHERBØT • Gunakan !rings untuk katalog visual")
@@ -4692,10 +4791,12 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     cat_meta = {
         "boosters": ("⚡ AETH SHOP • BOOSTER & ITEM", ECON_COLOR_ACCENT, "Booster & Item"),
         "rings": ("💍 AETH SHOP • KOLEKSI CINCIN", ECON_COLOR_GOLD, "Cincin Pernikahan"),
+        "atm_themes": ("🎨 AETH SHOP • TEMA KARTU ATM", discord.Color.from_rgb(250, 204, 21), "Kartu ATM"),
         "fish": ("🪱 FISH SHOP • UMPAN & BOOSTER", discord.Color.from_rgb(56, 189, 248), "Umpan & Buff"),
         "fish_rods": ("🎣 FISH SHOP • TOKO JORAN", discord.Color.from_rgb(37, 99, 235), "Joran Pancing"),
         "fish_bag": ("🎒 TAS IKAN & PENJUALAN", discord.Color.from_rgb(16, 185, 129), "Tas Ikan"),
         "fish_prices": ("🐟 FISH SHOP • DAFTAR HARGA IKAN", discord.Color.from_rgb(14, 165, 233), "Daftar Harga Ikan"),
+        "special": ("✨ AETH SHOP • ITEM SPESIAL & FLASH SALE", discord.Color.from_rgb(245, 158, 11), "Spesial"),
     }
     title_str, embed_color, tab_label = cat_meta[category]
 
@@ -4711,30 +4812,14 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     elif category == "fish":
         desc = header_strip + "Pilih umpan, XP booster, atau lisensi kolektor di dropdown bawah."
     elif category == "atm_themes":
-        owned = get_owned_atm_themes(member.id)
-        with get_db() as _tdb:
-            _cur_row = _tdb.execute("SELECT theme_key FROM user_atm_themes WHERE user_id = ?", (str(member.id),)).fetchone()
-        _cur_k = _cur_row["theme_key"] if (_cur_row and _cur_row["theme_key"] in ATM_CARD_THEMES) else "obsidian"
-        lines = []
-        for k, meta in ATM_CARD_THEMES.items():
-            price = int(meta.get("price", 0))
-            if k == _cur_k:
-                st = "✅ **Dipakai**"
-            elif k in owned:
-                st = "✅ **Dimiliki** *(siap pasang)*"
-            else:
-                st = f"💎 **{format_cash(price)}**"
-            lines.append(f"• **{meta['name']}** — {st}")
-        embed.add_field(
-            name=f"🎨 Katalog Tema Kartu ATM (!balance)\n{SHOP_DIVIDER}",
-            value="\n".join(lines) + "\n\n*Tema yang sudah dibeli akan otomatis muncul di pilihan `!balance`.*",
-            inline=False,
-        )
+        desc = header_strip + "Beli tema kartu ATM permanen — otomatis muncul di pilihan `!balance`."
 
     elif category == "fish_rods":
         desc = header_strip + "Upgrade joran pancingmu hingga tier Divine, Transcendent, Primordial & Secret!"
     elif category == "fish_bag":
         desc = header_strip + "Cek isi tas ikan dan jual hasil tangkapanmu langsung lewat tombol di bawah."
+    elif category == "special":
+        desc = header_strip + "Booster, Asuransi Joran, Flash Sale Harian, Starter Pack & **Frame Profil Sultan**."
     else:
         desc = header_strip + f"Daftar harga jual dasar {len(FISH_SPECIES)} spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
 
@@ -4775,9 +4860,62 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             sep = f"\n{SHOP_DIVIDER}" if idx < total_rings else ""
             embed.add_field(
                 name=f"Tier {idx} • {r_em} {r['name']} (`{k}`) — {format_cash(r['price'])}",
-                value=f"`{r['shape']}` • {_format_ring_effects(r)}{sep}",
+                value=f"`{r['art']}` • {_format_ring_effects(r)}{sep}",
                 inline=False,
             )
+
+    elif category == "special":
+        fs = get_daily_flash_sale()
+        with get_db() as _sdb:
+            _rows = _sdb.execute("SELECT item_key, qty, active_until FROM shop_extra_items WHERE user_id = ?", (str(member.id),)).fetchall()
+        _owned_m = {r["item_key"]: dict(r) for r in _rows}
+        _shield_q = int(_owned_m.get("rod_shield", {}).get("qty", 0))
+        _has_sp = "starter_pack" in _owned_m and int(_owned_m["starter_pack"].get("qty", 0)) > 0
+        _has_sul = "frame_sultan" in _owned_m and int(_owned_m["frame_sultan"].get("qty", 0)) > 0
+        _has_fs = fs["key"] in _owned_m
+        embed.add_field(
+            name=f"🧪 Booster & Perlindungan\n{SHOP_DIVIDER}",
+            value=(
+                f"• 🍀 **Ramuan Keberuntungan** — `{format_cash(25000)}` *(+20% Rare/Epic/Mythic, 30m)*\n"
+                f"• 🧪 **Elixir Raid** — `{format_cash(40000)}` *(+20% DMG World Boss & Bajak Laut, 30m)*\n"
+                f"• 🛡️ **Asuransi Joran** — `{format_cash(20000)}` *(+20 tarikan • sisa: **{_shield_q}x**)*"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name=f"⚡ Flash Sale Harian (Maks 1×/hari)\n{SHOP_DIVIDER}",
+            value=f"• **{fs['name']}** — **`{format_cash(fs['price'])}`**" + (" ✅ *(Sudah dibeli)*" if _has_fs else ""),
+            inline=False,
+        )
+        embed.add_field(
+            name=f"🎁 Bundle & Kosmetik Prestige\n{SHOP_DIVIDER}",
+            value=(
+                f"• 🎁 **Starter Pack Pemula** — `{format_cash(15000)}` *(1×/akun)*" + (" ✅ *(Dimiliki)*" if _has_sp else "") + "\n"
+                f"• 👑 **Frame Profil Sultan** — `{format_cash(2000000)}` *(Animasi emas `!profile`)*" + (" ✅ *(Dimiliki)*" if _has_sul else "")
+            ),
+            inline=False,
+        )
+
+    elif category == "atm_themes":
+        owned = get_owned_atm_themes(member.id)
+        with get_db() as _tdb:
+            _cur_row = _tdb.execute("SELECT theme_key FROM user_atm_themes WHERE user_id = ?", (str(member.id),)).fetchone()
+        _cur_k = _cur_row["theme_key"] if (_cur_row and _cur_row["theme_key"] in ATM_CARD_THEMES) else "obsidian"
+        lines = []
+        for k, meta in ATM_CARD_THEMES.items():
+            price = int(meta.get("price", 0))
+            if k == _cur_k:
+                st = "✅ **Dipakai**"
+            elif k in owned:
+                st = "✅ **Dimiliki** *(siap pasang)*"
+            else:
+                st = f"💎 **{format_cash(price)}**"
+            lines.append(f"• **{meta['name']}** — {st}")
+        embed.add_field(
+            name=f"🎨 Katalog Tema Kartu ATM (!balance)\n{SHOP_DIVIDER}",
+            value="\n".join(lines) + "\n\n*Tema yang sudah dibeli akan otomatis muncul di pilihan `!balance`.*",
+            inline=False,
+        )
 
     elif category == "fish":
         fbuffs = get_user_fish_buffs(member.id)
@@ -4797,7 +4935,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             for m in sorted(FISH_SHOP_ITEMS.values(), key=lambda x: x["price"])
         ]
         if buff_lines:
-            embed.add_field(name=f"🟢 Buff Mancing Aktif\n{SHOP_DIVIDER}", value="\n".join(buff_lines), inline=False)
+            embed.add_field(name=f"🟢 Buff Mancing Aktif\n{SHOP_DIVIDER}", value=("\n".join(buff_lines))[:1000], inline=False)
         embed.add_field(
             name=f"🪱 Perlengkapan & Booster Mancing\n{SHOP_DIVIDER}",
             value="\n\n".join(shop_fish_lines),
@@ -5589,7 +5727,7 @@ async def generate_ring_showcase_gif(ring_key: str) -> discord.File | None:
         ring_key,
         ring["name"],
         format_cash(ring["price"]),
-        ring["shape"],
+        ring["art"],
     )
     if buf is None:
         return None
@@ -7933,6 +8071,15 @@ def get_owned_atm_themes(user_id: int | str, db=None) -> set[str]:
         return _q(_db)
 
 
+def get_daily_flash_sale() -> dict:
+    import hashlib
+    today = now_utc().astimezone(JAKARTA).strftime("%Y-%m-%d")
+    d = hashlib.sha256(f"aether_fs_{today}".encode()).digest()[0] % 2
+    if d == 0:
+        return {"key": f"flash_{today}", "name": "2× Umpan Mythic (Diskon 25%)", "price": 28000, "bait": ("bait_mythic", 2), "repair": False}
+    return {"key": f"flash_{today}", "name": "Repair Full + 2× Umpan Neon", "price": 18000, "bait": ("bait_neon", 2), "repair": True}
+
+
 def generate_balance_card_png(
     display_name: str,
     user_id: int | str,
@@ -9397,4 +9544,4 @@ async def send_dev_private_notice(target):
 __all__ = [
     _k for _k in list(globals().keys())
     if not _k.startswith("__")
-        ]
+    ]
