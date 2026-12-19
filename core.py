@@ -4223,7 +4223,7 @@ def buy_fish_shop_item(user_id: int, item_key: str, guild_id: int = None) -> tup
 
 
 class _ShopItemSelect(discord.ui.Select):
-    def __init__(self, row: int = 0):
+    def __init__(self, row: int = 0, selected: str | None = None):
         sorted_items = sorted(
             SHOP_ITEMS.items(),
             key=lambda kv: DEFAULT_SHOP_PRICES.get(kv[0], {}).get(1, 0),
@@ -4233,7 +4233,8 @@ class _ShopItemSelect(discord.ui.Select):
                 label=f"{meta['name']} ({format_cash(DEFAULT_SHOP_PRICES.get(key, {}).get(1, 0))})"[:100],
                 value=key,
                 emoji=meta["emoji"],
-                description=meta["description"][:80]
+                description=meta["description"][:80],
+                default=(key == selected),
             )
             for key, meta in sorted_items
         ]
@@ -4245,12 +4246,12 @@ class _ShopItemSelect(discord.ui.Select):
 
 
 class _ShopDurationSelect(discord.ui.Select):
-    def __init__(self, row: int = 1):
+    def __init__(self, row: int = 1, selected: int = 1):
         options = [
-            discord.SelectOption(label="1 Hari", value="1", emoji="⏱️"),
-            discord.SelectOption(label="3 Hari", value="3", emoji="⏱️"),
-            discord.SelectOption(label="7 Hari", value="7", emoji="⏱️"),
-            discord.SelectOption(label="30 Hari", value="30", emoji="⏱️"),
+            discord.SelectOption(label="1 Hari", value="1", emoji="⏱️", default=(selected == 1)),
+            discord.SelectOption(label="3 Hari", value="3", emoji="⏱️", default=(selected == 3)),
+            discord.SelectOption(label="7 Hari", value="7", emoji="⏱️", default=(selected == 7)),
+            discord.SelectOption(label="30 Hari", value="30", emoji="⏱️", default=(selected == 30)),
         ]
         super().__init__(placeholder="2️⃣ Pilih Masa Aktif Item...", options=options, row=row)
 
@@ -4289,30 +4290,45 @@ class _ShopFishItemSelect(discord.ui.Select):
         )
 
 
-class _ShopFishRodSelect(discord.ui.Select):
-    def __init__(self, row: int = 2):
-        sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
-        options = [
-            discord.SelectOption(
-                label=f"{FISH_RODS[rk]['name']} ({format_cash(FISH_RODS[rk]['price'])})"[:100],
-                value=rk,
-                emoji=FISH_RODS[rk]["emoji"],
-                description=f"Durability {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
-            )
-            for rk in sorted_rods
-        ]
-        super().__init__(
-            placeholder="🎣 Beli / Upgrade Joran Pancing...",
-            min_values=1,
-            max_values=1,
-            options=options,
-            row=row,
+class _ShopRodConfirmView(discord.ui.View):
+    def __init__(self, author_id: int, rod_key: str, can_buy: bool, catalog_view: "ShopCatalogView | None" = None):
+        super().__init__(timeout=90)
+        self.author_id = author_id
+        self.rod_key = rod_key
+        self.catalog_view = catalog_view
+        rod_info = FISH_RODS.get(rod_key, {})
+        price_str = format_cash(int(rod_info.get("price", 0)))
+        self.buy_btn = discord.ui.Button(
+            label=f"Beli / Upgrade ({price_str})"[:80],
+            style=discord.ButtonStyle.success,
+            emoji="✅",
+            disabled=(not can_buy),
+            row=0,
         )
+        self.buy_btn.callback = self._confirm_buy
+        self.cancel_btn = discord.ui.Button(
+            label="Tutup",
+            style=discord.ButtonStyle.secondary,
+            emoji="✖️",
+            row=0,
+        )
+        self.cancel_btn.callback = self._cancel
+        self.add_item(self.buy_btn)
+        self.add_item(self.cancel_btn)
 
-    async def callback(self, interaction: discord.Interaction):
-        rk = self.values[0]
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Buka katalog joran Anda sendiri dengan mengetik `!shop`.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def _confirm_buy(self, interaction: discord.Interaction):
+        rk = self.rod_key
         if rk not in FISH_RODS:
-            return await interaction.response.send_message("Joran tidak ditemukan.", ephemeral=True)
+            return await interaction.response.edit_message(content="Joran tidak ditemukan.", embed=None, view=None)
         uid = str(interaction.user.id)
         gid = str(interaction.guild.id) if interaction.guild else None
         now_iso = now_utc().isoformat()
@@ -4324,9 +4340,10 @@ class _ShopFishRodSelect(discord.ui.Select):
                 prof = db.execute("SELECT rod_key FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
                 cur_rk = prof["rod_key"] if (prof and prof["rod_key"] in FISH_RODS) else "basic"
                 if FISH_ROD_ORDER.index(rk) <= FISH_ROD_ORDER.index(cur_rk):
-                    return await interaction.response.send_message(
-                        f"⚠️ Kamu sudah memakai **{FISH_RODS[cur_rk]['name']}** (tier setara atau lebih tinggi).",
-                        ephemeral=True,
+                    self.buy_btn.disabled = True
+                    return await interaction.response.edit_message(
+                        content=f"⚠️ Kamu sudah memakai **{FISH_RODS[cur_rk]['name']}** (tier setara atau lebih tinggi).",
+                        view=self,
                     )
                 _ensure_econ_account_tx(db, uid, now_iso)
                 acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
@@ -4357,13 +4374,90 @@ class _ShopFishRodSelect(discord.ui.Select):
                     guild_id=gid, timestamp=now_iso
                 )
 
-        view: ShopCatalogView = self.view
-        embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
-        await interaction.response.edit_message(embed=embed, view=view)
-        await interaction.followup.send(
-            f"✅ Berhasil membeli {rod_info['emoji']} **{rod_info['name']}** seharga **-{format_cash(price)}**!\n💳 Wallet: **{format_cash(int(new_acc['wallet']))}**",
-            ephemeral=True,
+        self.buy_btn.disabled = True
+        self.buy_btn.label = "Sudah Dibeli"
+        done_embed = make_econ_embed(
+            f"✅ UPGRADE BERHASIL — {rod_info['name'].upper()}",
+            (
+                f"Berhasil membeli {rod_info['emoji']} **{rod_info['name']}** seharga **-{format_cash(price)}**!\n"
+                f"🔧 Durability: **{rod_info['max_durability']}/{rod_info['max_durability']}**\n"
+                f"💳 Sisa Wallet: **{format_cash(int(new_acc['wallet']))}**"
+            ),
+            color=ECON_COLOR_ACCENT,
         )
+        await interaction.response.edit_message(embed=done_embed, view=self)
+
+    async def _cancel(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(content="Dibatalkan. Tidak ada saldo yang terpotong.", embed=None, attachments=[], view=None)
+
+
+class _ShopFishRodSelect(discord.ui.Select):
+    def __init__(self, row: int = 2):
+        sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
+        options = [
+            discord.SelectOption(
+                label=f"{FISH_RODS[rk]['name']} ({format_cash(FISH_RODS[rk]['price'])})"[:100],
+                value=rk,
+                emoji=FISH_RODS[rk]["emoji"],
+                description=f"Durability {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
+            )
+            for rk in sorted_rods
+        ]
+        super().__init__(
+            placeholder="🎣 Pilih joran untuk lihat detail & cara beli...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        rk = self.values[0]
+        if rk not in FISH_RODS:
+            return await interaction.response.send_message("Joran tidak ditemukan.", ephemeral=True)
+        uid = str(interaction.user.id)
+        rod_info = FISH_RODS[rk]
+        price = int(rod_info["price"])
+        tier_idx = FISH_ROD_ORDER.index(rk)
+
+        with get_db() as db:
+            prof = db.execute("SELECT rod_key FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+            cur_rk = prof["rod_key"] if (prof and prof["rod_key"] in FISH_RODS) else "basic"
+            acc = db.execute("SELECT wallet FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+            wallet = int(acc["wallet"]) if acc else 0
+
+        cur_idx = FISH_ROD_ORDER.index(cur_rk)
+        already_owned = tier_idx <= cur_idx
+        enough_wallet = wallet >= price
+        can_buy = (not already_owned) and enough_wallet
+
+        if already_owned:
+            status_line = f"✅ **Sudah setara / dimiliki** (Joran saat ini: **{FISH_RODS[cur_rk]['name']}**)"
+        elif enough_wallet:
+            status_line = f"🟢 **Siap dibeli!** (Wallet kamu: **{format_cash(wallet)}**)"
+        else:
+            status_line = f"💸 **Wallet kurang** (Wallet: **{format_cash(wallet)}** / Butuh: **{format_cash(price)}**)"
+
+        embed = make_econ_embed(
+            f"{rod_info['emoji']} {rod_info['name'].upper()}",
+            (
+                f"**Kode:** `{rk}` • **Tier:** `{tier_idx}/{len(FISH_ROD_ORDER) - 1}`\n"
+                f"**Harga:** **{format_cash(price)}** *(Wallet)*\n"
+                f"**Durability Maks:** **{rod_info['max_durability']} tarikan**\n"
+                f"**Efek / Deskripsi:** {rod_info['desc']}\n\n"
+                f"**Status:** {status_line}\n"
+                f"Klik tombol **Beli / Upgrade** di bawah jika yakin ingin membeli."
+            ),
+            color=ECON_COLOR_GOLD,
+        )
+        confirm_view = _ShopRodConfirmView(interaction.user.id, rk, can_buy=can_buy, catalog_view=self.view)
+        rod_buf = await asyncio.to_thread(generate_single_rod_png, rk, cur_rk)
+        if rod_buf is not None:
+            rfile = discord.File(rod_buf, filename="rod_detail.png")
+            embed.set_image(url="attachment://rod_detail.png")
+            await interaction.response.send_message(embed=embed, file=rfile, view=confirm_view, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, view=confirm_view, ephemeral=True)
 
 
 class _ShopSellFishButton(discord.ui.Button):
@@ -4737,8 +4831,8 @@ class ShopCatalogView(discord.ui.View):
             return
 
         if self.category == "boosters":
-            self.add_item(_ShopItemSelect(row=0))
-            self.add_item(_ShopDurationSelect(row=1))
+            self.add_item(_ShopItemSelect(row=0, selected=self.selected_item))
+            self.add_item(_ShopDurationSelect(row=1, selected=self.selected_duration))
             self.add_item(_ShopBuyButton(row=2))
         elif self.category == "rings":
             self.add_item(_ShopRingSelect(row=0))
