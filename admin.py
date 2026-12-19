@@ -3107,9 +3107,99 @@ BUILD_FONT_STYLES = {
         "ch_prefix": "｜",
         "transform": "upper",
     },
+    "aetherbot": {
+        "name": "ΛΞTHERBØT Official (Luxury RPG)",
+        "emoji": "⚡",
+        "desc": "「⚡」𝗜𝗡𝗙𝗢 ✦ & 「-🔥-」│𝗽𝗮𝗶𝗿-𝘀𝘁𝗿𝗲𝗮𝗸 (Tema Resmi Bot)",
+        "cat_prefix": "「⚡」",
+        "cat_suffix": " ✦",
+        "ch_leading": "「-",
+        "ch_prefix": "-」│",
+        "transform": "bold_serif",
+    },
 }
 
 SERVER_BUILD_TEMPLATES = {
+    "aetherbot": {
+        "name": "ΛΞTHERBØT Official Hub",
+        "emoji": "⚡",
+        "desc": "7 kategori, 31 channel: Ekonomi, Saham, Mancing, Boss, Streak, Clan, Couple & Leaderboard.",
+        "categories": [
+            {
+                "name": "{SERVER} INFO",
+                "readonly": True,
+                "channels": [
+                    ("text", "👋", "welcome"),
+                    ("text", "📜", "rules"),
+                    ("text", "📢", "announcements"),
+                    ("text", "🆕", "server-updates"),
+                    ("text", "🎭", "ambil-role"),
+                    ("text", "📘", "panduan-bot"),
+                ],
+            },
+            {
+                "name": "KOMUNITAS",
+                "readonly": False,
+                "channels": [
+                    ("text", "💬", "general-chat"),
+                    ("text", "📸", "sharing-foto"),
+                    ("text", "😂", "meme-santuy"),
+                    ("text", "💡", "saran-fitur"),
+                    ("text", "🤖", "bot-commands"),
+                ],
+            },
+            {
+                "name": "AETH ECONOMY",
+                "readonly": False,
+                "channels": [
+                    ("text", "💰", "bank-kerja"),
+                    ("text", "📈", "trading-saham"),
+                    ("text", "🤝", "pasar-barter"),
+                    ("text", "🛒", "toko-item"),
+                    ("text", "🏛️", "museum-ikan"),
+                ],
+            },
+            {
+                "name": "MINIGAME & EVENT",
+                "readonly": False,
+                "channels": [
+                    ("text", "🎣", "mancing-ikan"),
+                    ("text", "👹", "event-boss"),
+                    ("text", "⚔️", "duel-arena"),
+                    ("text", "🎰", "kasino-mini"),
+                    ("text", "🎉", "giveaway-drop"),
+                ],
+            },
+            {
+                "name": "SOSIAL & COUPLE",
+                "readonly": False,
+                "channels": [
+                    ("text", "🔥", "pair-streak"),
+                    ("text", "💑", "nikah-couple"),
+                    ("text", "🛡️", "clan-hq"),
+                    ("text", "💌", "confess-area"),
+                ],
+            },
+            {
+                "name": "LEADERBOARD",
+                "readonly": True,
+                "channels": [
+                    ("text", "👑", "hall-of-fame"),
+                    ("text", "🏆", "top-voice-cash"),
+                    ("text", "🔥", "top-streak-clan"),
+                ],
+            },
+            {
+                "name": "VOICE LOUNGE",
+                "readonly": False,
+                "channels": [
+                    ("voice", "🔊", "Lobby Voice"),
+                    ("voice", "🎮", "Mabar Voice"),
+                    ("voice", "🌙", "Chill & AFK"),
+                ],
+            },
+        ],
+    },
     "gaming": {
         "name": "Gaming & Esports Hub",
         "emoji": "🎮",
