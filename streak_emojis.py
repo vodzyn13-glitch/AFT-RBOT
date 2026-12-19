@@ -2500,8 +2500,21 @@ def render_stock_market_gif(
     market_rows: list[dict],
     history_by_sym: dict[str, list[dict]],
     focus_sym: str = "AETH",
+    trade_flow_by_sym: dict[str, dict] | None = None,
+    layout_mode: str = "desktop",
 ) -> io.BytesIO:
-    """Render Pro TradingView-style animated candlestick terminal GIF (S/R, MA5, Area Fill, Sentiment Bar, Auto-Fit)."""
+    """Render Pro Financial Trading Terminal animated GIF via modular stock_terminal_engine."""
+    try:
+        from stock_terminal_engine import render_stock_terminal_gif
+        return render_stock_terminal_gif(
+            market_rows,
+            history_by_sym,
+            focus_sym=focus_sym,
+            trade_flow_by_sym=trade_flow_by_sym,
+            layout_mode=layout_mode,
+        )
+    except Exception:
+        pass
     W, H = 880, 496
     bg = (9, 13, 24)
     card_bg = (15, 22, 38)
