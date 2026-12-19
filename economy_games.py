@@ -2284,7 +2284,7 @@ class MarryRingSelect(discord.ui.Select):
             options.append(discord.SelectOption(
                 label=f"{r['name']} ({format_cash(r['price'])})",
                 value=k,
-                description=f"{r['shape']} • +{r['daily_work_pct']}% Daily/Work",
+                description=f"{r['art']} • +{r['daily_work_pct']}% Daily/Work"[:100],
                 emoji=get_ring_display_emoji(k),
                 default=(k == selected_key),
             ))
@@ -2395,7 +2395,23 @@ def _build_ring_catalog_embed(ring_key: str) -> discord.Embed:
         f"{'▶ ' if k == ring_key else ''}{get_ring_display_emoji(k)} **{MARRIAGE_RINGS[k]['name']}** (`{k}`) — {format_cash(MARRIAGE_RINGS[k]['price'])}"
         for k in MARRIAGE_RING_ORDER
     ]
-    embed.add_field(name="Daftar Semua Tier Cincin", value="\n".join(summary_lines), inline=False)
+    _chunks = []
+    _cur = []
+    _cur_len = 0
+    for _ln in summary_lines:
+        _add = len(_ln) + (1 if _cur else 0)
+        if _cur and _cur_len + _add > 950:
+            _chunks.append("\n".join(_cur))
+            _cur = [_ln]
+            _cur_len = len(_ln)
+        else:
+            _cur.append(_ln)
+            _cur_len += _add
+    if _cur:
+        _chunks.append("\n".join(_cur))
+    for _i, _val in enumerate(_chunks, 1):
+        _fname = "Daftar Semua Tier Cincin" if len(_chunks) == 1 else f"Daftar Tier Cincin ({_i}/{len(_chunks)})"
+        embed.add_field(name=_fname, value=_val, inline=False)
     return embed
 
 
@@ -2430,8 +2446,6 @@ class RingCatalogView(discord.ui.View):
 @bot.command(name="rings", aliases=["cincin"])
 async def rings_command(ctx):
     """Lihat katalog cincin pernikahan (10.000 - 150.000.000) beserta bentuk & efek spesialnya."""
-    from streak_emojis import sync_streak_application_emojis
-    await sync_streak_application_emojis(bot)
     default_key = "silver"
     embed = _build_ring_catalog_embed(default_key)
     view = RingCatalogView(default_key)
@@ -2449,8 +2463,6 @@ async def marry_command(ctx, pasangan: discord.Member, kode_cincin: str = None):
     """Lamar member lain dengan pilihan cincin (10.000 - 150.000.000 AETH Cash)."""
     if ctx.guild is None:
         return
-    from streak_emojis import sync_streak_application_emojis
-    await sync_streak_application_emojis(bot)
     if is_dev_private(ctx.author, pasangan):
         return await send_dev_private_notice(ctx)
     if pasangan.bot or pasangan.id == ctx.author.id:
@@ -2496,8 +2508,6 @@ async def upgrade_ring_command(ctx, kode_cincin: str):
     """Upgrade cincin pernikahanmu ke tier lebih tinggi dengan membayar selisih harga."""
     if ctx.guild is None:
         return
-    from streak_emojis import sync_streak_application_emojis
-    await sync_streak_application_emojis(bot)
     new_key = kode_cincin.lower().strip()
     if new_key not in MARRIAGE_RINGS:
         valid_codes = ", ".join(f"`{k}`" for k in MARRIAGE_RING_ORDER[1:])
@@ -4541,7 +4551,17 @@ async def fish_rod(ctx, target_rod: str = None):
                 f"{'▶ ' if k == selected_key else ''}{get_fish_rod_emoji(k, FISH_RODS[k]['emoji'])} **{FISH_RODS[k]['name']}** (`{k}`) — {'Milikmu' if i <= cur_idx else format_cash(FISH_RODS[k]['price'])}"
                 for i, k in enumerate(FISH_ROD_ORDER)
             ]
-            e.add_field(name="Daftar Tier Joran", value="\n".join(summary), inline=False)
+            _rchunks, _rcur, _rlen = [], [], 0
+            for _rl in summary:
+                _ra = len(_rl) + (1 if _rcur else 0)
+                if _rcur and _rlen + _ra > 950:
+                    _rchunks.append("\n".join(_rcur)); _rcur = [_rl]; _rlen = len(_rl)
+                else:
+                    _rcur.append(_rl); _rlen += _ra
+            if _rcur:
+                _rchunks.append("\n".join(_rcur))
+            for _ri, _rv in enumerate(_rchunks, 1):
+                e.add_field(name=("Daftar Tier Joran" if len(_rchunks) == 1 else f"Daftar Tier Joran ({_ri}/{len(_rchunks)})"), value=_rv, inline=False)
             return e
 
         class _RodCatalogButton(discord.ui.Button):
@@ -7797,148 +7817,14 @@ async def spawn_pirate_raid_dev(ctx):
 
 
 # =========================================
-# TOKO SPESIAL & FLASH SALE (!toko / !shopx)
+# ALIAS !toko -> !shop TAB ✨ SPESIAL
 # =========================================
-
-def _get_daily_flash_sale() -> dict:
-    import hashlib
-    today = _now_wib().strftime("%Y-%m-%d")
-    d = hashlib.sha256(f"aether_fs_{today}".encode()).digest()[0] % 2
-    if d == 0:
-        return {"key": f"flash_{today}", "name": "2× Umpan Mythic (Diskon 25%)", "price": 28000, "bait": ("bait_mythic", 2), "repair": False}
-    return {"key": f"flash_{today}", "name": "Repair Full + 2× Umpan Neon", "price": 18000, "bait": ("bait_neon", 2), "repair": True}
-
-
-class TokoSpesialView(discord.ui.View):
-    def __init__(self, owner_id: int):
-        super().__init__(timeout=120)
-        self.owner_id = owner_id
-
-    async def _buy(self, interaction: discord.Interaction, item_key: str):
-        if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("ℹ️ Ketik `!toko` sendiri untuk berbelanja.", ephemeral=True)
-        uid = str(interaction.user.id)
-        now_dt = now_utc()
-        now_iso = now_dt.isoformat()
-        gid = str(interaction.guild.id) if interaction.guild else None
-        fs = _get_daily_flash_sale()
-
-        prices = {
-            "lucky_potion": (25000, "🍀 Ramuan Keberuntungan (30m)"),
-            "boss_elixir": (40000, "🧪 Elixir Raid (+20% DMG, 30m)"),
-            "rod_shield": (20000, "🛡️ Asuransi Joran (+20 Tarikan)"),
-            "flash": (fs["price"], f"⚡ Flash Sale: {fs['name']}"),
-            "starter_pack": (15000, "🎁 Starter Pack Pemula"),
-            "frame_sultan": (2000000, "👑 Frame Profil Sultan"),
-        }
-        cost, label = prices[item_key]
-
-        async with get_user_lock(interaction.user.id):
-            with get_db_immediate() as db:
-                # Cek pembelian sekali seumur hidup / harian
-                if item_key in ("starter_pack", "frame_sultan"):
-                    ex = db.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = ? AND qty > 0", (uid, item_key)).fetchone()
-                    if ex:
-                        return await interaction.response.send_message(f"ℹ️ **{label}** sudah pernah kamu miliki/beli!", ephemeral=True)
-                elif item_key == "flash":
-                    ex = db.execute("SELECT 1 FROM shop_extra_items WHERE user_id = ? AND item_key = ?", (uid, fs["key"])).fetchone()
-                    if ex:
-                        return await interaction.response.send_message("ℹ️ Flash Sale hari ini sudah kamu beli! Tunggu rotasi besok.", ephemeral=True)
-
-                _ensure_econ_account_tx(db, uid, now_iso)
-                acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
-                if int(acc["wallet"]) < cost:
-                    return await interaction.response.send_message(f"💸 Wallet tidak cukup! Butuh **{format_cash(cost)}**.", ephemeral=True)
-
-                db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (cost, now_iso, uid))
-                na = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
-                _log_econ_tx(db, uid, "shop_extra", -cost, int(na["wallet"]), int(na["bank"]), f"Beli {label}", guild_id=gid, timestamp=now_iso)
-
-                if item_key in ("lucky_potion", "boss_elixir"):
-                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
-                    db.execute(
-                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, ?, ?)
-                        ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
-                        (uid, item_key, until_iso, now_iso),
-                    )
-                elif item_key == "rod_shield":
-                    db.execute(
-                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'rod_shield', 20, NULL, ?)
-                        ON CONFLICT(user_id, item_key) DO UPDATE SET qty=shop_extra_items.qty+20, updated_at=excluded.updated_at""",
-                        (uid, now_iso),
-                    )
-                elif item_key == "flash":
-                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, NULL, ?)", (uid, fs["key"], now_iso))
-                    bk, bn = fs["bait"]
-                    db.execute(
-                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, ?, ?, ?)
-                        ON CONFLICT(user_id) DO UPDATE SET bait_key=excluded.bait_key, bait_uses=CASE WHEN fish_shop_buffs.bait_key=excluded.bait_key THEN fish_shop_buffs.bait_uses+excluded.bait_uses ELSE excluded.bait_uses END, updated_at=excluded.updated_at""",
-                        (uid, bk, bn, now_iso),
-                    )
-                    if fs["repair"]:
-                        prof = _get_or_create_fish_profile(db, uid, now_iso)
-                        rk = prof["rod_key"] if prof["rod_key"] in FISH_RODS else "basic"
-                        db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (int(FISH_RODS[rk]["max_durability"]), now_iso, uid))
-                elif item_key == "starter_pack":
-                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'starter_pack', 1, NULL, ?)", (uid, now_iso))
-                    db.execute(
-                        """INSERT INTO fish_shop_buffs (user_id, bait_key, bait_uses, updated_at) VALUES (?, 'bait_neon', 10, ?)
-                        ON CONFLICT(user_id) DO UPDATE SET bait_key='bait_neon', bait_uses=CASE WHEN fish_shop_buffs.bait_key='bait_neon' THEN fish_shop_buffs.bait_uses+10 ELSE 10 END, updated_at=excluded.updated_at""",
-                        (uid, now_iso),
-                    )
-                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
-                    db.execute(
-                        """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'lucky_potion', 1, ?, ?)
-                        ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
-                        (uid, until_iso, now_iso),
-                    )
-                elif item_key == "frame_sultan":
-                    db.execute("INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'frame_sultan', 1, NULL, ?)", (uid, now_iso))
-
-        await interaction.response.send_message(
-            f"✅ **BERHASIL MEMBELI {label}!** (`-{format_cash(cost)}` • Sisa Wallet: **{format_cash(int(na['wallet']))}**)",
-            ephemeral=True,
-        )
-
-    @discord.ui.button(label="Ramuan Lucky (25K)", emoji="🍀", style=discord.ButtonStyle.success, row=0)
-    async def b_lucky(self, i: discord.Interaction, b: discord.ui.Button):
-        await self._buy(i, "lucky_potion")
-
-    @discord.ui.button(label="Elixir Raid (40K)", emoji="🧪", style=discord.ButtonStyle.danger, row=0)
-    async def b_elixir(self, i: discord.Interaction, b: discord.ui.Button):
-        await self._buy(i, "boss_elixir")
-
-    @discord.ui.button(label="Asuransi Joran (20K)", emoji="🛡️", style=discord.ButtonStyle.primary, row=0)
-    async def b_shield(self, i: discord.Interaction, b: discord.ui.Button):
-        await self._buy(i, "rod_shield")
-
-    @discord.ui.button(label="Flash Sale", emoji="⚡", style=discord.ButtonStyle.primary, row=1)
-    async def b_flash(self, i: discord.Interaction, b: discord.ui.Button):
-        await self._buy(i, "flash")
-
-    @discord.ui.button(label="Starter Pack (15K)", emoji="🎁", style=discord.ButtonStyle.success, row=1)
-    async def b_starter(self, i: discord.Interaction, b: discord.ui.Button):
-        await self._buy(i, "starter_pack")
-
-    @discord.ui.button(label="Frame Sultan (2M)", emoji="👑", style=discord.ButtonStyle.secondary, row=1)
-    async def b_sultan(self, i: discord.Interaction, b: discord.ui.Button):
-        await self._buy(i, "frame_sultan")
-
 
 @bot.command(name="toko", aliases=["shopx", "tokospesial", "flashsale"])
 async def toko_spesial_command(ctx):
-    """Buka Toko Spesial (Booster, Asuransi Joran, Flash Sale Harian & Kosmetik Sultan)."""
-    fs = _get_daily_flash_sale()
-    desc = (
-        "Klik tombol di bawah untuk langsung membeli:\n\n"
-        "**🧪 Booster & Perlindungan**\n"
-        "• 🍀 **Ramuan Keberuntungan** (`25.000 AETH`) — +20% peluang Rare/Epic/Mythic (30m)\n"
-        "• 🧪 **Elixir Raid** (`40.000 AETH`) — +20% DMG World Boss & Bajak Laut (30m)\n"
-        "• 🛡️ **Asuransi Joran** (`20.000 AETH`) — 20 tarikan bebas rusak durability\n\n"
-        "**⚡ Flash Sale Harian (Maks 1×/hari)**\n"
-        f"• **{fs['name']}** — **`{format_cash(fs['price'])}`**\n\n"
-        "**🎁 Bundle & Kosmetik Prestige**\n"
-        "• 🎁 **Starter Pack** (`15.000 AETH`, 1×/akun) — 10× Umpan Neon + Ramuan Lucky\n"
-        "• 👑 **Frame Profil Sultan** (`2.000.000 AETH`, permanen) — Badge eksklusif Sultan"
-    )
-    await ctx.send(embed=make_econ_embed("🏪 TOKO SPESIAL & FLASH SALE", desc, color=0xF59E0B), view=TokoSpesialView(ctx.author.id))
+    """Langsung membuka !shop pada tab ✨ Spesial & Flash Sale."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
+    embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="special")
+    view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="special")
+    await ctx.send(embed=embed, view=view)
