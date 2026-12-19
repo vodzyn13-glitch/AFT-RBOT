@@ -4599,3 +4599,82 @@ async def spawnfish_command(ctx, *, raw_args: str = ""):
     except Exception as exc:
         logger.exception("spawnfish_command failed: %s", exc)
         await ctx.send(f"❌ Error `!spawnfish`: `{type(exc).__name__}: {exc}`")
+
+
+
+@bot.command(name="guardstatus", aliases=["aetherguard", "ramguard", "resmon"])
+async def guardstatus_command(ctx):
+    """[ADMIN/DEV] Monitoring ringan ΛΞTHERBØT AETHER GUARD (RAM, CPU, queue, cache, tasks)."""
+    is_dev = int(ctx.author.id) == int(OWNER_USER_ID)
+    is_adm = bool(getattr(ctx.author, "guild_permissions", None) and ctx.author.guild_permissions.administrator)
+    if not (is_dev or is_adm):
+        return await ctx.send("❌ Perintah ini khusus Developer / Administrator server.")
+
+    try:
+        from aether_guard import get_resource_snapshot
+        snap = get_resource_snapshot()
+    except Exception as exc:
+        return await ctx.send(f"❌ AETHER GUARD tidak tersedia: `{type(exc).__name__}: {exc}`")
+
+    status = snap["status"]
+    if status == "CRITICAL":
+        color, badge = 0xEF4444, "🔴 CRITICAL (Near OOM)"
+    elif status == "WARNING":
+        color, badge = 0xF59E0B, "🟡 WARNING (High RAM)"
+    else:
+        color, badge = 0x10B981, "🟢 HEALTHY"
+
+    up_s = int(snap["uptime_s"])
+    h, rem = divmod(up_s, 3600)
+    m, s = divmod(rem, 60)
+    uptime_str = f"{h}j {m}m {s}d" if h else (f"{m}m {s}d" if m else f"{s}d")
+
+    hits = snap["cache_hits"]
+    misses = snap["cache_misses"]
+    total_c = hits + misses
+    hit_pct = (hits / total_c * 100.0) if total_c > 0 else 0.0
+
+    ram_pct = (snap["ram_mb"] / snap["ram_limit_mb"] * 100.0) if snap["ram_limit_mb"] > 0 else 0.0
+    embed = discord.Embed(
+        title="🛡️ ΛΞTHERBØT AETHER GUARD",
+        description=f"Status: **{badge}** • Uptime: `{uptime_str}`",
+        color=color,
+    )
+    embed.add_field(
+        name="🧠 Memory (FadeHost 256 MB)",
+        value=(
+            f"Current RSS: **{snap['ram_mb']:.1f} MB** (`{ram_pct:.1f}%`)\n"
+            f"Peak (VmHWM): **{snap['peak_ram_mb']:.1f} MB**\n"
+            f"Limit: `{snap['ram_limit_mb']:.0f} MB`"
+        ),
+        inline=True,
+    )
+    embed.add_field(
+        name="⚙️ CPU & Tasks",
+        value=(
+            f"CPU Time: **{snap['cpu_time_s']:.2f}s**\n"
+            f"Load (1m): `{snap['load_1m']:.2f}`\n"
+            f"Active Tasks: **{snap['active_tasks']}**"
+        ),
+        inline=True,
+    )
+    embed.add_field(
+        name="🎨 Render Queue (Sem=1)",
+        value=(
+            f"Active: **{snap['queue_active']}** | Waiting: **{snap['queue_waiting']}/{snap['queue_max_wait']}**\n"
+            f"Total Rendered: `{snap['queue_total']}`\n"
+            f"Rejected (Full): `{snap['queue_rejected']}`"
+        ),
+        inline=True,
+    )
+    embed.add_field(
+        name="💾 Smart Image Cache",
+        value=(
+            f"Entries: **{snap['cache_entries']}/{snap['cache_max_entries']}**\n"
+            f"Bytes: **{snap['cache_mb']:.2f} MB** / `12.00 MB`\n"
+            f"Hit Rate: **{hit_pct:.1f}%** (`{hits}` hit / `{misses}` miss)"
+        ),
+        inline=True,
+    )
+    embed.set_footer(text="ΛΞTHERBØT AETHER GUARD • Adaptive Resource Protection System")
+    await ctx.send(embed=embed)

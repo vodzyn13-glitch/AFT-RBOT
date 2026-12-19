@@ -696,11 +696,15 @@ def render_sultan_profile_gif(
     frames.clear()
     _TEMPLATE_CACHE.clear()
     _FRAME_MASK_CACHE.clear()
-    import gc as _gc; _gc.collect()
     try:
-        import ctypes as _ct
-        _ct.CDLL("libc.so.6").malloc_trim(0)
+        from aether_guard import trim_memory as _ag_trim
+        _ag_trim()
     except Exception:
-        pass
+        import gc as _gc; _gc.collect()
+        try:
+            import ctypes as _ct
+            _ct.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            pass
     buf.seek(0)
     return buf

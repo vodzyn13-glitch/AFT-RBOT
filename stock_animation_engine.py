@@ -313,5 +313,11 @@ def encode_animated_terminal_gif(
         optimize=True,
         disposal=2,
     )
+    frames.clear()
+    try:
+        from aether_guard import trim_memory as _ag_trim
+        _ag_trim()
+    except Exception:
+        pass
     buf.seek(0)
     return buf

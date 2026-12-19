@@ -1277,8 +1277,7 @@ async def build_streak_card_file(
         av2_bytes = await user2.display_avatar.with_size(256).read()
     except Exception:
         pass
-    buf = await asyncio.to_thread(
-        render_streak_card_gif_sync,
+    _render_args = (
         user1.display_name,
         user2.display_name,
         av1_bytes,
@@ -1294,6 +1293,25 @@ async def build_streak_card_file(
         cash2,
         is_frozen,
     )
+    try:
+        from aether_guard import hash_bytes, make_cache_key, run_guarded_render
+        _ck = make_cache_key(
+            "streak_card",
+            f"{user1.id}_{user2.id}",
+            {
+                "n1": user1.display_name, "n2": user2.display_name,
+                "av1": hash_bytes(av1_bytes), "av2": hash_bytes(av2_bytes),
+                "c": count, "t": tier_name, "r": relation_label,
+                "cr": created_str, "ix": interactions,
+                "l1": lv1, "l2": lv2, "m1": cash1, "m2": cash2,
+                "fr": bool(is_frozen),
+            },
+        )
+        buf = await run_guarded_render(render_streak_card_gif_sync, *_render_args, cache_key=_ck, ttl=180.0)
+    except ImportError:
+        buf = await asyncio.to_thread(render_streak_card_gif_sync, *_render_args)
+    if buf is None:
+        return None
     return discord.File(buf, filename="streak_card.gif")
 
 
@@ -2377,7 +2395,34 @@ async def build_universal_podium_file(
                 accent_rgb, highest_text, highest_label, your_rank_text, your_rank_label,
             )
 
-    buf = await asyncio.to_thread(_render_best)
+    try:
+        from aether_guard import hash_bytes, make_cache_key, run_guarded_render
+        _p_sig = [
+            (
+                e.get("name1"), e.get("name2"), e.get("val_text"), e.get("meta"),
+                e.get("color"), hash_bytes(e.get("av1")), hash_bytes(e.get("av2")),
+            )
+            for e in podium_entries
+        ]
+        _l_sig = [
+            (e.get("rank"), e.get("label"), e.get("meta"), e.get("val_text"), e.get("color"))
+            for e in list_entries
+        ]
+        _ck = make_cache_key(
+            f"podium_{mode}",
+            guild.id if guild else "global",
+            {
+                "title": title, "sub": subtitle, "accent": accent_rgb,
+                "p": _p_sig, "l": _l_sig,
+                "hi": highest_text, "hl": highest_label,
+                "yr": your_rank_text, "yl": your_rank_label,
+            },
+        )
+        buf = await run_guarded_render(_render_best, cache_key=_ck, ttl=120.0)
+    except ImportError:
+        buf = await asyncio.to_thread(_render_best)
+    if buf is None:
+        return None
     return discord.File(buf, filename=filename)
 
 
@@ -3270,6 +3315,12 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
         duration=120,
         loop=0,
     )
+    frames.clear()
+    try:
+        from aether_guard import trim_memory as _ag_trim
+        _ag_trim()
+    except Exception:
+        pass
     buf.seek(0)
     return buf
 

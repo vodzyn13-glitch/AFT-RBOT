@@ -3107,6 +3107,57 @@ def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AE
     return embed, file
 
 
+async def build_stock_market_payload_async(guild: discord.Guild = None, focus_sym: str = "AETH", layout_mode: str = "desktop"):
+    """Async Aether Guard wrapper for Stock Terminal GIF (cached 45s, Semaphore(1) queue)."""
+    from streak_emojis import render_stock_market_gif
+
+    def _fetch():
+        rows, hist_by_sym, alert_ch_id = fetch_stock_market_data(guild)
+        flow_by_sym = _fetch_stock_trade_flow_24h([r["symbol"] for r in rows])
+        embed = build_stock_market_embed(guild, focus_sym=focus_sym, rows=rows, alert_ch_id=alert_ch_id)
+        return rows, hist_by_sym, flow_by_sym, embed
+
+    rows, hist_by_sym, flow_by_sym, embed = await asyncio.to_thread(_fetch)
+    try:
+        from aether_guard import make_cache_key, run_guarded_render
+        _rows_sig = [
+            (
+                r.get("symbol"), r.get("name"), r.get("sector"),
+                r.get("current_price"), r.get("prev_price"), r.get("open_price"),
+                r.get("last_price"), r.get("change_pct"),
+            )
+            for r in rows
+        ]
+        _hist_sig = {
+            str(sym): hist_by_sym.get(sym, [])
+            for sym in sorted(hist_by_sym.keys())
+        }
+        _ck = make_cache_key(
+            f"stock_{layout_mode}",
+            focus_sym,
+            {"r": _rows_sig, "h": _hist_sig, "f": flow_by_sym},
+        )
+        gif_buf = await run_guarded_render(
+            render_stock_market_gif,
+            rows, hist_by_sym,
+            cache_key=_ck,
+            ttl=45.0,
+            focus_sym=focus_sym,
+            trade_flow_by_sym=flow_by_sym,
+            layout_mode=layout_mode,
+        )
+    except ImportError:
+        gif_buf = await asyncio.to_thread(
+            render_stock_market_gif,
+            rows, hist_by_sym,
+            focus_sym=focus_sym,
+            trade_flow_by_sym=flow_by_sym,
+            layout_mode=layout_mode,
+        )
+    file = discord.File(gif_buf, filename="stock_market.gif")
+    return embed, file
+
+
 def _build_portfolio_embed(user: discord.abc.User, page: int = 0, per_page: int = 3) -> tuple[discord.Embed, int]:
     from streak_emojis import get_stock_trend_emoji
 
@@ -3226,10 +3277,16 @@ class _StockTickerButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         view: StockMarketView = self.view
+        await interaction.response.defer()
         view.focus_sym = self.sym
         view._sync_ticker_styles()
-        embed, file = await asyncio.to_thread(build_stock_market_payload, interaction.guild, self.sym, view.layout_mode)
-        await interaction.response.edit_message(embed=embed, attachments=[file], view=view)
+        try:
+            embed, file = await build_stock_market_payload_async(interaction.guild, self.sym, view.layout_mode)
+        except Exception as _q_err:
+            if type(_q_err).__name__ in ("RenderQueueFullError", "RenderQueueTimeoutError"):
+                return await interaction.followup.send(str(_q_err), ephemeral=True)
+            raise
+        await interaction.edit_original_response(embed=embed, attachments=[file], view=view)
 
 
 class StockMarketView(discord.ui.View):
@@ -3258,15 +3315,27 @@ class StockMarketView(discord.ui.View):
 
     @discord.ui.button(label="Mode HP", style=discord.ButtonStyle.secondary, emoji="📱", row=1)
     async def mode_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
         self.layout_mode = "desktop" if self.layout_mode == "mobile" else "mobile"
         self._sync_mode_button()
-        embed, file = await asyncio.to_thread(build_stock_market_payload, interaction.guild, self.focus_sym, self.layout_mode)
-        await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
+        try:
+            embed, file = await build_stock_market_payload_async(interaction.guild, self.focus_sym, self.layout_mode)
+        except Exception as _q_err:
+            if type(_q_err).__name__ in ("RenderQueueFullError", "RenderQueueTimeoutError"):
+                return await interaction.followup.send(str(_q_err), ephemeral=True)
+            raise
+        await interaction.edit_original_response(embed=embed, attachments=[file], view=self)
 
     @discord.ui.button(label="Refresh Harga", style=discord.ButtonStyle.success, emoji="🔄", row=1)
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        embed, file = await asyncio.to_thread(build_stock_market_payload, interaction.guild, self.focus_sym, self.layout_mode)
-        await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
+        await interaction.response.defer()
+        try:
+            embed, file = await build_stock_market_payload_async(interaction.guild, self.focus_sym, self.layout_mode)
+        except Exception as _q_err:
+            if type(_q_err).__name__ in ("RenderQueueFullError", "RenderQueueTimeoutError"):
+                return await interaction.followup.send(str(_q_err), ephemeral=True)
+            raise
+        await interaction.edit_original_response(embed=embed, attachments=[file], view=self)
 
     @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼", row=1)
     async def portfolio_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -3289,7 +3358,12 @@ class StockMarketView(discord.ui.View):
 @bot.group(name="stock", aliases=["saham", "stocks"], invoke_without_command=True)
 async def stock_group(ctx):
     """Lihat bursa saham dinamis AETH Stock Market."""
-    embed, file = await asyncio.to_thread(build_stock_market_payload, ctx.guild, "AETH")
+    try:
+        embed, file = await build_stock_market_payload_async(ctx.guild, "AETH")
+    except Exception as _q_err:
+        if type(_q_err).__name__ in ("RenderQueueFullError", "RenderQueueTimeoutError"):
+            return await ctx.send(str(_q_err))
+        raise
     await ctx.send(embed=embed, file=file, view=StockMarketView(focus_sym="AETH"))
 
 
@@ -4494,7 +4568,13 @@ async def stock_testalert(ctx):
     )
     embed = make_econ_embed(headline, desc, color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER)
     embed.set_image(url="attachment://stock_market.gif")
-    gif_buf = await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
+    try:
+        from aether_guard import RenderQueueFullError, run_guarded_render
+        gif_buf = await run_guarded_render(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
+    except RenderQueueFullError as _q_err:
+        return await ctx.send(str(_q_err))
+    except ImportError:
+        gif_buf = await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
     try:
         await ch.send(embed=embed, file=discord.File(gif_buf, filename="stock_market.gif"))
     except Exception as err:

@@ -1,0 +1,320 @@
+"""ΛΞTHERBØT AETHER GUARD — Adaptive Resource Protection System.
+
+Designed specifically for low-memory environments (FadeHost 256 MB RAM):
+1. Smart Render Queue: `asyncio.Semaphore(1)` + bounded waiting queue (`MAX_QUEUE_WAIT = 5`).
+   Never blocks the Discord event loop and always releases locks safely.
+2. Smart Image Render Cache: bounded TTL byte cache (`max_entries=12`, `max_total_bytes=12 MB`,
+   default `TTL=180s`). Stores ONLY final compressed GIF/PNG bytes (never Pillow objects).
+3. Throttled Selective Memory Cleanup: `gc.collect()` + optional Linux `malloc_trim(0)`
+   with safe fallback (throttled so concurrent bursts don't thrash GC).
+4. Lightweight Developer Resource Monitor: RAM (`VmRSS`), Peak RAM (`VmHWM`), CPU time,
+   active asyncio tasks, render queue status, cache hit/miss stats, uptime & warning levels.
+"""
+from __future__ import annotations
+
+import asyncio
+import collections
+import ctypes
+import gc
+import hashlib
+import io
+import json
+import os
+import resource
+import threading
+import time
+from typing import Any, Callable
+
+# Tuneable limits for 256 MB FadeHost Free tier
+RAM_LIMIT_MB = 256.0
+RAM_WARN_MB = 190.0
+RAM_CRIT_MB = 225.0
+
+MAX_QUEUE_WAIT = 5
+QUEUE_WAIT_TIMEOUT = 25.0                 # max seconds a queued render may wait for Semaphore(1)
+CACHE_MAX_ENTRIES = 12
+CACHE_MAX_TOTAL_BYTES = 12 * 1024 * 1024  # 12 MB total compressed bytes cap
+CACHE_DEFAULT_TTL = 180.0                 # 3 minutes
+TRIM_MIN_INTERVAL = 2.0                   # throttle gc/malloc_trim bursts
+
+_START_TIME = time.monotonic()
+_TRIM_LOCK = threading.Lock()
+_LAST_TRIM_TS = 0.0
+
+# Guarded render queue state (lazily bound to running event loop)
+_SEM_BY_LOOP: dict[int, asyncio.Semaphore] = {}
+_QUEUE_STATE_LOCK = threading.Lock()
+_ACTIVE_RENDERS = 0
+_WAITING_RENDERS = 0
+_TOTAL_RENDERS = 0
+_TOTAL_REJECTED = 0
+
+# Bounded OrderedDict LRU + TTL byte cache
+_CACHE_LOCK = threading.Lock()
+_RENDER_CACHE: collections.OrderedDict[str, tuple[float, bytes]] = collections.OrderedDict()
+_CACHE_BYTES = 0
+_CACHE_HITS = 0
+_CACHE_MISSES = 0
+
+
+class RenderQueueFullError(RuntimeError):
+    """Raised when more than MAX_QUEUE_WAIT heavy render requests are already waiting."""
+
+
+class RenderQueueTimeoutError(RenderQueueFullError):
+    """Raised when a queued render exceeds QUEUE_WAIT_TIMEOUT while waiting for Semaphore(1)."""
+
+
+def hash_bytes(data: bytes | None) -> str:
+    """Return stable 16-hex SHA-256 content hash for bytes (empty string if None/empty)."""
+    if not data:
+        return ""
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _get_loop_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    lid = id(loop)
+    sem = _SEM_BY_LOOP.get(lid)
+    if sem is None:
+        if len(_SEM_BY_LOOP) > 4:
+            _SEM_BY_LOOP.clear()
+        sem = asyncio.Semaphore(1)
+        _SEM_BY_LOOP[lid] = sem
+    return sem
+
+
+def make_cache_key(card_type: str, user_id: int | str, payload: Any) -> str:
+    """Build deterministic short cache key from card type, user id, and serialized data."""
+    try:
+        raw = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
+    except Exception:
+        raw = repr(payload)
+    digest = hashlib.blake2b(raw.encode("utf-8", errors="ignore"), digest_size=12).hexdigest()
+    return f"{card_type}:{user_id}:{digest}"
+
+
+def _evict_expired_locked(now: float) -> None:
+    global _CACHE_BYTES
+    expired = [k for k, (exp, _) in _RENDER_CACHE.items() if exp <= now]
+    for k in expired:
+        _, b = _RENDER_CACHE.pop(k)
+        _CACHE_BYTES = max(0, _CACHE_BYTES - len(b))
+
+
+def cache_get(key: str) -> bytes | None:
+    global _CACHE_HITS, _CACHE_MISSES
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        _evict_expired_locked(now)
+        entry = _RENDER_CACHE.get(key)
+        if entry is None:
+            _CACHE_MISSES += 1
+            return None
+        _CACHE_HITS += 1
+        _RENDER_CACHE.move_to_end(key)
+        return entry[1]
+
+
+def cache_put(key: str, data: bytes, ttl: float = CACHE_DEFAULT_TTL) -> None:
+    global _CACHE_BYTES
+    if not data or len(data) > (CACHE_MAX_TOTAL_BYTES // 2):
+        return
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        _evict_expired_locked(now)
+        if key in _RENDER_CACHE:
+            _, old = _RENDER_CACHE.pop(key)
+            _CACHE_BYTES = max(0, _CACHE_BYTES - len(old))
+        while _RENDER_CACHE and (
+            len(_RENDER_CACHE) >= CACHE_MAX_ENTRIES
+            or _CACHE_BYTES + len(data) > CACHE_MAX_TOTAL_BYTES
+        ):
+            _, oldest = _RENDER_CACHE.popitem(last=False)
+            _CACHE_BYTES = max(0, _CACHE_BYTES - len(oldest))
+        _RENDER_CACHE[key] = (now + max(10.0, float(ttl)), data)
+        _CACHE_BYTES += len(data)
+
+
+def cache_clear() -> None:
+    global _CACHE_BYTES
+    with _CACHE_LOCK:
+        _RENDER_CACHE.clear()
+        _CACHE_BYTES = 0
+
+
+def trim_memory(force: bool = False) -> bool:
+    """Selectively run `gc.collect()` + best-effort Linux `malloc_trim(0)` (throttled)."""
+    global _LAST_TRIM_TS
+    now = time.monotonic()
+    with _TRIM_LOCK:
+        if not force and (now - _LAST_TRIM_TS) < TRIM_MIN_INTERVAL:
+            return False
+        _LAST_TRIM_TS = now
+    try:
+        gc.collect()
+    except Exception:
+        pass
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        libc.malloc_trim(0)
+    except Exception:
+        pass
+    return True
+
+
+def _extract_bytes(result: Any) -> bytes | None:
+    if result is None:
+        return None
+    if isinstance(result, (bytes, bytearray)):
+        return bytes(result)
+    if isinstance(result, io.BytesIO):
+        return result.getvalue()
+    return None
+
+
+async def run_guarded_render(
+    render_fn: Callable,
+    *args: Any,
+    cache_key: str | None = None,
+    ttl: float = CACHE_DEFAULT_TTL,
+    wait_timeout: float = QUEUE_WAIT_TIMEOUT,
+    **kwargs: Any,
+) -> io.BytesIO | None:
+    """Run a heavy Pillow/GIF render through Smart Cache + Semaphore(1) bounded queue.
+
+    Returns a fresh `io.BytesIO` buffer (or `None` if `render_fn` returns `None`).
+    Raises `RenderQueueFullError` if more than `MAX_QUEUE_WAIT` renders are waiting.
+    """
+    global _ACTIVE_RENDERS, _WAITING_RENDERS, _TOTAL_RENDERS, _TOTAL_REJECTED
+
+    if cache_key:
+        hit = cache_get(cache_key)
+        if hit is not None:
+            out = io.BytesIO(hit)
+            out.seek(0)
+            return out
+
+    with _QUEUE_STATE_LOCK:
+        if _WAITING_RENDERS >= MAX_QUEUE_WAIT:
+            _TOTAL_REJECTED += 1
+            raise RenderQueueFullError(
+                f"⏳ Antrean render sedang penuh ({_WAITING_RENDERS}/{MAX_QUEUE_WAIT} menunggu). Coba lagi beberapa detik lagi!"
+            )
+        _WAITING_RENDERS += 1
+
+    sem = _get_loop_semaphore()
+    acquired = False
+    try:
+        try:
+            await asyncio.wait_for(sem.acquire(), timeout=max(0.01, float(wait_timeout)))
+            acquired = True
+        except asyncio.TimeoutError:
+            with _QUEUE_STATE_LOCK:
+                _TOTAL_REJECTED += 1
+            raise RenderQueueTimeoutError(
+                f"⏳ Waktu tunggu antrean render habis ({wait_timeout:.1f}d). Coba lagi beberapa saat!"
+            ) from None
+        with _QUEUE_STATE_LOCK:
+            _WAITING_RENDERS = max(0, _WAITING_RENDERS - 1)
+            _ACTIVE_RENDERS += 1
+            _TOTAL_RENDERS += 1
+        try:
+            res = await asyncio.to_thread(render_fn, *args, **kwargs)
+            raw = _extract_bytes(res)
+            if raw is None:
+                return None
+            if cache_key:
+                cache_put(cache_key, raw, ttl=ttl)
+            out = io.BytesIO(raw)
+            out.seek(0)
+            return out
+        finally:
+            with _QUEUE_STATE_LOCK:
+                _ACTIVE_RENDERS = max(0, _ACTIVE_RENDERS - 1)
+            trim_memory()
+    finally:
+        if acquired:
+            sem.release()
+        else:
+            with _QUEUE_STATE_LOCK:
+                _WAITING_RENDERS = max(0, _WAITING_RENDERS - 1)
+
+
+def get_ram_mb() -> tuple[float, float]:
+    """Return (current_rss_mb, peak_rss_mb) using `/proc/self/status` with rusage fallback."""
+    cur_mb = 0.0
+    peak_mb = 0.0
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    cur_mb = int(line.split()[1]) / 1024.0
+                elif line.startswith("VmHWM:"):
+                    peak_mb = int(line.split()[1]) / 1024.0
+    except Exception:
+        pass
+    if peak_mb <= 0.0:
+        peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    if cur_mb <= 0.0:
+        cur_mb = peak_mb
+    return cur_mb, peak_mb
+
+
+def get_resource_snapshot() -> dict[str, Any]:
+    """Return lightweight monitoring snapshot for Developer Console / `!guardstatus`."""
+    cur_mb, peak_mb = get_ram_mb()
+    try:
+        cpu_s = time.process_time()
+    except Exception:
+        cpu_s = 0.0
+    try:
+        load_1m = os.getloadavg()[0]
+    except Exception:
+        load_1m = 0.0
+    try:
+        tasks_cnt = len(asyncio.all_tasks())
+    except RuntimeError:
+        tasks_cnt = 0
+
+    with _CACHE_LOCK:
+        _evict_expired_locked(time.monotonic())
+        c_entries = len(_RENDER_CACHE)
+        c_bytes = _CACHE_BYTES
+        c_hits = _CACHE_HITS
+        c_misses = _CACHE_MISSES
+
+    with _QUEUE_STATE_LOCK:
+        q_active = _ACTIVE_RENDERS
+        q_wait = _WAITING_RENDERS
+        q_total = _TOTAL_RENDERS
+        q_rej = _TOTAL_REJECTED
+
+    if cur_mb >= RAM_CRIT_MB:
+        status = "CRITICAL"
+    elif cur_mb >= RAM_WARN_MB:
+        status = "WARNING"
+    else:
+        status = "HEALTHY"
+
+    uptime_s = max(0, int(time.monotonic() - _START_TIME))
+    return {
+        "ram_mb": round(cur_mb, 1),
+        "peak_ram_mb": round(peak_mb, 1),
+        "ram_limit_mb": RAM_LIMIT_MB,
+        "cpu_time_s": round(cpu_s, 2),
+        "load_1m": round(load_1m, 2),
+        "active_tasks": tasks_cnt,
+        "queue_active": q_active,
+        "queue_waiting": q_wait,
+        "queue_max_wait": MAX_QUEUE_WAIT,
+        "queue_total": q_total,
+        "queue_rejected": q_rej,
+        "cache_entries": c_entries,
+        "cache_max_entries": CACHE_MAX_ENTRIES,
+        "cache_mb": round(c_bytes / 1024 / 1024, 2),
+        "cache_hits": c_hits,
+        "cache_misses": c_misses,
+        "uptime_s": uptime_s,
+        "status": status,
+    }

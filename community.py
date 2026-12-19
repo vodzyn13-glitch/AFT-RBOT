@@ -179,7 +179,7 @@ async def profile(ctx, member: discord.Member = None):
             av_bytes = await member.display_avatar.replace(size=256).read()
         except Exception:
             av_bytes = None
-        card_buf = await asyncio.to_thread(render_profile_card_gif,
+        _prof_kwargs = dict(
             display_name=member.display_name,
             level=level,
             progress_pct=progress_pct,
@@ -195,8 +195,31 @@ async def profile(ctx, member: discord.Member = None):
             joined_str=joined_str,
             is_sultan=has_sultan_frame,
         )
-        card_file = discord.File(card_buf, filename="profile_card.gif")
-        embed.set_image(url="attachment://profile_card.gif")
+        try:
+            from aether_guard import RenderQueueFullError, hash_bytes, make_cache_key, run_guarded_render
+            _p_ck = make_cache_key(
+                "profile_sultan" if has_sultan_frame else "profile",
+                member.id,
+                {
+                    "n": member.display_name, "lv": level, "pct": round(float(progress_pct or 0.0), 1),
+                    "vc": format_time(total), "cash": format_cash(total_cash),
+                    "t": clean_title, "pt": partner_display, "fl": fish_lvl,
+                    "av": hash_bytes(av_bytes), "srv": ctx.guild.name,
+                    "bio": bio_text, "st": status_str, "jn": joined_str,
+                    "sul": bool(has_sultan_frame),
+                },
+            )
+            card_buf = await run_guarded_render(render_profile_card_gif, cache_key=_p_ck, ttl=180.0, **_prof_kwargs)
+        except RenderQueueFullError as _q_err:
+            await ctx.send(str(_q_err))
+            return
+        except ImportError:
+            card_buf = await asyncio.to_thread(render_profile_card_gif, **_prof_kwargs)
+        if card_buf is not None:
+            card_file = discord.File(card_buf, filename="profile_card.gif")
+            embed.set_image(url="attachment://profile_card.gif")
+        else:
+            embed.set_thumbnail(url=member.display_avatar.url)
     except Exception:
         embed.set_thumbnail(url=member.display_avatar.url)
 
