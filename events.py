@@ -860,7 +860,23 @@ async def process_stock_market():
                 color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER,
             )
             embed.set_image(url="attachment://stock_market.gif")
-            gif_bytes = (await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)).getvalue()
+            try:
+                from aether_guard import RenderQueueFullError, run_guarded_render
+            except ImportError:
+                _fb_buf = await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
+                if _fb_buf is None:
+                    continue
+                gif_bytes = _fb_buf.getvalue()
+                _fb_buf.close()
+            else:
+                try:
+                    _ag_buf = await run_guarded_render(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
+                except RenderQueueFullError:
+                    continue
+                if _ag_buf is None:
+                    continue
+                gif_bytes = _ag_buf.getvalue()
+                _ag_buf.close()
 
             for gid, ch_id in target_channels.items():
                 await asyncio.sleep(0)
