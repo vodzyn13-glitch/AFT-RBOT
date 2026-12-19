@@ -610,6 +610,13 @@ def init_database():
             updated_at TEXT NOT NULL
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS guild_event_channels (
+            guild_id TEXT PRIMARY KEY,
+            boss_channel_id TEXT,
+            trade_channel_id TEXT,
+            updated_at TEXT NOT NULL
+        )""")
+
         # Channel Style Backups table
         db.execute("""CREATE TABLE IF NOT EXISTS channel_style_backups (
             guild_id TEXT NOT NULL,
