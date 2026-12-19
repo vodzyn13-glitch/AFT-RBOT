@@ -266,7 +266,7 @@ def _get_graded_template(tier_key: str, is_frozen: bool) -> Image.Image | None:
         frost = frost.filter(ImageFilter.GaussianBlur(14))
         graded.alpha_composite(frost)
 
-    if len(_TEMPLATE_CACHE) > 20:
+    if len(_TEMPLATE_CACHE) >= 1:
         _TEMPLATE_CACHE.clear()
     _TEMPLATE_CACHE[ck] = graded
     return graded
@@ -936,5 +936,7 @@ def render_luxury_streak_card_gif_sync(
         loop=0,
         optimize=True,
     )
+    frames.clear()
+    import gc as _gc; _gc.collect()
     buf.seek(0)
     return buf
