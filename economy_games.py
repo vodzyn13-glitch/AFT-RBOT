@@ -3002,7 +3002,7 @@ def fetch_stock_market_data(guild: discord.Guild = None):
         for r in rows:
             sym = r["symbol"]
             hrows = db.execute(
-                "SELECT price, activity_score, recorded_at FROM stock_history WHERE symbol = ? ORDER BY id DESC LIMIT 20",
+                "SELECT price, activity_score, recorded_at FROM stock_history WHERE symbol = ? ORDER BY id DESC LIMIT 144",
                 (sym,)
             ).fetchall()
             hist_by_sym[sym] = [dict(h) for h in reversed(hrows)]
@@ -3047,7 +3047,7 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
 
     notif_line = f"<#{alert_ch_id}>" if alert_ch_id else "Belum diset (`!stock channel #ch`)"
     embed = make_econ_embed(
-        f"📈 AETH STOCK EXCHANGE • CHART: {focus_sym}",
+        f"📈 ΛΞTHERBØT STOCK EXCHANGE • CHART: {focus_sym}",
         (
             "\n".join(ticker_lines)
             + "\n\n**Trade:** `!trade buy <KODE> <jml>` • `!trade sell <KODE> <jml|all>`\n"
@@ -3059,12 +3059,49 @@ def build_stock_market_embed(guild: discord.Guild = None, focus_sym: str = "AETH
     embed.set_footer(text="ΛΞTHERBØT • Live Candlestick + MA5 • Update tiap 10 menit")
     return embed
 
-def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AETH"):
+def _fetch_stock_trade_flow_24h(symbols: list[str]) -> dict[str, dict]:
+    """Ambil jumlah transaksi beli/jual riil 24 jam terakhir dari economy_transactions (tanpa ubah schema)."""
+    flow: dict[str, dict] = {}
+    if not symbols:
+        return flow
+    try:
+        cutoff = (now_utc() - timedelta(hours=24)).isoformat()
+        with get_db() as db:
+            for sym in symbols:
+                pat = f"% {sym} @%"
+                tx_rows = db.execute(
+                    """SELECT tx_type, COUNT(*) AS cnt, COALESCE(SUM(ABS(amount)), 0) AS vol
+                    FROM economy_transactions
+                    WHERE created_at >= ? AND tx_type IN ('stock_buy', 'stock_sell') AND description LIKE ?
+                    GROUP BY tx_type""",
+                    (cutoff, pat),
+                ).fetchall()
+                b_cnt = s_cnt = b_vol = s_vol = 0
+                for tr in tx_rows:
+                    if tr["tx_type"] == "stock_buy":
+                        b_cnt = int(tr["cnt"] or 0)
+                        b_vol = int(tr["vol"] or 0)
+                    elif tr["tx_type"] == "stock_sell":
+                        s_cnt = int(tr["cnt"] or 0)
+                        s_vol = int(tr["vol"] or 0)
+                flow[sym] = {
+                    "buy_count": b_cnt,
+                    "sell_count": s_cnt,
+                    "buy_volume": b_vol,
+                    "sell_volume": s_vol,
+                }
+    except Exception:
+        return {}
+    return flow
+
+
+def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AETH", layout_mode: str = "desktop"):
     from streak_emojis import render_stock_market_gif
 
     rows, hist_by_sym, alert_ch_id = fetch_stock_market_data(guild)
+    flow_by_sym = _fetch_stock_trade_flow_24h([r["symbol"] for r in rows])
     embed = build_stock_market_embed(guild, focus_sym=focus_sym, rows=rows, alert_ch_id=alert_ch_id)
-    gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=focus_sym)
+    gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=focus_sym, trade_flow_by_sym=flow_by_sym, layout_mode=layout_mode)
     file = discord.File(gif_buf, filename="stock_market.gif")
     return embed, file
 
@@ -3190,27 +3227,44 @@ class _StockTickerButton(discord.ui.Button):
         view: StockMarketView = self.view
         view.focus_sym = self.sym
         view._sync_ticker_styles()
-        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.sym)
+        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.sym, layout_mode=view.layout_mode)
         await interaction.response.edit_message(embed=embed, attachments=[file], view=view)
 
 
 class StockMarketView(discord.ui.View):
-    def __init__(self, focus_sym: str = "AETH"):
+    def __init__(self, focus_sym: str = "AETH", layout_mode: str = "desktop"):
         super().__init__(timeout=180)
         self.focus_sym = focus_sym
+        self.layout_mode = "mobile" if str(layout_mode).lower() == "mobile" else "desktop"
         self._ticker_buttons: list[_StockTickerButton] = []
         for sym, meta in STOCK_DEFS.items():
             btn = _StockTickerButton(sym, meta.get("emoji", "📊"), active=(sym == focus_sym))
             self._ticker_buttons.append(btn)
             self.add_item(btn)
+        self._sync_mode_button()
 
     def _sync_ticker_styles(self):
         for btn in self._ticker_buttons:
             btn.style = discord.ButtonStyle.primary if btn.sym == self.focus_sym else discord.ButtonStyle.secondary
 
+    def _sync_mode_button(self):
+        if self.layout_mode == "mobile":
+            self.mode_btn.label = "Mode PC"
+            self.mode_btn.emoji = "🖥️"
+        else:
+            self.mode_btn.label = "Mode HP"
+            self.mode_btn.emoji = "📱"
+
+    @discord.ui.button(label="Mode HP", style=discord.ButtonStyle.secondary, emoji="📱", row=1)
+    async def mode_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.layout_mode = "desktop" if self.layout_mode == "mobile" else "mobile"
+        self._sync_mode_button()
+        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.focus_sym, layout_mode=self.layout_mode)
+        await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
+
     @discord.ui.button(label="Refresh Harga", style=discord.ButtonStyle.success, emoji="🔄", row=1)
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.focus_sym)
+        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.focus_sym, layout_mode=self.layout_mode)
         await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
 
     @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼", row=1)
