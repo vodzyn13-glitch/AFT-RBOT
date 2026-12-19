@@ -5527,15 +5527,18 @@ async def lelang_command(ctx, ikan: str = None, harga_awal: str = None, durasi_m
             db.execute("DELETE FROM fish_inventory WHERE user_id = ? AND fish_key = ?", (uid, fkey))
         else:
             db.execute("UPDATE fish_inventory SET qty = ?, updated_at = ? WHERE user_id = ? AND fish_key = ?", (rem, now_iso, uid, fkey))
+        _t_ch = _pick_trade_channel(ctx.guild) or ctx.channel
         cur = db.execute(
             """INSERT INTO fish_auctions (guild_id, channel_id, seller_id, fish_key, start_price, current_bid, ends_at, status, created_at)
                VALUES (?, ?, ?, ?, ?, 0, ?, 'active', ?)""",
-            (str(ctx.guild.id), str(ctx.channel.id), uid, fkey, start_p, ends_iso, now_iso),
+            (str(ctx.guild.id), str(_t_ch.id), uid, fkey, start_p, ends_iso, now_iso),
         )
         aid = cur.lastrowid
         auc_row = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (aid,)).fetchone()
 
-    msg = await ctx.send(embed=_build_auction_embed(auc_row), view=AuctionView(aid))
+    msg = await _t_ch.send(embed=_build_auction_embed(auc_row), view=AuctionView(aid))
+    if _t_ch.id != ctx.channel.id:
+        await ctx.send(f"🔨 Lelang dibuka di {_t_ch.mention}: {msg.jump_url}")
     with get_db_immediate() as db:
         db.execute("UPDATE fish_auctions SET message_id = ? WHERE id = ?", (str(msg.id), aid))
 
@@ -6059,7 +6062,10 @@ async def barter_command(ctx, member: discord.Member = None):
         ),
         color=ECON_COLOR_PRIMARY,
     )
-    await ctx.send(content=member.mention, embed=emb, view=TradeRequestView(ctx.guild.id, ctx.author, member))
+    _t_ch = _pick_trade_channel(ctx.guild) or ctx.channel
+    _t_msg = await _t_ch.send(content=member.mention, embed=emb, view=TradeRequestView(ctx.guild.id, ctx.author, member))
+    if _t_ch.id != ctx.channel.id:
+        await ctx.send(f"⚖️ Permintaan trade dikirim ke {_t_ch.mention}: {_t_msg.jump_url}")
 
 
 
@@ -6444,17 +6450,45 @@ class BossRaidView(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(boss), view=self)
 
 
-def _pick_boss_channel(guild: discord.Guild):
-    """Pilih channel pengumuman boss di server (prioritas update_channel / general / text pertama)."""
+def _get_event_channel_id(guild_id: int, col: str) -> int | None:
+    if col not in ("boss_channel_id", "trade_channel_id"):
+        return None
     try:
         with get_db() as db:
-            row = db.execute("SELECT update_channel_id FROM guild_settings WHERE guild_id = ?", (str(guild.id),)).fetchone()
-            if row and row["update_channel_id"]:
-                ch = guild.get_channel(int(row["update_channel_id"]))
-                if isinstance(ch, discord.TextChannel) and ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
-                    return ch
+            row = db.execute(
+                f"SELECT {col} FROM guild_event_channels WHERE guild_id = ?",
+                (str(guild_id),),
+            ).fetchone()
+            if row and row[col]:
+                return int(row[col])
     except Exception:
         pass
+    return None
+
+
+def _set_event_channel_id(guild_id: int, col: str, channel_id: int | None):
+    if col not in ("boss_channel_id", "trade_channel_id"):
+        raise ValueError("Invalid event channel column")
+    now_iso = now_utc().isoformat()
+    val = str(int(channel_id)) if channel_id is not None else None
+    with get_db_immediate() as db:
+        db.execute(
+            f"""INSERT INTO guild_event_channels (guild_id, {col}, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    {col} = excluded.{col},
+                    updated_at = excluded.updated_at""",
+            (str(guild_id), val, now_iso),
+        )
+
+
+def _pick_boss_channel(guild: discord.Guild):
+    """Pilih channel pengumuman boss/raid/golden hour di server (prioritas boss_channel_id)."""
+    cfg_id = _get_event_channel_id(guild.id, "boss_channel_id")
+    if cfg_id:
+        ch = guild.get_channel(cfg_id)
+        if isinstance(ch, discord.TextChannel) and ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
+            return ch
     for pref in ("boss", "world-boss", "event", "pengumuman", "announcement", "general", "chat"):
         for ch in guild.text_channels:
             if pref in ch.name.lower() and ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
@@ -6463,6 +6497,88 @@ def _pick_boss_channel(guild: discord.Guild):
         if ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
             return ch
     return None
+
+
+def _pick_trade_channel(guild: discord.Guild):
+    """Pilih channel notifikasi barter/lelang jika sudah diatur admin."""
+    cfg_id = _get_event_channel_id(guild.id, "trade_channel_id")
+    if cfg_id:
+        ch = guild.get_channel(cfg_id)
+        if isinstance(ch, discord.TextChannel) and ch.permissions_for(guild.me).send_messages and ch.permissions_for(guild.me).embed_links:
+            return ch
+    return None
+
+
+@bot.command(name="setbosschannel", aliases=["setboss", "bosschannel", "bossch"])
+@commands.guild_only()
+@commands.has_permissions(manage_guild=True)
+async def set_boss_channel_cmd(ctx, target: str = None):
+    """Atur channel notifikasi World Boss, Invasi Bajak Laut & Golden Hour."""
+    if target is None:
+        cid = _get_event_channel_id(ctx.guild.id, "boss_channel_id")
+        ch = ctx.guild.get_channel(cid) if cid else None
+        status = ch.mention if ch else "Otomatis (belum diatur)"
+        return await ctx.send(embed=make_econ_embed(
+            "👹 Channel Notifikasi Boss & Event",
+            f"Saat ini: **{status}**\n\n"
+            "• Set ke channel ini: `!setbosschannel here`\n"
+            "• Set ke channel lain: `!setbosschannel #nama-channel`\n"
+            "• Reset ke otomatis: `!setbosschannel off`\n"
+            "*(Berlaku untuk World Boss, Invasi Bajak Laut & Golden Hour.)*",
+            color=ECON_COLOR_PRIMARY,
+        ))
+    low = target.strip().lower()
+    if low in ("off", "reset", "none", "auto", "hapus"):
+        _set_event_channel_id(ctx.guild.id, "boss_channel_id", None)
+        return await ctx.send("✅ Channel notifikasi **Boss / Raid / Golden Hour** direset ke mode **otomatis**.")
+    if low in ("here", "sini", "ini"):
+        ch = ctx.channel
+    else:
+        raw_id = target.strip().strip("<#>").strip()
+        ch = ctx.guild.get_channel(int(raw_id)) if raw_id.isdigit() else None
+    if not isinstance(ch, discord.TextChannel):
+        return await send_econ_error(ctx, "Channel teks tidak ditemukan. Contoh: `!setbosschannel #boss` atau `!setbosschannel here`.")
+    perms = ch.permissions_for(ctx.guild.me)
+    if not (perms.send_messages and perms.embed_links):
+        return await send_econ_error(ctx, f"Bot belum punya izin **Send Messages** & **Embed Links** di {ch.mention}.")
+    _set_event_channel_id(ctx.guild.id, "boss_channel_id", ch.id)
+    return await ctx.send(f"✅ Notifikasi **World Boss, Invasi Bajak Laut & Golden Hour** sekarang diarahkan ke {ch.mention}!")
+
+
+@bot.command(name="settradechannel", aliases=["settrade", "tradechannel", "tradech", "setbarterchannel"])
+@commands.guild_only()
+@commands.has_permissions(manage_guild=True)
+async def set_trade_channel_cmd(ctx, target: str = None):
+    """Atur channel penempatan notifikasi !barter & !lelang."""
+    if target is None:
+        cid = _get_event_channel_id(ctx.guild.id, "trade_channel_id")
+        ch = ctx.guild.get_channel(cid) if cid else None
+        status = ch.mention if ch else "Sesuai channel command (belum diatur)"
+        return await ctx.send(embed=make_econ_embed(
+            "🤝 Channel Notifikasi Trade & Lelang",
+            f"Saat ini: **{status}**\n\n"
+            "• Set ke channel ini: `!settradechannel here`\n"
+            "• Set ke channel lain: `!settradechannel #nama-channel`\n"
+            "• Reset ke bebas: `!settradechannel off`\n"
+            "*(Jika diatur, permintaan `!barter` & `!lelang` otomatis dikirim ke channel tersebut.)*",
+            color=ECON_COLOR_PRIMARY,
+        ))
+    low = target.strip().lower()
+    if low in ("off", "reset", "none", "auto", "hapus"):
+        _set_event_channel_id(ctx.guild.id, "trade_channel_id", None)
+        return await ctx.send("✅ Channel notifikasi **Trade & Lelang** direset (dikirim di channel tempat command dipakai).")
+    if low in ("here", "sini", "ini"):
+        ch = ctx.channel
+    else:
+        raw_id = target.strip().strip("<#>").strip()
+        ch = ctx.guild.get_channel(int(raw_id)) if raw_id.isdigit() else None
+    if not isinstance(ch, discord.TextChannel):
+        return await send_econ_error(ctx, "Channel teks tidak ditemukan. Contoh: `!settradechannel #trade` atau `!settradechannel here`.")
+    perms = ch.permissions_for(ctx.guild.me)
+    if not (perms.send_messages and perms.embed_links):
+        return await send_econ_error(ctx, f"Bot belum punya izin **Send Messages** & **Embed Links** di {ch.mention}.")
+    _set_event_channel_id(ctx.guild.id, "trade_channel_id", ch.id)
+    return await ctx.send(f"✅ Notifikasi **Trade (`!barter`) & Lelang (`!lelang`)** sekarang diarahkan ke {ch.mention}!")
 
 
 @tasks.loop(seconds=30)
