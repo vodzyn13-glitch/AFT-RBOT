@@ -294,6 +294,12 @@ FISH_SPECIES_EMOJI_SPECS = {
     "thunder_ray": {"emoji_name": "aether_sp_ray", "fallback": "🐟"},
     "amethyst_octo": {"emoji_name": "aether_sp_octo", "fallback": "🐙"},
     "neon_seahorse": {"emoji_name": "aether_sp_neon_seahorse", "fallback": "🪸"},
+    "sapphire_marlin": {"emoji_name": "aether_sp_sapphire_marlin", "fallback": "🗡️"},
+    "obsidian_barracuda": {"emoji_name": "aether_sp_obsidian_barracuda", "fallback": "🔪"},
+    "cobalt_manta": {"emoji_name": "aether_sp_cobalt_manta", "fallback": "🪽"},
+    "opal_nautilus": {"emoji_name": "aether_sp_opal_nautilus", "fallback": "🐚"},
+    "crimson_swordfish": {"emoji_name": "aether_sp_crimson_swordfish", "fallback": "⚔️"},
+    "aurora_jelly": {"emoji_name": "aether_sp_aurora_jelly", "fallback": "🪼"},
     # Epic
     "star_whale": {"emoji_name": "aether_sp_whale", "fallback": "🐋"},
     "lava_angler": {"emoji_name": "aether_sp_angler", "fallback": "🏮"},
@@ -301,6 +307,12 @@ FISH_SPECIES_EMOJI_SPECS = {
     "sea_dragon": {"emoji_name": "aether_sp_dragon", "fallback": "🐉"},
     "crimson_hydra": {"emoji_name": "aether_sp_hydra", "fallback": "🐍"},
     "storm_kraken": {"emoji_name": "aether_sp_storm_kraken", "fallback": "⛈️"},
+    "void_ray": {"emoji_name": "aether_sp_void_ray", "fallback": "🦇"},
+    "phantom_shark": {"emoji_name": "aether_sp_phantom_shark", "fallback": "👻"},
+    "prism_leviathan": {"emoji_name": "aether_sp_prism_leviathan", "fallback": "🌈"},
+    "emerald_basilisk": {"emoji_name": "aether_sp_emerald_basilisk", "fallback": "🦎"},
+    "solar_angler": {"emoji_name": "aether_sp_solar_angler", "fallback": "🌞"},
+    "glacial_wyrm": {"emoji_name": "aether_sp_glacial_wyrm", "fallback": "❄️"},
     # Mythic
     "poseidon_crown": {"emoji_name": "aether_sp_crown", "fallback": "👑"},
     "abyss_leviathan": {"emoji_name": "aether_sp_leviathan", "fallback": "🌊"},
@@ -339,9 +351,12 @@ FISH_SPECIES_EMOJI_SPECS = {
     "eternity_dragon": {"emoji_name": "aether_sp_eternity_drag", "fallback": "🐉"},
     "omega_leviathan": {"emoji_name": "aether_sp_omega_lev", "fallback": "⚡"},
     "origin_aether_god": {"emoji_name": "aether_sp_origin_god", "fallback": "👑"},
-    # Secret (3)
+    # Secret (6)
     "glitch_phantom_koi": {"emoji_name": "aether_sp_glitch_koi", "fallback": "❓"},
+    "null_leviathan": {"emoji_name": "aether_sp_null_lev", "fallback": "🌀"},
     "eclipse_void_monarch": {"emoji_name": "aether_sp_void_monarch", "fallback": "🌑"},
+    "singularity_phoenix": {"emoji_name": "aether_sp_sing_phoenix", "fallback": "♾️"},
+    "paradox_eternal_koi": {"emoji_name": "aether_sp_paradox_koi", "fallback": "🎭"},
     "zero_aether_sovereign": {"emoji_name": "aether_sp_zero_sov", "fallback": "🕳️"},
 }
 
