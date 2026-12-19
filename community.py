@@ -863,7 +863,17 @@ async def levelreward(ctx):
             role = ctx.guild.get_role(int(r["role_id"]))
             role_txt = role.mention if role else f"`Role tidak ditemukan ({r['role_id']})`"
             role_lines.append(f"• **Level {r['level']}** → {role_txt}")
-        embed.add_field(name="🏅 Auto-Role Server Ini", value="\n".join(role_lines), inline=False)
+        _achunks, _acur, _alen = [], [], 0
+        for _al in role_lines:
+            _aa = len(_al) + (1 if _acur else 0)
+            if _acur and _alen + _aa > 950:
+                _achunks.append("\n".join(_acur)); _acur = [_al]; _alen = len(_al)
+            else:
+                _acur.append(_al); _alen += _aa
+        if _acur:
+            _achunks.append("\n".join(_acur))
+        for _ai, _av in enumerate(_achunks, 1):
+            embed.add_field(name=("🏅 Auto-Role Server Ini" if len(_achunks) == 1 else f"🏅 Auto-Role Server Ini ({_ai}/{len(_achunks)})"), value=_av, inline=False)
     else:
         embed.add_field(
             name="🏅 Auto-Role Server Ini",
