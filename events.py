@@ -860,7 +860,7 @@ async def process_stock_market():
                 color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER,
             )
             embed.set_image(url="attachment://stock_market.gif")
-            gif_bytes = render_stock_market_gif(rows, hist_by_sym, focus_sym=sym).getvalue()
+            gif_bytes = (await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)).getvalue()
 
             for gid, ch_id in target_channels.items():
                 await asyncio.sleep(0)
