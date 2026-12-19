@@ -2333,6 +2333,14 @@ async def build_universal_podium_file(
                     "meta": item["meta"],
                     "color": item.get("color", accent_rgb),
                 })
+            elif mode == "clan":
+                podium_entries.append({
+                    "name1": str(item.get("label") or f"Clan #{idx}"),
+                    "av1": None,
+                    "val_text": item["val_text"],
+                    "meta": item["meta"],
+                    "color": item.get("color", accent_rgb),
+                })
             else:
                 n1, av1 = await _read_user_av(item["uid"])
                 podium_entries.append({
@@ -2351,19 +2359,25 @@ async def build_universal_podium_file(
                 "color": item.get("color", accent_rgb),
             })
 
-    buf = await asyncio.to_thread(
-        render_universal_podium_gif_sync,
-        title,
-        subtitle,
-        mode,
-        podium_entries,
-        list_entries,
-        accent_rgb,
-        highest_text,
-        highest_label,
-        your_rank_text,
-        your_rank_label,
-    )
+    def _render_best():
+        try:
+            from leaderboard_podium_luxury import render_legendary_podium_gif_sync
+            return render_legendary_podium_gif_sync(
+                mode=mode,
+                podium_entries=podium_entries,
+                highest_text=highest_text,
+                highest_label=highest_label,
+                your_rank_text=your_rank_text,
+                your_rank_label=your_rank_label,
+            )
+        except Exception as _lux_err:
+            print(f"[LUXURY PODIUM FALLBACK] {_lux_err}")
+            return render_universal_podium_gif_sync(
+                title, subtitle, mode, podium_entries, list_entries,
+                accent_rgb, highest_text, highest_label, your_rank_text, your_rank_label,
+            )
+
+    buf = await asyncio.to_thread(_render_best)
     return discord.File(buf, filename=filename)
 
 
