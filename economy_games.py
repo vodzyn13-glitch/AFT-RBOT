@@ -3227,7 +3227,7 @@ class _StockTickerButton(discord.ui.Button):
         view: StockMarketView = self.view
         view.focus_sym = self.sym
         view._sync_ticker_styles()
-        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.sym, layout_mode=view.layout_mode)
+        embed, file = await asyncio.to_thread(build_stock_market_payload, interaction.guild, self.sym, view.layout_mode)
         await interaction.response.edit_message(embed=embed, attachments=[file], view=view)
 
 
@@ -3259,12 +3259,12 @@ class StockMarketView(discord.ui.View):
     async def mode_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.layout_mode = "desktop" if self.layout_mode == "mobile" else "mobile"
         self._sync_mode_button()
-        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.focus_sym, layout_mode=self.layout_mode)
+        embed, file = await asyncio.to_thread(build_stock_market_payload, interaction.guild, self.focus_sym, self.layout_mode)
         await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
 
     @discord.ui.button(label="Refresh Harga", style=discord.ButtonStyle.success, emoji="🔄", row=1)
     async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        embed, file = build_stock_market_payload(interaction.guild, focus_sym=self.focus_sym, layout_mode=self.layout_mode)
+        embed, file = await asyncio.to_thread(build_stock_market_payload, interaction.guild, self.focus_sym, self.layout_mode)
         await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
 
     @discord.ui.button(label="Portofolio Saya", style=discord.ButtonStyle.secondary, emoji="💼", row=1)
@@ -3288,7 +3288,7 @@ class StockMarketView(discord.ui.View):
 @bot.group(name="stock", aliases=["saham", "stocks"], invoke_without_command=True)
 async def stock_group(ctx):
     """Lihat bursa saham dinamis AETH Stock Market."""
-    embed, file = build_stock_market_payload(ctx.guild, focus_sym="AETH")
+    embed, file = await asyncio.to_thread(build_stock_market_payload, ctx.guild, "AETH")
     await ctx.send(embed=embed, file=file, view=StockMarketView(focus_sym="AETH"))
 
 
@@ -4233,7 +4233,8 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     if catch["rarity"] in ("rare", "epic", "mythic", "legendary", "divine", "transcendent", "primordial", "secret"):
         try:
             from streak_emojis import render_fish_catch_card_png
-            card_buf = render_fish_catch_card_png(
+            card_buf = await asyncio.to_thread(
+                render_fish_catch_card_png,
                 angler_name=user.display_name,
                 fish_name=catch["name"],
                 rarity=catch["rarity"],
@@ -4492,7 +4493,7 @@ async def stock_testalert(ctx):
     )
     embed = make_econ_embed(headline, desc, color=ECON_COLOR_ACCENT if is_up else ECON_COLOR_DANGER)
     embed.set_image(url="attachment://stock_market.gif")
-    gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=sym)
+    gif_buf = await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
     try:
         await ch.send(embed=embed, file=discord.File(gif_buf, filename="stock_market.gif"))
     except Exception as err:
