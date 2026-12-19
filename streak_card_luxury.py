@@ -938,5 +938,10 @@ def render_luxury_streak_card_gif_sync(
     )
     frames.clear()
     import gc as _gc; _gc.collect()
+    try:
+        import ctypes as _ct
+        _ct.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
     buf.seek(0)
     return buf
