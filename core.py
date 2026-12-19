@@ -4450,14 +4450,15 @@ class _ShopFishRodSelect(discord.ui.Select):
             ),
             color=ECON_COLOR_GOLD,
         )
+        await interaction.response.defer(ephemeral=True)
         confirm_view = _ShopRodConfirmView(interaction.user.id, rk, can_buy=can_buy, catalog_view=self.view)
         rod_buf = await asyncio.to_thread(generate_single_rod_png, rk, cur_rk)
         if rod_buf is not None:
             rfile = discord.File(rod_buf, filename="rod_detail.png")
             embed.set_image(url="attachment://rod_detail.png")
-            await interaction.response.send_message(embed=embed, file=rfile, view=confirm_view, ephemeral=True)
+            await interaction.followup.send(embed=embed, file=rfile, view=confirm_view, ephemeral=True)
         else:
-            await interaction.response.send_message(embed=embed, view=confirm_view, ephemeral=True)
+            await interaction.followup.send(embed=embed, view=confirm_view, ephemeral=True)
 
 
 class _ShopSellFishButton(discord.ui.Button):
@@ -4597,13 +4598,14 @@ class _ShopRingSelect(discord.ui.Select):
             ),
             color=ECON_COLOR_GOLD,
         )
-        ring_buf = generate_single_ring_png(r_key)
+        await interaction.response.defer(ephemeral=True)
+        ring_buf = await asyncio.to_thread(generate_single_ring_png, r_key)
         if ring_buf is not None:
             rfile = discord.File(ring_buf, filename="ring_detail.png")
             embed.set_image(url="attachment://ring_detail.png")
-            await interaction.response.send_message(embed=embed, file=rfile, ephemeral=True)
+            await interaction.followup.send(embed=embed, file=rfile, ephemeral=True)
         else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 SHOP_CATEGORY_ORDER = ["boosters", "rings", "atm_themes", "fish", "fish_rods", "fish_bag", "fish_prices", "special"]
@@ -4622,18 +4624,19 @@ class _ShopPageNavButton(discord.ui.Button):
         self.direction = direction
 
     async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer()
         view: ShopCatalogView = self.view
         cur_idx = SHOP_CATEGORY_ORDER.index(view.category) if view.category in SHOP_CATEGORY_ORDER else 0
         next_idx = (cur_idx + self.direction) % len(SHOP_CATEGORY_ORDER)
         view.category = SHOP_CATEGORY_ORDER[next_idx]
         view._rebuild_components()
         embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=view.category)
-        sfile = build_shop_category_attachment(interaction.user.id, view.category)
+        sfile = await asyncio.to_thread(build_shop_category_attachment, interaction.user.id, view.category)
         if sfile is not None:
             embed.set_image(url=f"attachment://{sfile.filename}")
-            await interaction.response.edit_message(embed=embed, attachments=[sfile], view=view)
+            await interaction.edit_original_response(embed=embed, attachments=[sfile], view=view)
         else:
-            await interaction.response.edit_message(embed=embed, attachments=[], view=view)
+            await interaction.edit_original_response(embed=embed, attachments=[], view=view)
 
 
 class _ShopCategoryButton(discord.ui.Button):
@@ -4647,16 +4650,17 @@ class _ShopCategoryButton(discord.ui.Button):
         self.cat_key = cat_key
 
     async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer()
         view: ShopCatalogView = self.view
         view.category = self.cat_key
         view._rebuild_components()
         embed = build_shop_catalog_embed(interaction.guild, interaction.user, category=self.cat_key)
-        sfile = build_shop_category_attachment(interaction.user.id, self.cat_key)
+        sfile = await asyncio.to_thread(build_shop_category_attachment, interaction.user.id, self.cat_key)
         if sfile is not None:
             embed.set_image(url=f"attachment://{sfile.filename}")
-            await interaction.response.edit_message(embed=embed, attachments=[sfile], view=view)
+            await interaction.edit_original_response(embed=embed, attachments=[sfile], view=view)
         else:
-            await interaction.response.edit_message(embed=embed, attachments=[], view=view)
+            await interaction.edit_original_response(embed=embed, attachments=[], view=view)
 
 
 class _ShopAtmThemeSelect(discord.ui.Select):
