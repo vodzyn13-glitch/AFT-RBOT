@@ -3546,20 +3546,32 @@ FISH_SPECIES = {
     "coral_seahorse": {"name": "Kuda Laut Koral", "emoji": "🐴", "rarity": "uncommon", "price": 1650, "xp": 29},
     "plasma_squid": {"name": "Cumi Plasma", "emoji": "🦑", "rarity": "uncommon", "price": 1800, "xp": 30},
     "blue_lobster": {"name": "Lobster Biru", "emoji": "🦞", "rarity": "uncommon", "price": 2100, "xp": 34},
-    # Rare (5)
+    # Rare (12)
     "cyber_shark": {"name": "Hiu Siber", "emoji": "🦈", "rarity": "rare", "price": 4500, "xp": 55},
     "emerald_turtle": {"name": "Penyu Zamrud", "emoji": "🐢", "rarity": "rare", "price": 4900, "xp": 58},
     "prism_dolphin": {"name": "Lumba-lumba Prisma", "emoji": "🐬", "rarity": "rare", "price": 5200, "xp": 60},
     "thunder_ray": {"name": "Pari Halilintar", "emoji": "🐟", "rarity": "rare", "price": 5800, "xp": 65},
     "amethyst_octo": {"name": "Gurita Amethyst", "emoji": "🐙", "rarity": "rare", "price": 6500, "xp": 70},
     "neon_seahorse": {"name": "Kuda Laut Neon", "emoji": "🪸", "rarity": "rare", "price": 7500, "xp": 78},
-    # Epic (5)
+    "sapphire_marlin": {"name": "Marlin Safir", "emoji": "🗡️", "rarity": "rare", "price": 8200, "xp": 84},
+    "obsidian_barracuda": {"name": "Barracuda Obsidian", "emoji": "🔪", "rarity": "rare", "price": 8900, "xp": 88},
+    "cobalt_manta": {"name": "Manta Kobalt", "emoji": "🪽", "rarity": "rare", "price": 9600, "xp": 92},
+    "opal_nautilus": {"name": "Nautilus Opal", "emoji": "🐚", "rarity": "rare", "price": 10500, "xp": 98},
+    "crimson_swordfish": {"name": "Ikan Todak Crimson", "emoji": "⚔️", "rarity": "rare", "price": 11400, "xp": 104},
+    "aurora_jelly": {"name": "Ubur-ubur Aurora", "emoji": "🪼", "rarity": "rare", "price": 12500, "xp": 110},
+    # Epic (12)
     "star_whale": {"name": "Paus Bintang", "emoji": "🐋", "rarity": "epic", "price": 15000, "xp": 120},
     "lava_angler": {"name": "Anglerfish Magma", "emoji": "🏮", "rarity": "epic", "price": 18500, "xp": 135},
     "frost_narwhal": {"name": "Narwhal Es", "emoji": "🦄", "rarity": "epic", "price": 21000, "xp": 145},
     "sea_dragon": {"name": "Naga Laut Mini", "emoji": "🐉", "rarity": "epic", "price": 25000, "xp": 160},
     "crimson_hydra": {"name": "Hydra Samudra", "emoji": "🐍", "rarity": "epic", "price": 28000, "xp": 175},
     "storm_kraken": {"name": "Kraken Badai", "emoji": "⛈️", "rarity": "epic", "price": 32000, "xp": 195},
+    "void_ray": {"name": "Pari Void", "emoji": "🦇", "rarity": "epic", "price": 36000, "xp": 215},
+    "phantom_shark": {"name": "Hiu Hantu", "emoji": "👻", "rarity": "epic", "price": 41000, "xp": 235},
+    "prism_leviathan": {"name": "Leviathan Prisma", "emoji": "🌈", "rarity": "epic", "price": 46000, "xp": 255},
+    "emerald_basilisk": {"name": "Basilisk Zamrud", "emoji": "🦎", "rarity": "epic", "price": 51000, "xp": 275},
+    "solar_angler": {"name": "Anglerfish Surya", "emoji": "🌞", "rarity": "epic", "price": 57000, "xp": 295},
+    "glacial_wyrm": {"name": "Wyrm Glasial", "emoji": "❄️", "rarity": "epic", "price": 64000, "xp": 320},
     # Mythic (5)
     "poseidon_crown": {"name": "Mahkota Poseidon", "emoji": "👑", "rarity": "mythic", "price": 75000, "xp": 350},
     "abyss_leviathan": {"name": "Leviathan Abyss", "emoji": "🌊", "rarity": "mythic", "price": 95000, "xp": 420},
@@ -3595,9 +3607,12 @@ FISH_SPECIES = {
     "eternity_dragon": {"name": "Naga Keabadian", "emoji": "🐉", "rarity": "primordial", "price": 14500000, "xp": 17000},
     "omega_leviathan": {"name": "Leviathan Omega", "emoji": "⚡", "rarity": "primordial", "price": 16000000, "xp": 19000},
     "origin_aether_god": {"name": "Dewa Asal Aether", "emoji": "👑", "rarity": "primordial", "price": 18000000, "xp": 22000},
-    # Secret (3 - Ultra Rare, max 50.000.000 AETH)
+    # Secret (6 - Ultra Rare, max 50.000.000 AETH)
     "glitch_phantom_koi": {"name": "Koi Glitch Anomali", "emoji": "❓", "rarity": "secret", "price": 30000000, "xp": 35000},
+    "null_leviathan": {"name": "Leviathan Null", "emoji": "🌀", "rarity": "secret", "price": 34000000, "xp": 40000},
     "eclipse_void_monarch": {"name": "Raja Void Gerhana", "emoji": "🕳️", "rarity": "secret", "price": 40000000, "xp": 45000},
+    "singularity_phoenix": {"name": "Phoenix Singularitas", "emoji": "♾️", "rarity": "secret", "price": 42000000, "xp": 50000},
+    "paradox_eternal_koi": {"name": "Koi Paradoks Abadi", "emoji": "🎭", "rarity": "secret", "price": 48000000, "xp": 56000},
     "zero_aether_sovereign": {"name": "Ikan Nol: Penguasa Aether", "emoji": "💠", "rarity": "secret", "price": 50000000, "xp": 60000},
 }
 
@@ -5024,13 +5039,23 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         for fk, sp in sorted(FISH_SPECIES.items(), key=lambda kv: kv[1]["price"]):
             rar = sp["rarity"]
             emo = get_fish_species_emoji(fk, rar, sp["emoji"])
-            by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{format_cash(sp['price'])}`)")
+            _pr = int(sp["price"])
+            if _pr >= 1_000_000:
+                _pr_lbl = f"{_pr / 1_000_000:g}M"
+            elif _pr >= 1_000:
+                _pr_lbl = f"{_pr / 1_000:g}K"
+            else:
+                _pr_lbl = str(_pr)
+            by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{_pr_lbl}`)")
 
         rarity_groups = [
             ("📊 Daftar Harga Ikan (Sampah, Common & Uncommon)", ["trash", "common", "uncommon"]),
-            ("📊 Daftar Harga Ikan (Rare & Epic)", ["rare", "epic"]),
+            ("📊 Daftar Harga Ikan (Rare)", ["rare"]),
+            ("📊 Daftar Harga Ikan (Epic)", ["epic"]),
             ("📊 Daftar Harga Ikan (Mythic & Legendary)", ["mythic", "legendary"]),
-            ("✨ Daftar Harga Ikan (Divine, Transcendent & Primordial)", ["divine", "transcendent", "primordial"]),
+            ("✨ Daftar Harga Ikan (Divine)", ["divine"]),
+            ("🌌 Daftar Harga Ikan (Transcendent)", ["transcendent"]),
+            ("👑 Daftar Harga Ikan (Primordial)", ["primordial"]),
             ("❓ Daftar Harga Ikan (SECRET)", ["secret"]),
         ]
         for idx_g, (g_title, g_rars) in enumerate(rarity_groups):
