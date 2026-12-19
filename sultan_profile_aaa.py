@@ -172,6 +172,7 @@ def _create_profile_background(size: tuple[int, int] = (MASTER_W, MASTER_H)) -> 
     im = Image.open(path).convert("RGBA")
     if im.size != size:
         im = im.resize(size, Image.Resampling.LANCZOS)
+    _TEMPLATE_CACHE.clear()
     _TEMPLATE_CACHE[size] = im
     return im.copy()
 
@@ -191,6 +192,7 @@ def _get_frame_sweep_mask(size: tuple[int, int]) -> Image.Image:
         fill=0,
     )
     mask = mask.filter(ImageFilter.GaussianBlur(radius=max(3, int(8 * sx))))
+    _FRAME_MASK_CACHE.clear()
     _FRAME_MASK_CACHE[size] = mask
     return mask
 
@@ -691,5 +693,9 @@ def render_sultan_profile_gif(
         loop=0,
         optimize=True,
     )
+    frames.clear()
+    _TEMPLATE_CACHE.clear()
+    _FRAME_MASK_CACHE.clear()
+    import gc as _gc; _gc.collect()
     buf.seek(0)
     return buf
