@@ -743,7 +743,7 @@ async def shop_rods_command(ctx):
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
     embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_rods")
     view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_rods")
-    sfile = build_shop_category_attachment(ctx.author.id, "fish_rods")
+    sfile = await asyncio.to_thread(build_shop_category_attachment, ctx.author.id, "fish_rods")
     if sfile is not None:
         embed.set_image(url=f"attachment://{sfile.filename}")
         await ctx.send(embed=embed, file=sfile, view=view)
@@ -2425,15 +2425,16 @@ class RingShowcaseButton(discord.ui.Button):
         self.ring_key = ring_key
 
     async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer()
         embed = _build_ring_catalog_embed(self.ring_key)
         new_view = RingCatalogView(self.ring_key)
-        ring_buf = generate_single_ring_png(self.ring_key)
+        ring_buf = await asyncio.to_thread(generate_single_ring_png, self.ring_key)
         if ring_buf is not None:
             rfile = discord.File(ring_buf, filename="ring_detail.png")
             embed.set_image(url="attachment://ring_detail.png")
-            await interaction.response.edit_message(embed=embed, attachments=[rfile], view=new_view)
+            await interaction.edit_original_response(embed=embed, attachments=[rfile], view=new_view)
         else:
-            await interaction.response.edit_message(embed=embed, view=new_view)
+            await interaction.edit_original_response(embed=embed, view=new_view)
 
 
 class RingCatalogView(discord.ui.View):
@@ -2449,7 +2450,7 @@ async def rings_command(ctx):
     default_key = "silver"
     embed = _build_ring_catalog_embed(default_key)
     view = RingCatalogView(default_key)
-    ring_buf = generate_single_ring_png(default_key)
+    ring_buf = await asyncio.to_thread(generate_single_ring_png, default_key)
     if ring_buf is not None:
         rfile = discord.File(ring_buf, filename="ring_detail.png")
         embed.set_image(url="attachment://ring_detail.png")
@@ -4630,15 +4631,16 @@ async def fish_rod(ctx, target_rod: str = None):
                 self.r_key = r_key
 
             async def callback(self, interaction: discord.Interaction):
+                await interaction.response.defer()
                 new_emb = _build_rod_detail_embed(self.r_key)
                 new_view = _RodCatalogView(self.r_key)
-                rbuf = generate_single_rod_png(self.r_key, cur_rod_key)
+                rbuf = await asyncio.to_thread(generate_single_rod_png, self.r_key, cur_rod_key)
                 if rbuf is not None:
                     rf = discord.File(rbuf, filename="rod_detail.png")
                     new_emb.set_image(url="attachment://rod_detail.png")
-                    await interaction.response.edit_message(embed=new_emb, attachments=[rf], view=new_view)
+                    await interaction.edit_original_response(embed=new_emb, attachments=[rf], view=new_view)
                 else:
-                    await interaction.response.edit_message(embed=new_emb, view=new_view)
+                    await interaction.edit_original_response(embed=new_emb, view=new_view)
 
         class _RodCatalogView(discord.ui.View):
             def __init__(self, active_key: str):
@@ -4648,7 +4650,7 @@ async def fish_rod(ctx, target_rod: str = None):
 
         emb = _build_rod_detail_embed(cur_rod_key)
         rview = _RodCatalogView(cur_rod_key)
-        rod_buf = generate_single_rod_png(cur_rod_key, cur_rod_key)
+        rod_buf = await asyncio.to_thread(generate_single_rod_png, cur_rod_key, cur_rod_key)
         if rod_buf is not None:
             rod_file = discord.File(rod_buf, filename="rod_detail.png")
             emb.set_image(url="attachment://rod_detail.png")
