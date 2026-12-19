@@ -140,7 +140,7 @@ def _get_template(mode_key: str) -> Image.Image:
     if not path:
         raise FileNotFoundError(f"Template assets/podium_themes/podium_{k}.png tidak ditemukan")
     im = Image.open(path).convert("RGBA").resize((CANVAS_W, CANVAS_H), Image.Resampling.LANCZOS)
-    if len(_TPL_CACHE) > 8:
+    if len(_TPL_CACHE) >= 1:
         _TPL_CACHE.clear()
     _TPL_CACHE[k] = im
     return im
@@ -527,5 +527,7 @@ def render_legendary_podium_gif_sync(
         loop=0,
         optimize=True,
     )
+    frames.clear()
+    import gc as _gc; _gc.collect()
     buf.seek(0)
     return buf
