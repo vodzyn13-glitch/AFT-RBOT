@@ -2791,6 +2791,107 @@ def _fit_text_in_box(
     return txt, font
 
 
+
+def _draw_faceted_diamond(
+    d: ImageDraw.ImageDraw,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    bezel_col=(217, 119, 6, 255),
+    gold_hi=(254, 240, 138, 255),
+    gem_dark=(88, 28, 135, 255),
+    gem_mid=(168, 85, 247, 255),
+    gem_hi=(233, 213, 255, 255),
+    s: int = 2,
+) -> None:
+    """Draw a beveled metallic gold bezel holding a faceted amethyst-violet diamond jewel."""
+    outer = [(cx, cy - ry - 3 * s), (cx + rx + 3 * s, cy), (cx, cy + ry + 3 * s), (cx - rx - 3 * s, cy)]
+    d.polygon(outer, fill=bezel_col, outline=gold_hi, width=max(1, s))
+    inner = [(cx, cy - ry), (cx + rx, cy), (cx, cy + ry), (cx - rx, cy)]
+    d.polygon(inner, fill=gem_dark)
+    # 4 faceted triangles for convincing crystal depth
+    d.polygon([(cx, cy - ry), (cx + rx, cy), (cx, cy)], fill=gem_mid)
+    d.polygon([(cx, cy - ry), (cx, cy), (cx - rx, cy)], fill=gem_hi)
+    d.polygon([(cx, cy + ry), (cx - rx, cy), (cx, cy)], fill=(126, 34, 206, 255))
+    d.polygon([(cx, cy + ry), (cx, cy), (cx + rx, cy)], fill=(76, 29, 149, 255))
+    # Tiny crisp white facet glint
+    d.polygon(
+        [(cx - rx * 0.45, cy - ry * 0.15), (cx - rx * 0.12, cy - ry * 0.55), (cx, cy - ry * 0.1)],
+        fill=(255, 255, 255, 215),
+    )
+    d.line(inner + [inner[0]], fill=(254, 249, 195, 235), width=max(1, s))
+
+
+def _build_sultan_imperial_static_frame(W: int, H: int, scale: float) -> Image.Image:
+    """
+    STRICT BORDER-ONLY Royal Imperial Cyber Gold-Violet frame (2x supersampled -> LANCZOS).
+    Preserves 100% of the card interior untouched via strict perimeter geometry:
+      - Outer thin Dark Royal Gold metallic rim
+      - Subtle Champagne Gold hairline highlight
+      - Inner thin Electric Violet line
+      - 4 compact symmetrical corner brackets + small filigree + tiny diamond gemstones
+    Zero center crowns, zero side wings, zero chains, zero interior overlap.
+    """
+    ss = 2
+    sw, sh = W * ss, H * ss
+    layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    sc = scale * ss
+
+    dark_royal_gold = (161, 98, 7, 255)
+    royal_gold = (217, 119, 6, 255)
+    bright_gold = (250, 204, 21, 255)
+    champagne = (254, 243, 199, 235)
+    electric_violet = (168, 85, 247, 225)
+    violet_hi = (216, 180, 254, 185)
+
+    # 1. Outer thin metallic Dark Royal Gold frame
+    d.rounded_rectangle((1 * ss, 1 * ss, sw - 2 * ss, sh - 2 * ss), radius=int(16 * sc), outline=dark_royal_gold, width=max(2, int(4.5 * ss)))
+    d.rounded_rectangle((2 * ss, 2 * ss, sw - 3 * ss, sh - 3 * ss), radius=int(15 * sc), outline=royal_gold, width=max(1, int(2.6 * ss)))
+    # 2. Subtle Champagne Gold highlight hairline
+    d.rounded_rectangle((3 * ss, 3 * ss, sw - 4 * ss, sh - 4 * ss), radius=int(14 * sc), outline=champagne, width=max(1, int(1.2 * ss)))
+    # 3. Thin Electric Violet inner line (cyber gold-violet signature)
+    in_p = max(5, int(6.5 * ss))
+    d.rounded_rectangle((in_p, in_p, sw - in_p - 1, sh - in_p - 1), radius=int(12 * sc), outline=electric_violet, width=max(1, int(1.6 * ss)))
+
+    # 4. Compact symmetrical Royal Corner Brackets + tiny filigree + small diamond gemstones
+    arm = int(42 * sc)
+    inner_arm = int(26 * sc)
+    for (kx, ky, dx, dy) in ((3 * ss, 3 * ss, 1, 1), (sw - 4 * ss, 3 * ss, -1, 1), (3 * ss, sh - 4 * ss, 1, -1), (sw - 4 * ss, sh - 4 * ss, -1, -1)):
+        # Crisp thin L-bracket outer gold
+        d.line([(kx, ky), (kx + dx * arm, ky)], fill=bright_gold, width=max(2, int(2.8 * ss)))
+        d.line([(kx, ky), (kx, ky + dy * arm)], fill=bright_gold, width=max(2, int(2.8 * ss)))
+        # Inner champagne parallel filigree line
+        d.line([(kx + dx * int(6 * sc), ky + dy * int(5 * sc)), (kx + dx * inner_arm, ky + dy * int(5 * sc))], fill=champagne, width=max(1, int(1.1 * ss)))
+        d.line([(kx + dx * int(5 * sc), ky + dy * int(6 * sc)), (kx + dx * int(5 * sc), ky + dy * inner_arm)], fill=champagne, width=max(1, int(1.1 * ss)))
+        # Tiny geometric filigree flourish tucked cleanly in corner
+        d.line([(kx + dx * inner_arm, ky + dy * int(5 * sc)), (kx + dx * (inner_arm + int(7 * sc)), ky + dy * int(2 * sc))], fill=violet_hi, width=max(1, ss))
+        d.line([(kx + dx * int(5 * sc), ky + dy * inner_arm), (kx + dx * int(2 * sc), ky + dy * (inner_arm + int(7 * sc)))], fill=violet_hi, width=max(1, ss))
+        # Small faceted royal diamond gemstone strictly inside the corner
+        _draw_faceted_diamond(d, kx + dx * int(10 * sc), ky + dy * int(10 * sc), 5.5 * sc, 5.5 * sc, s=ss)
+
+    return layer.resize((W, H), Image.Resampling.LANCZOS)
+
+
+def _perimeter_point(t: float, x0: int, y0: int, x1: int, y1: int) -> tuple[float, float]:
+    """Map normalized t in [0, 1) smoothly clockwise along rectangle perimeter."""
+    w = max(1, x1 - x0)
+    h = max(1, y1 - y0)
+    perim = 2.0 * (w + h)
+    dist = (t % 1.0) * perim
+    if dist < w:
+        return x0 + dist, float(y0)
+    dist -= w
+    if dist < h:
+        return float(x1), y0 + dist
+    dist -= h
+    if dist < w:
+        return x1 - dist, float(y1)
+    dist -= w
+    return float(x0), y1 - dist
+
+
 def _draw_y_center(
     draw_obj: ImageDraw.ImageDraw,
     x: int,
@@ -2952,6 +3053,33 @@ def render_profile_card_png(**kwargs) -> io.BytesIO:
 
 def render_profile_card_gif(**kwargs) -> io.BytesIO:
     """Render kartu profil beranimasi (rotating neon avatar ring, pulsing outer border, sparkles & status glow)."""
+    # Exclusive AAA Royal Fantasy Sultan Profile Card (1536×864 master + 16-frame seamless GIF)
+    if bool(kwargs.get("is_sultan", False)):
+        try:
+            import sultan_profile_aaa as _saaa
+            if _saaa.assets_available():
+                return _saaa.render_sultan_profile_gif(
+                    display_name=kwargs.get("display_name", "Unknown"),
+                    level=kwargs.get("level", 1),
+                    progress_pct=kwargs.get("progress_pct", 0.0),
+                    total_voice_str=kwargs.get("total_voice_str", "0 jam 0 menit"),
+                    total_cash_str=kwargs.get("total_cash_str", "0 AETH Cash"),
+                    title_str=kwargs.get("title_str", ""),
+                    partner_str=kwargs.get("partner_str", "Belum Ada"),
+                    fish_level=kwargs.get("fish_level", 1),
+                    avatar_bytes=kwargs.get("avatar_bytes", None),
+                    server_name=kwargs.get("server_name", "AETHER SQUAD"),
+                    bio_text=kwargs.get("bio_text", ""),
+                    status_str=kwargs.get("status_str", "online"),
+                    joined_str=kwargs.get("joined_str", "-"),
+                    n_frames=16,
+                    duration_ms=95,
+                    gif_size=(1024, 576),
+                    load_font_fn=_load_pil_font,
+                )
+        except Exception:
+            pass
+
     base_rgba, st_col = _render_profile_base_image(**kwargs)
     # Resize ke 1024x576 agar ukuran GIF ringan & upload Discord super cepat tapi tetap tajam
     scale = 1024 / 1280.0 if base_rgba.size == (1280, 720) else 1.0
@@ -2983,11 +3111,12 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
     if bool(kwargs.get("is_sultan", False)):
         _pd = ImageDraw.Draw(pal_canvas)
         _gold_swatches = [
-            (250, 204, 21), (245, 158, 11), (254, 240, 138), (255, 251, 235),
-            (217, 119, 6), (180, 83, 9), (253, 224, 71), (234, 179, 8),
+            (250, 204, 21), (245, 158, 11), (254, 243, 199), (255, 251, 235),
+            (217, 119, 6), (180, 83, 9), (120, 53, 15), (234, 179, 8),
+            (168, 85, 247), (233, 213, 255), (126, 34, 206), (88, 28, 135),
         ]
         for _i, _gc in enumerate(_gold_swatches):
-            _pd.rectangle((0, 320 + _i * 28, 320, 320 + (_i + 1) * 28), fill=_gc)
+            _pd.rectangle((0, 320 + _i * 20, 320, 320 + (_i + 1) * 20), fill=_gc)
     shared_palette = pal_canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
 
     frames = []
@@ -3006,6 +3135,7 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
         (int(1220 * scale), int(640 * scale), 0.4),
         (int(60 * scale), int(630 * scale), 3.6),
     ]
+    sultan_static_frame = _build_sultan_imperial_static_frame(W, H, scale) if is_sultan else None
     n_frames = 12 if is_sultan else 8
     for f_idx in range(n_frames):
         fr = base_rgba.copy()
@@ -3017,38 +3147,56 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
         pulse = 0.5 + 0.5 * math.sin(t * math.pi * 2)
 
         if is_sultan:
-            g_a = int(175 + 75 * pulse)
-            g_in_a = int(115 + 110 * (1.0 - pulse))
-            # 1a. Triple ornate golden border
-            od.rounded_rectangle((2, 2, W - 3, H - 3), radius=18, outline=(251, 191, 36, int(70 + 60 * pulse)), width=9)
-            od.rounded_rectangle((4, 4, W - 5, H - 5), radius=17, outline=(250, 204, 21, g_a), width=4)
-            od.rounded_rectangle((10, 10, W - 11, H - 11), radius=13, outline=(254, 240, 138, g_in_a), width=2)
+            # 1a. Composite pre-rendered sculpted Imperial Gold frame + ornaments
+            if sultan_static_frame is not None:
+                fr = Image.alpha_composite(fr, sultan_static_frame)
 
-            # 1b. Traveling golden laser shimmer sweeping top/right/bottom/left
-            seg = int(190 * scale)
-            tx = int((W + seg) * t) - seg
-            od.line([(max(8, tx), 4), (min(W - 8, tx + seg), 4)], fill=(255, 251, 235, 245), width=4)
-            bx = W - tx - seg
-            od.line([(max(8, bx), H - 5), (min(W - 8, bx + seg), H - 5)], fill=(255, 251, 235, 245), width=4)
-            ly = int((H + seg // 2) * ((t + 0.5) % 1.0)) - seg // 2
-            od.line([(4, max(8, ly)), (4, min(H - 8, ly + seg // 2))], fill=(255, 251, 235, 225), width=4)
-            ry = H - ly - seg // 2
-            od.line([(W - 5, max(8, ry)), (W - 5, min(H - 8, ry + seg // 2))], fill=(255, 251, 235, 225), width=4)
+            # Subtle violet-gold breathing glow strictly hugging perimeter
+            od.rounded_rectangle(
+                (2, 2, W - 3, H - 3),
+                radius=max(8, int(15 * scale)),
+                outline=(250, 204, 21, int(55 + 65 * pulse)),
+                width=max(1, int(2.5 * scale)),
+            )
+            od.rounded_rectangle(
+                (max(5, int(6.5 * scale)), max(5, int(6.5 * scale)), W - max(6, int(7.5 * scale)), H - max(6, int(7.5 * scale))),
+                radius=max(6, int(12 * scale)),
+                outline=(192, 132, 252, int(60 + 85 * (1.0 - pulse))),
+                width=max(1, int(1.6 * scale)),
+            )
 
-            # 1c. Ornate royal corner brackets + diamond jewels
-            bl = int(46 * scale)
-            bl2 = int(28 * scale)
-            for (kx, ky, dx, dy) in ((4, 4, 1, 1), (W - 5, 4, -1, 1), (4, H - 5, 1, -1), (W - 5, H - 5, -1, -1)):
-                od.line([(kx, ky), (kx + dx * bl, ky)], fill=(250, 204, 21, 255), width=6)
-                od.line([(kx, ky), (kx, ky + dy * bl)], fill=(250, 204, 21, 255), width=6)
-                od.line([(kx + dx * 10, ky + dy * 10), (kx + dx * bl2, ky + dy * 10)], fill=(254, 240, 138, 220), width=2)
-                od.line([(kx + dx * 10, ky + dy * 10), (kx + dx * 10, ky + dy * bl2)], fill=(254, 240, 138, 220), width=2)
-                jr = int(5 + 2 * pulse)
-                jx, jy = kx + dx * 11, ky + dy * 11
-                od.polygon([(jx, jy - jr), (jx + jr, jy), (jx, jy + jr), (jx - jr, jy)], fill=(255, 251, 235, int(190 + 65 * pulse)))
+            # 1b. Continuous clockwise Golden Laser Shimmer + trailing stardust particles
+            for beam_offset in (0.0, 0.5):
+                for step_i in range(18):
+                    bt = (t + beam_offset - step_i * 0.008) % 1.0
+                    bx, by = _perimeter_point(bt, 4, 4, W - 5, H - 5)
+                    falloff = 1.0 - (step_i / 18.0)
+                    ba = int(235 * (falloff ** 1.5))
+                    br = max(2, int((2.6 if step_i < 4 else 1.8) * max(0.85, scale)))
+                    bc = (255, 251, 235, ba) if step_i < 5 else (250, 204, 21, ba)
+                    od.ellipse((bx - br, by - br, bx + br, by + br), fill=bc)
+                # Subtle particle sparks trailing behind head
+                hx, hy = _perimeter_point((t + beam_offset - 0.03) % 1.0, 8, 8, W - 9, H - 9)
+                pr = max(1, int(2 * max(0.8, scale)))
+                od.ellipse((hx - pr, hy - pr, hx + pr, hy + pr), fill=(254, 240, 138, int(140 + 95 * pulse)))
 
-            # 1d. Animated chamfered diamond-edge ★ SULTAN banner (above name, zero overlap!)
-            px1, py1, px2, py2 = int(404 * scale), int(203 * scale), int(548 * scale), int(236 * scale)
+            # 1c. Alternating star-flare sparkle on the 4 small corner diamond gemstones only
+            jewel_pts = [
+                (int(13 * scale), int(13 * scale), 0.0),
+                (W - int(13 * scale), int(13 * scale), 1.6),
+                (int(13 * scale), H - int(13 * scale), 3.1),
+                (W - int(13 * scale), H - int(13 * scale), 4.7),
+            ]
+            for jx, jy, jph in jewel_pts:
+                jp = 0.5 + 0.5 * math.sin(t * math.pi * 2 + jph)
+                jsz = int((4 + 6 * jp) * max(0.7, scale))
+                ja = int(115 + 140 * jp)
+                od.line([(jx - jsz, jy), (jx + jsz, jy)], fill=(255, 251, 235, ja), width=max(1, int(1.6 * scale)))
+                od.line([(jx, jy - jsz), (jx, jy + jsz)], fill=(255, 251, 235, ja), width=max(1, int(1.6 * scale)))
+                od.ellipse((jx - 2, jy - 2, jx + 2, jy + 2), fill=(255, 255, 255, ja))
+
+            # 1d. Upgraded chamfered ★ SULTAN ★ banner flanked by twin mini-diamonds
+            px1, py1, px2, py2 = int(404 * scale), int(203 * scale), int(564 * scale), int(236 * scale)
             ch = int(10 * scale)
             b_poly = [
                 (px1 + ch, py1), (px2 - ch, py1),
@@ -3056,15 +3204,13 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
                 (px2 - ch, py2), (px1 + ch, py2),
                 (px1, (py1 + py2) // 2),
             ]
-            od.polygon([(x, y) for x, y in b_poly], fill=(32, 20, 6, 240), outline=(250, 204, 21, int(210 + 45 * pulse)))
-            # Double rim & glowing star points
-            od.line(b_poly + [b_poly[0]], fill=(250, 204, 21, int(205 + 50 * pulse)), width=2)
-            # Sweeping glint inside banner
-            gx = px1 + int((px2 - px1) * ((t * 1.4) % 1.0))
+            od.polygon([(x, y) for x, y in b_poly], fill=(32, 20, 6, 244), outline=(250, 204, 21, int(215 + 40 * pulse)))
+            od.line(b_poly + [b_poly[0]], fill=(254, 240, 138, int(205 + 50 * pulse)), width=2)
+            gx = px1 + int((px2 - px1) * ((t * 1.35) % 1.0))
             if px1 + 10 < gx < px2 - 10:
-                od.line([(gx - 6, py2 - 3), (gx + 8, py1 + 3)], fill=(255, 251, 235, 110), width=5)
+                od.line([(gx - 6, py2 - 3), (gx + 8, py1 + 3)], fill=(255, 251, 235, 115), width=5)
             f_sul = _load_pil_font(max(12, int(16 * scale)), bold=True)
-            _draw_xy_center(od, (px1 + px2) // 2, (py1 + py2) // 2, "★ SULTAN", f_sul, (254, 240, 138, 255))
+            _draw_xy_center(od, (px1 + px2) // 2, (py1 + py2) // 2, "★ SULTAN ★", f_sul, (254, 243, 199, 255))
 
             # 1e. Animated golden divider shimmer beneath stat boxes
             y_div = int(558 * scale)
@@ -3107,8 +3253,9 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
             sp = 0.5 + 0.5 * math.sin(t * math.pi * 2 + ph)
             sz = int((5 + 6 * sp) if is_sultan else (4 + 5 * sp))
             sa = int((110 + 145 * sp) if is_sultan else (90 + 165 * sp))
-            od.line([(sx - sz, sy), (sx + sz, sy)], fill=(233, 213, 255, sa), width=2)
-            od.line([(sx, sy - sz), (sx, sy + sz)], fill=(233, 213, 255, sa), width=2)
+            _sp_col = (254, 240, 138, sa) if is_sultan else (233, 213, 255, sa)
+            od.line([(sx - sz, sy), (sx + sz, sy)], fill=_sp_col, width=2)
+            od.line([(sx, sy - sz), (sx, sy + sz)], fill=_sp_col, width=2)
             od.ellipse((sx - 2, sy - 2, sx + 2, sy + 2), fill=(255, 255, 255, sa))
 
         composed = Image.alpha_composite(fr, ov).convert("RGB")
