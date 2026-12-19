@@ -197,6 +197,9 @@ async def profile(ctx, member: discord.Member = None):
         )
         try:
             from aether_guard import RenderQueueFullError, hash_bytes, make_cache_key, run_guarded_render
+        except ImportError:
+            card_buf = await asyncio.to_thread(render_profile_card_gif, **_prof_kwargs)
+        else:
             _p_ck = make_cache_key(
                 "profile_sultan" if has_sultan_frame else "profile",
                 member.id,
@@ -209,12 +212,11 @@ async def profile(ctx, member: discord.Member = None):
                     "sul": bool(has_sultan_frame),
                 },
             )
-            card_buf = await run_guarded_render(render_profile_card_gif, cache_key=_p_ck, ttl=180.0, **_prof_kwargs)
-        except RenderQueueFullError as _q_err:
-            await ctx.send(str(_q_err))
-            return
-        except ImportError:
-            card_buf = await asyncio.to_thread(render_profile_card_gif, **_prof_kwargs)
+            try:
+                card_buf = await run_guarded_render(render_profile_card_gif, cache_key=_p_ck, ttl=180.0, **_prof_kwargs)
+            except RenderQueueFullError as _q_err:
+                await ctx.send(str(_q_err))
+                return
         if card_buf is not None:
             card_file = discord.File(card_buf, filename="profile_card.gif")
             embed.set_image(url="attachment://profile_card.gif")

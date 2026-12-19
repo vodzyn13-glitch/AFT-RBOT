@@ -4570,11 +4570,13 @@ async def stock_testalert(ctx):
     embed.set_image(url="attachment://stock_market.gif")
     try:
         from aether_guard import RenderQueueFullError, run_guarded_render
-        gif_buf = await run_guarded_render(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
-    except RenderQueueFullError as _q_err:
-        return await ctx.send(str(_q_err))
     except ImportError:
         gif_buf = await asyncio.to_thread(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
+    else:
+        try:
+            gif_buf = await run_guarded_render(render_stock_market_gif, rows, hist_by_sym, focus_sym=sym)
+        except RenderQueueFullError as _q_err:
+            return await ctx.send(str(_q_err))
     try:
         await ch.send(embed=embed, file=discord.File(gif_buf, filename="stock_market.gif"))
     except Exception as err:
