@@ -73,7 +73,7 @@ COUPLE_ANNIV_MILESTONES = [
 ]
 
 # Shop Constants (Configurable defaults)
-SHOP_DURATIONS = (1, 3, 7, 30)
+SHOP_DURATIONS = (1,)
 
 SHOP_ITEMS = {
     "voice_booster": {
@@ -3450,12 +3450,12 @@ STOCK_DEFS = {
     },
 }
 
-STOCK_UPDATE_INTERVAL_MINUTES = 10
+STOCK_UPDATE_INTERVAL_MINUTES = 720  # 12 jam sekali
 STOCK_ALERT_THRESHOLD_PCT = 6.0
 STOCK_ALERT_COOLDOWN_HOURS = 2
 
 FISH_COOLDOWN_SECONDS = 15   # 15 detik
-FISH_DAILY_CAST_LIMIT = 0   # 0 = Tanpa batas harian (Unlimited)
+FISH_DAILY_CAST_LIMIT = 100 # 100x mancing per hari (bisa ditambah lewat Tiket Mancing di Shop)
 FISH_BAG_CAPACITY = 30      # Kapasitas maksimal tas ikan
 FISH_SELL_TAX_RATE = 0.10   # Pajak pasar 10% (bebas pajak jika pakai Lisensi Kolektor)
 
@@ -3465,7 +3465,7 @@ FISH_RODS = {
         "emoji": "🪵",
         "price": 0,
         "max_durability": 50,
-        "repair_cost": 500,
+        "repair_cost": 1000,
         "desc": "Joran pemula. Sering dapat ikan murah/sampah.",
         "weights": {"trash": 40, "common": 50, "uncommon": 10, "rare": 0, "epic": 0, "mythic": 0},
     },
@@ -3474,7 +3474,7 @@ FISH_RODS = {
         "emoji": "🎣",
         "price": 35000,
         "max_durability": 75,
-        "repair_cost": 5000,
+        "repair_cost": 10000,
         "desc": "Joran karbon ringan. Membuka peluang ikan Rare & Epic.",
         "weights": {"trash": 20, "common": 45, "uncommon": 25, "rare": 9, "epic": 1, "mythic": 0},
     },
@@ -3483,7 +3483,7 @@ FISH_RODS = {
         "emoji": "⚡",
         "price": 125000,
         "max_durability": 100,
-        "repair_cost": 18000,
+        "repair_cost": 36000,
         "desc": "Joran bertenaga tinggi. Membuka peluang ikan Mythic (2%).",
         "weights": {"trash": 8, "common": 28, "uncommon": 35, "rare": 20, "epic": 7, "mythic": 2},
     },
@@ -3492,7 +3492,7 @@ FISH_RODS = {
         "emoji": "👑",
         "price": 450000,
         "max_durability": 125,
-        "repair_cost": 65000,
+        "repair_cost": 130000,
         "desc": "Bebas sampah & fokus berburu ikan Rare–Mythic (5%).",
         "weights": {"trash": 0, "common": 18, "uncommon": 32, "rare": 30, "epic": 15, "mythic": 5},
     },
@@ -3501,7 +3501,7 @@ FISH_RODS = {
         "emoji": "🌌",
         "price": 1000000,
         "max_durability": 150,
-        "repair_cost": 140000,
+        "repair_cost": 280000,
         "desc": "Joran laut dalam. Peluang Mythic lebih stabil (8%).",
         "weights": {"trash": 0, "common": 12, "uncommon": 28, "rare": 32, "epic": 20, "mythic": 8},
     },
@@ -3510,7 +3510,7 @@ FISH_RODS = {
         "emoji": "🔱",
         "price": 2500000,
         "max_durability": 180,
-        "repair_cost": 350000,
+        "repair_cost": 700000,
         "desc": "Joran teknologi Aether. Fokus Epic & Mythic tinggi (12%).",
         "weights": {"trash": 0, "common": 8, "uncommon": 22, "rare": 33, "epic": 25, "mythic": 12},
     },
@@ -3519,7 +3519,7 @@ FISH_RODS = {
         "emoji": "💎",
         "price": 5000000,
         "max_durability": 220,
-        "repair_cost": 700000,
+        "repair_cost": 1400000,
         "desc": "Joran takhta samudra! Membuka Legendary (1%) & rumor Divine 0.3%.",
         "weights": {"trash": 0, "common": 5, "uncommon": 18, "rare": 33, "epic": 28, "mythic": 16, "legendary": 1.0, "divine": 0.3},
     },
@@ -3528,7 +3528,7 @@ FISH_RODS = {
         "emoji": "🌟",
         "price": 12000000,
         "max_durability": 240,
-        "repair_cost": 1600000,
+        "repair_cost": 3200000,
         "desc": "Joran surgawi. Membuka Divine 1% & rumor ikan Secret 0.005%!",
         "weights": {"trash": 0, "common": 4, "uncommon": 15, "rare": 31, "epic": 30, "mythic": 20, "legendary": 1.5, "divine": 1.0, "secret": 0.005},
     },
@@ -3537,7 +3537,7 @@ FISH_RODS = {
         "emoji": "🔮",
         "price": 30000000,
         "max_durability": 260,
-        "repair_cost": 4000000,
+        "repair_cost": 8000000,
         "desc": "Joran penembus dimensi. Transcendent 1% & Secret 0.012%!",
         "weights": {"trash": 0, "common": 3, "uncommon": 12, "rare": 29, "epic": 32, "mythic": 24, "legendary": 2.0, "divine": 1.5, "transcendent": 1.0, "secret": 0.012},
     },
@@ -3546,7 +3546,7 @@ FISH_RODS = {
         "emoji": "☄️",
         "price": 75000000,
         "max_durability": 280,
-        "repair_cost": 10000000,
+        "repair_cost": 20000000,
         "desc": "Joran puncak penciptaan! Primordial 1% & Secret 0.025% (1/4000).",
         "weights": {"trash": 0, "common": 2, "uncommon": 10, "rare": 26, "epic": 34, "mythic": 28, "legendary": 2.5, "divine": 2.0, "transcendent": 1.5, "primordial": 1.0, "secret": 0.025},
     },
@@ -4127,6 +4127,14 @@ FISH_SHOP_ITEMS = {
         "type": "sell",
         "desc": "Bebas pajak pasar 10% + bonus +15% harga jual di Fish Market (24 jam).",
     },
+    "fish_quota_ticket": {
+        "name": "Tiket Mancing Extra (+50x)",
+        "emoji": "🎫",
+        "price": 250000,
+        "casts": 50,
+        "type": "quota",
+        "desc": "Tambah +50x kuota mancing harian hari ini (batas normal 100x/hari).",
+    },
     "bait_mythic": {
         "name": "Umpan Mythic (10x Lempar)",
         "emoji": "🌟",
@@ -4215,6 +4223,20 @@ def buy_fish_shop_item(user_id: int, item_key: str, guild_id: int = None) -> tup
                 (item_key, new_uses, now_iso, uid)
             )
             detail = f"{meta['emoji']} **{meta['name']}** aktif! Total sisa umpan: **{new_uses}x lempar**."
+        elif meta["type"] == "quota":
+            add_casts = int(meta.get("casts", 50))
+            today_jkt = now.astimezone(JAKARTA).date().isoformat()
+            db.execute("INSERT OR IGNORE INTO fish_profiles (user_id, updated_at) VALUES (?, ?)", (uid, now_iso))
+            _fp = db.execute("SELECT daily_casts, daily_date FROM fish_profiles WHERE user_id = ?", (uid,)).fetchone()
+            _cur_c = int(_fp["daily_casts"] or 0) if (_fp and _fp["daily_date"] == today_jkt) else 0
+            if _cur_c <= 0:
+                return False, f"Kuota mancing harianmu hari ini masih penuh (**0/{FISH_DAILY_CAST_LIMIT}x** terpakai). Tidak perlu beli tiket dulu!"
+            _new_c = max(0, _cur_c - add_casts)
+            db.execute(
+                "UPDATE fish_profiles SET daily_casts = ?, daily_date = ?, updated_at = ? WHERE user_id = ?",
+                (_new_c, today_jkt, now_iso, uid),
+            )
+            detail = f"{meta['emoji']} **Tiket Mancing Extra (+{add_casts}x)** aktif! Kuota terpakai hari ini: **{_new_c}/{FISH_DAILY_CAST_LIMIT}x**."
         elif meta["type"] == "xp":
             base_dt = now
             if cur and cur["xp_boost_until"]:
@@ -4275,8 +4297,17 @@ class _ShopItemSelect(discord.ui.Select):
         super().__init__(placeholder="1️⃣ Pilih Item Booster / Eksklusif...", options=options, row=row)
 
     async def callback(self, interaction: discord.Interaction):
-        self.view.selected_item = self.values[0]
-        await interaction.response.defer()
+        item_key = self.values[0]
+        self.view.selected_item = item_key
+        self.view.selected_duration = 1
+        meta = SHOP_ITEMS.get(item_key)
+        if not meta:
+            return await interaction.response.send_message("Item tidak ditemukan.", ephemeral=True)
+        if meta.get("requires_input"):
+            return await interaction.response.send_modal(ShopInputModal(interaction.guild.id, interaction.user.id, item_key, 1))
+        embed = build_confirm_embed(interaction.guild, interaction.user, item_key, 1, None)
+        view = ShopConfirmView(interaction.user.id, interaction.guild.id, item_key, 1, None)
+        return await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
 
 class _ShopDurationSelect(discord.ui.Select):
@@ -4870,8 +4901,6 @@ class ShopCatalogView(discord.ui.View):
 
         if self.category == "boosters":
             self.add_item(_ShopItemSelect(row=0, selected=self.selected_item))
-            self.add_item(_ShopDurationSelect(row=1, selected=self.selected_duration))
-            self.add_item(_ShopBuyButton(row=2))
         elif self.category == "rings":
             self.add_item(_ShopRingSelect(row=0))
         elif self.category == "atm_themes":
