@@ -803,6 +803,17 @@ def render_luxury_streak_card_gif_sync(
     flame_base_roi_rgb = np.array(base.crop(FLAME_ROI).convert("RGB"), dtype=np.float32)
     flame_crown_open = _build_crown_shield_mask(flame_base_roi_rgb)
 
+    # Build shared 256-color palette ONCE (eliminates 13 redundant MEDIANCUT quantizations)
+    _base_rgb = base.convert("RGB")
+    _pal_c = Image.new("RGB", (W, H + 4), (0, 0, 0))
+    _pal_c.paste(_base_rgb, (0, 0))
+    _pds = ImageDraw.Draw(_pal_c)
+    _sww = max(1, W // len(pal_swatches))
+    for _si, _sc in enumerate(pal_swatches):
+        _pds.rectangle((_si * _sww, H, (_si + 1) * _sww, H + 4), fill=_sc)
+    _shared_quant = _pal_c.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+    del _pal_c, _pds, _base_rgb
+
     frames: list[Image.Image] = []
     for f_idx in range(NUM_FRAMES):
         t_norm = f_idx / NUM_FRAMES
@@ -915,16 +926,10 @@ def render_luxury_streak_card_gif_sync(
         sd.polygon([(sx, 0), (sx + 48, 0), (sx - 150, H), (sx - 198, H)], fill=(255, 255, 255, 20))
         fr.alpha_composite(sh)
 
-        # Smart palette preserving gold & tier vibrancy
+        # Reuse shared palette (preserves gold & tier vibrancy, eliminates per-frame MEDIANCUT)
         rgb = fr.convert("RGB")
-        pal_c = Image.new("RGB", (W, H + 4), (0, 0, 0))
-        pal_c.paste(rgb, (0, 0))
-        pds = ImageDraw.Draw(pal_c)
-        sww = max(1, W // len(pal_swatches))
-        for si, sc in enumerate(pal_swatches):
-            pds.rectangle((si * sww, H, (si + 1) * sww, H + 4), fill=sc)
-        quant = pal_c.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
-        frames.append(rgb.quantize(palette=quant, dither=Image.Dither.NONE))
+        frames.append(rgb.quantize(palette=_shared_quant, dither=Image.Dither.NONE))
+        del pl, sh, fr, rgb
 
     buf = io.BytesIO()
     frames[0].save(

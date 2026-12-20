@@ -231,7 +231,30 @@ async def profile(ctx, member: discord.Member = None):
         send_kw["file"] = card_file
     if view is not None:
         send_kw["view"] = view
-    await ctx.send(**send_kw)
+    if card_file is not None:
+        import time as _up_t
+        _sz_b = 0
+        try:
+            _sz_b = len(card_buf.getvalue()) if card_buf is not None else 0
+        except Exception:
+            pass
+        _t_up0 = _up_t.perf_counter()
+        try:
+            await ctx.send(**send_kw)
+        except Exception:
+            try:
+                from aether_guard import record_upload_ms as _ag_up
+                _ag_up(0.0, failed=True)
+            except Exception:
+                pass
+            raise
+        try:
+            from aether_guard import record_upload_ms as _ag_up
+            _ag_up((_up_t.perf_counter() - _t_up0) * 1000.0, size_bytes=_sz_b)
+        except Exception:
+            pass
+    else:
+        await ctx.send(**send_kw)
 
 
 def _resolve_lb_user_name(guild: discord.Guild | None, uid: int) -> str:

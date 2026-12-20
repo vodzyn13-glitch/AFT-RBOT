@@ -296,7 +296,9 @@ def encode_animated_terminal_gif(
 
     for f_idx in range(frames_count):
         ov = render_animation_overlay(f_idx, frames_count, scene, chart_clip_mask, font_loader, size=size, anim_mode=anim_mode)
-        comp_rgba = Image.alpha_composite(static_base, ov)
+        comp_rgba = static_base.copy()
+        comp_rgba.alpha_composite(ov)
+        ov.close()
         pal_frame = comp_rgba.convert("P", palette=Image.Palette.ADAPTIVE, colors=palette_colors)
         frames.append(pal_frame)
         # Promptly release per-frame intermediates to keep peak memory low

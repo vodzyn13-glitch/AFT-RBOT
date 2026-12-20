@@ -674,14 +674,19 @@ def render_sultan_profile_gif(
     for f_idx in range(n_frames):
         t = f_idx / float(n_frames)
         fr = base_rgba.copy()
-        fr = Image.alpha_composite(fr, _render_background_aura(gif_size, t))
-        fr = Image.alpha_composite(fr, _render_crystal_glow(gif_size, t, scale))
-        fr = Image.alpha_composite(fr, _render_light_sweep(gif_size, t))
-        fr = Image.alpha_composite(fr, _render_golden_orbit(gif_size, cx, cy, r, t, scale))
-        fr = Image.alpha_composite(fr, _render_crown_highlight(gif_size, t, scale))
-        fr = Image.alpha_composite(fr, _render_royal_particles(gif_size, t, scale))
+        for _layer in (
+            _render_background_aura(gif_size, t),
+            _render_crystal_glow(gif_size, t, scale),
+            _render_light_sweep(gif_size, t),
+            _render_golden_orbit(gif_size, cx, cy, r, t, scale),
+            _render_crown_highlight(gif_size, t, scale),
+            _render_royal_particles(gif_size, t, scale),
+        ):
+            fr.alpha_composite(_layer)
+            _layer.close()
         rgb = fr.convert("RGB")
         frames.append(rgb.quantize(palette=palette, dither=Image.Dither.NONE))
+        del fr, rgb
 
     buf = io.BytesIO()
     frames[0].save(

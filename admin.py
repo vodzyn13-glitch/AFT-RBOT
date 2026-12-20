@@ -4661,9 +4661,9 @@ async def guardstatus_command(ctx):
     embed.add_field(
         name="🎨 Render Queue (Sem=1)",
         value=(
-            f"Active: **{snap['queue_active']}** | Waiting: **{snap['queue_waiting']}/{snap['queue_max_wait']}**\n"
-            f"Total Rendered: `{snap['queue_total']}`\n"
-            f"Rejected (Full): `{snap['queue_rejected']}`"
+            f"Active: **{snap['queue_active']}** | Wait: **{snap['queue_waiting']}/{snap['queue_max_wait']}** (max `{snap.get('queue_max_depth', 0)}`)\n"
+            f"Rendered: `{snap['queue_total']}` | Coalesced: **{snap.get('single_flight_hits', 0)}**\n"
+            f"Rejected: `{snap['queue_rejected']}` | Cancelled: `{snap.get('queue_cancelled', 0)}`"
         ),
         inline=True,
     )
@@ -4675,6 +4675,15 @@ async def guardstatus_command(ctx):
             f"Hit Rate: **{hit_pct:.1f}%** (`{hits}` hit / `{misses}` miss)"
         ),
         inline=True,
+    )
+    embed.add_field(
+        name="⚡ Latency Breakdown (Queue / Render / Upload)",
+        value=(
+            f"Queue Wait: last **{snap.get('queue_wait_last_ms', 0.0):.0f} ms** | avg `{snap.get('queue_wait_avg_ms', 0.0):.0f} ms` | max `{snap.get('queue_wait_max_ms', 0.0):.0f} ms`\n"
+            f"Render (`{snap.get('render_last_tag', '-')}`): last **{snap.get('render_last_ms', 0.0):.0f} ms** | avg `{snap.get('render_avg_ms', 0.0):.0f} ms` | max `{snap.get('render_max_ms', 0.0):.0f} ms`\n"
+            f"Discord Upload (`{snap.get('upload_count', 0)}×`, fail `{snap.get('upload_failures', 0)}`): last **{snap.get('upload_last_ms', 0.0):.0f} ms** (`{snap.get('upload_last_kb', 0.0):.0f} KB`) | avg `{snap.get('upload_avg_ms', 0.0):.0f} ms` (`{snap.get('upload_avg_kb', 0.0):.0f} KB`) | max `{snap.get('upload_max_ms', 0.0):.0f} ms`"
+        ),
+        inline=False,
     )
     embed.set_footer(text="ΛΞTHERBØT AETHER GUARD • Adaptive Resource Protection System")
     await ctx.send(embed=embed)

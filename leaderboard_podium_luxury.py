@@ -409,6 +409,17 @@ def render_legendary_podium_gif_sync(
     pal_swatches = [GOLD_DARK, GOLD_MID, GOLD_BRIGHT, GOLD_WHITE, pri, sec, SILVER_BRIGHT, BRONZE_BRIGHT, (255, 255, 255), (10, 6, 20)]
     rng_seed = 101 + sum(ord(c) for c in mode_key)
 
+    # Build shared 256-color palette ONCE (eliminates 11 redundant MEDIANCUT quantizations)
+    _base_rgb = base.convert("RGB")
+    _pal_c = Image.new("RGB", (CANVAS_W, CANVAS_H + 4), (0, 0, 0))
+    _pal_c.paste(_base_rgb, (0, 0))
+    _pds = ImageDraw.Draw(_pal_c)
+    _sww = max(1, CANVAS_W // len(pal_swatches))
+    for _si, _sc in enumerate(pal_swatches):
+        _pds.rectangle((_si * _sww, CANVAS_H, (_si + 1) * _sww, CANVAS_H + 4), fill=_sc)
+    _shared_quant = _pal_c.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+    del _pal_c, _pds, _base_rgb
+
     frames: list[Image.Image] = []
     for f_idx in range(NUM_FRAMES):
         t_norm = f_idx / NUM_FRAMES
@@ -508,14 +519,8 @@ def render_legendary_podium_gif_sync(
         fr.alpha_composite(sh)
 
         rgb = fr.convert("RGB")
-        pal_c = Image.new("RGB", (CANVAS_W, CANVAS_H + 4), (0, 0, 0))
-        pal_c.paste(rgb, (0, 0))
-        pds = ImageDraw.Draw(pal_c)
-        sww = max(1, CANVAS_W // len(pal_swatches))
-        for si, sc in enumerate(pal_swatches):
-            pds.rectangle((si * sww, CANVAS_H, (si + 1) * sww, CANVAS_H + 4), fill=sc)
-        quant = pal_c.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
-        frames.append(rgb.quantize(palette=quant, dither=Image.Dither.NONE))
+        frames.append(rgb.quantize(palette=_shared_quant, dither=Image.Dither.NONE))
+        del ov, sh, fr, rgb
 
     buf = io.BytesIO()
     frames[0].save(

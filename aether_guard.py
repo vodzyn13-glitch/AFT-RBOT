@@ -46,8 +46,27 @@ _SEM_BY_LOOP: dict[int, asyncio.Semaphore] = {}
 _QUEUE_STATE_LOCK = threading.Lock()
 _ACTIVE_RENDERS = 0
 _WAITING_RENDERS = 0
+_MAX_QUEUE_DEPTH = 0
 _TOTAL_RENDERS = 0
 _TOTAL_REJECTED = 0
+_TOTAL_CANCELLED = 0
+_SINGLE_FLIGHT_HITS = 0
+_LAST_RENDER_MS = 0.0
+_MAX_RENDER_MS = 0.0
+_SUM_RENDER_MS = 0.0
+_LAST_RENDER_TAG = "-"
+_LAST_QUEUE_MS = 0.0
+_MAX_QUEUE_MS = 0.0
+_SUM_QUEUE_MS = 0.0
+_LAST_UPLOAD_MS = 0.0
+_MAX_UPLOAD_MS = 0.0
+_SUM_UPLOAD_MS = 0.0
+_LAST_UPLOAD_BYTES = 0
+_SUM_UPLOAD_BYTES = 0
+_UPLOAD_COUNT = 0
+_UPLOAD_FAILURES = 0
+_PERF_HISTORY: collections.deque = collections.deque(maxlen=10)
+_INFLIGHT_BY_KEY: dict[tuple[int, str], asyncio.Future] = {}
 
 # Bounded OrderedDict LRU + TTL byte cache
 _CACHE_LOCK = threading.Lock()
@@ -55,6 +74,7 @@ _RENDER_CACHE: collections.OrderedDict[str, tuple[float, bytes]] = collections.O
 _CACHE_BYTES = 0
 _CACHE_HITS = 0
 _CACHE_MISSES = 0
+_CACHE_EVICTIONS = 0
 
 
 class RenderQueueFullError(RuntimeError):
@@ -95,11 +115,12 @@ def make_cache_key(card_type: str, user_id: int | str, payload: Any) -> str:
 
 
 def _evict_expired_locked(now: float) -> None:
-    global _CACHE_BYTES
+    global _CACHE_BYTES, _CACHE_EVICTIONS
     expired = [k for k, (exp, _) in _RENDER_CACHE.items() if exp <= now]
     for k in expired:
         _, b = _RENDER_CACHE.pop(k)
         _CACHE_BYTES = max(0, _CACHE_BYTES - len(b))
+        _CACHE_EVICTIONS += 1
 
 
 def cache_get(key: str) -> bytes | None:
@@ -117,7 +138,7 @@ def cache_get(key: str) -> bytes | None:
 
 
 def cache_put(key: str, data: bytes, ttl: float = CACHE_DEFAULT_TTL) -> None:
-    global _CACHE_BYTES
+    global _CACHE_BYTES, _CACHE_EVICTIONS
     if not data or len(data) > (CACHE_MAX_TOTAL_BYTES // 2):
         return
     now = time.monotonic()
@@ -132,6 +153,7 @@ def cache_put(key: str, data: bytes, ttl: float = CACHE_DEFAULT_TTL) -> None:
         ):
             _, oldest = _RENDER_CACHE.popitem(last=False)
             _CACHE_BYTES = max(0, _CACHE_BYTES - len(oldest))
+            _CACHE_EVICTIONS += 1
         _RENDER_CACHE[key] = (now + max(10.0, float(ttl)), data)
         _CACHE_BYTES += len(data)
 
@@ -141,6 +163,25 @@ def cache_clear() -> None:
     with _CACHE_LOCK:
         _RENDER_CACHE.clear()
         _CACHE_BYTES = 0
+
+
+def record_upload_ms(duration_ms: float, size_bytes: int = 0, failed: bool = False) -> None:
+    """Record Discord GIF upload latency, file size, and failure count separately from render time."""
+    global _LAST_UPLOAD_MS, _MAX_UPLOAD_MS, _SUM_UPLOAD_MS, _LAST_UPLOAD_BYTES, _SUM_UPLOAD_BYTES, _UPLOAD_COUNT, _UPLOAD_FAILURES
+    with _QUEUE_STATE_LOCK:
+        if failed:
+            _UPLOAD_FAILURES += 1
+            return
+        if duration_ms < 0:
+            return
+        _LAST_UPLOAD_MS = float(duration_ms)
+        _SUM_UPLOAD_MS += float(duration_ms)
+        _UPLOAD_COUNT += 1
+        if duration_ms > _MAX_UPLOAD_MS:
+            _MAX_UPLOAD_MS = float(duration_ms)
+        if size_bytes > 0:
+            _LAST_UPLOAD_BYTES = int(size_bytes)
+            _SUM_UPLOAD_BYTES += int(size_bytes)
 
 
 def trim_memory(force: bool = False) -> bool:
@@ -186,7 +227,7 @@ async def run_guarded_render(
     Returns a fresh `io.BytesIO` buffer (or `None` if `render_fn` returns `None`).
     Raises `RenderQueueFullError` if more than `MAX_QUEUE_WAIT` renders are waiting.
     """
-    global _ACTIVE_RENDERS, _WAITING_RENDERS, _TOTAL_RENDERS, _TOTAL_REJECTED
+    global _ACTIVE_RENDERS, _WAITING_RENDERS, _MAX_QUEUE_DEPTH, _TOTAL_RENDERS, _TOTAL_REJECTED, _TOTAL_CANCELLED, _SINGLE_FLIGHT_HITS, _LAST_RENDER_MS, _MAX_RENDER_MS, _SUM_RENDER_MS, _LAST_RENDER_TAG, _LAST_QUEUE_MS, _MAX_QUEUE_MS, _SUM_QUEUE_MS
 
     if cache_key:
         hit = cache_get(cache_key)
@@ -195,16 +236,51 @@ async def run_guarded_render(
             out.seek(0)
             return out
 
+    # Single-Flight: coalesce identical concurrent requests (strictly keyed by loop + cache_key)
+    loop = asyncio.get_running_loop()
+    sf_key = (id(loop), cache_key) if cache_key else None
+    leader_fut: asyncio.Future | None = None
+    if sf_key is not None:
+        existing_fut = _INFLIGHT_BY_KEY.get(sf_key)
+        if existing_fut is not None and not existing_fut.done():
+            with _QUEUE_STATE_LOCK:
+                _SINGLE_FLIGHT_HITS += 1
+            try:
+                shared_raw = await asyncio.wait_for(
+                    asyncio.shield(existing_fut),
+                    timeout=max(0.01, float(wait_timeout)),
+                )
+            except asyncio.TimeoutError:
+                with _QUEUE_STATE_LOCK:
+                    _TOTAL_REJECTED += 1
+                raise RenderQueueTimeoutError(
+                    f"⏳ Waktu tunggu antrean render habis ({wait_timeout:.1f}d). Coba lagi beberapa saat!"
+                ) from None
+            if shared_raw is None:
+                return None
+            out = io.BytesIO(shared_raw)
+            out.seek(0)
+            return out
+        leader_fut = loop.create_future()
+        _INFLIGHT_BY_KEY[sf_key] = leader_fut
+
     with _QUEUE_STATE_LOCK:
         if _WAITING_RENDERS >= MAX_QUEUE_WAIT:
             _TOTAL_REJECTED += 1
+            if sf_key is not None and _INFLIGHT_BY_KEY.get(sf_key) is leader_fut:
+                _INFLIGHT_BY_KEY.pop(sf_key, None)
+            if leader_fut is not None and not leader_fut.done():
+                leader_fut.cancel()
             raise RenderQueueFullError(
                 f"⏳ Antrean render sedang penuh ({_WAITING_RENDERS}/{MAX_QUEUE_WAIT} menunggu). Coba lagi beberapa detik lagi!"
             )
         _WAITING_RENDERS += 1
+        if _WAITING_RENDERS > _MAX_QUEUE_DEPTH:
+            _MAX_QUEUE_DEPTH = _WAITING_RENDERS
 
     sem = _get_loop_semaphore()
     acquired = False
+    _t_queue_start = time.perf_counter()
     try:
         try:
             await asyncio.wait_for(sem.acquire(), timeout=max(0.01, float(wait_timeout)))
@@ -212,28 +288,66 @@ async def run_guarded_render(
         except asyncio.TimeoutError:
             with _QUEUE_STATE_LOCK:
                 _TOTAL_REJECTED += 1
-            raise RenderQueueTimeoutError(
+            err = RenderQueueTimeoutError(
                 f"⏳ Waktu tunggu antrean render habis ({wait_timeout:.1f}d). Coba lagi beberapa saat!"
-            ) from None
+            )
+            if leader_fut is not None and not leader_fut.done():
+                leader_fut.set_exception(err)
+            raise err from None
+        except asyncio.CancelledError:
+            with _QUEUE_STATE_LOCK:
+                _TOTAL_CANCELLED += 1
+            raise
+        _q_ms = (time.perf_counter() - _t_queue_start) * 1000.0
         with _QUEUE_STATE_LOCK:
             _WAITING_RENDERS = max(0, _WAITING_RENDERS - 1)
             _ACTIVE_RENDERS += 1
             _TOTAL_RENDERS += 1
+            _LAST_QUEUE_MS = _q_ms
+            _SUM_QUEUE_MS += _q_ms
+            if _q_ms > _MAX_QUEUE_MS:
+                _MAX_QUEUE_MS = _q_ms
         try:
+            _t_start = time.perf_counter()
             res = await asyncio.to_thread(render_fn, *args, **kwargs)
+            _dt_ms = (time.perf_counter() - _t_start) * 1000.0
             raw = _extract_bytes(res)
+            _tag = (cache_key.split(":", 1)[0] if cache_key else getattr(render_fn, "__name__", "render"))
+            with _QUEUE_STATE_LOCK:
+                _LAST_RENDER_MS = _dt_ms
+                _SUM_RENDER_MS += _dt_ms
+                if _dt_ms > _MAX_RENDER_MS:
+                    _MAX_RENDER_MS = _dt_ms
+                _LAST_RENDER_TAG = _tag
+                _PERF_HISTORY.append((_tag, round(_dt_ms, 1), round(_q_ms, 1), round(len(raw or b"") / 1024.0, 1)))
             if raw is None:
+                if leader_fut is not None and not leader_fut.done():
+                    leader_fut.set_result(None)
                 return None
             if cache_key:
                 cache_put(cache_key, raw, ttl=ttl)
+            if leader_fut is not None and not leader_fut.done():
+                leader_fut.set_result(raw)
             out = io.BytesIO(raw)
             out.seek(0)
             return out
+        except asyncio.CancelledError:
+            with _QUEUE_STATE_LOCK:
+                _TOTAL_CANCELLED += 1
+            raise
+        except BaseException as _exc:
+            if leader_fut is not None and not leader_fut.done():
+                leader_fut.set_exception(_exc)
+            raise
         finally:
             with _QUEUE_STATE_LOCK:
                 _ACTIVE_RENDERS = max(0, _ACTIVE_RENDERS - 1)
             trim_memory()
     finally:
+        if sf_key is not None and _INFLIGHT_BY_KEY.get(sf_key) is leader_fut:
+            _INFLIGHT_BY_KEY.pop(sf_key, None)
+        if leader_fut is not None and not leader_fut.done():
+            leader_fut.cancel()
         if acquired:
             sem.release()
         else:
@@ -283,12 +397,31 @@ def get_resource_snapshot() -> dict[str, Any]:
         c_bytes = _CACHE_BYTES
         c_hits = _CACHE_HITS
         c_misses = _CACHE_MISSES
+        c_evict = _CACHE_EVICTIONS
 
     with _QUEUE_STATE_LOCK:
         q_active = _ACTIVE_RENDERS
         q_wait = _WAITING_RENDERS
         q_total = _TOTAL_RENDERS
         q_rej = _TOTAL_REJECTED
+        q_canc = _TOTAL_CANCELLED
+        q_max_d = _MAX_QUEUE_DEPTH
+        sf_hits = _SINGLE_FLIGHT_HITS
+        r_last = _LAST_RENDER_MS
+        r_max = _MAX_RENDER_MS
+        r_avg = (_SUM_RENDER_MS / q_total) if q_total > 0 else 0.0
+        r_tag = _LAST_RENDER_TAG
+        qw_last = _LAST_QUEUE_MS
+        qw_max = _MAX_QUEUE_MS
+        qw_avg = (_SUM_QUEUE_MS / q_total) if q_total > 0 else 0.0
+        up_last = _LAST_UPLOAD_MS
+        up_max = _MAX_UPLOAD_MS
+        up_avg = (_SUM_UPLOAD_MS / _UPLOAD_COUNT) if _UPLOAD_COUNT > 0 else 0.0
+        up_cnt = _UPLOAD_COUNT
+        up_fail = _UPLOAD_FAILURES
+        up_last_kb = round(_LAST_UPLOAD_BYTES / 1024.0, 1)
+        up_avg_kb = round((_SUM_UPLOAD_BYTES / _UPLOAD_COUNT) / 1024.0, 1) if _UPLOAD_COUNT > 0 else 0.0
+        hist_recent = list(_PERF_HISTORY)[-3:]
 
     if cur_mb >= RAM_CRIT_MB:
         status = "CRITICAL"
@@ -310,6 +443,25 @@ def get_resource_snapshot() -> dict[str, Any]:
         "queue_max_wait": MAX_QUEUE_WAIT,
         "queue_total": q_total,
         "queue_rejected": q_rej,
+        "queue_cancelled": q_canc,
+        "queue_max_depth": q_max_d,
+        "single_flight_hits": sf_hits,
+        "cache_evictions": c_evict,
+        "render_last_ms": round(r_last, 1),
+        "render_avg_ms": round(r_avg, 1),
+        "render_max_ms": round(r_max, 1),
+        "render_last_tag": r_tag,
+        "queue_wait_last_ms": round(qw_last, 1),
+        "queue_wait_avg_ms": round(qw_avg, 1),
+        "queue_wait_max_ms": round(qw_max, 1),
+        "upload_last_ms": round(up_last, 1),
+        "upload_avg_ms": round(up_avg, 1),
+        "upload_max_ms": round(up_max, 1),
+        "upload_count": up_cnt,
+        "upload_failures": up_fail,
+        "upload_last_kb": up_last_kb,
+        "upload_avg_kb": up_avg_kb,
+        "perf_history": hist_recent,
         "cache_entries": c_entries,
         "cache_max_entries": CACHE_MAX_ENTRIES,
         "cache_mb": round(c_bytes / 1024 / 1024, 2),
