@@ -5667,7 +5667,7 @@ class AuctionCreateLauncherView(discord.ui.View):
         super().__init__(timeout=180)
         self.author_id = int(author_id)
         self.bag_items = bag_items[:25]
-        self.selected_fish = self.bag_items[0]["fish_key"] if self.bag_items else None
+        self.selected_fish = (self.bag_items[0].get("key") or self.bag_items[0].get("fish_key")) if self.bag_items else None
         _base = int(FISH_SPECIES.get(self.selected_fish, {}).get("price", 10000)) if self.selected_fish else 10000
         self.start_price = max(1, _base)
         self.duration_min = 10
@@ -5678,7 +5678,7 @@ class AuctionCreateLauncherView(discord.ui.View):
         self.clear_items()
         opts = []
         for it in self.bag_items:
-            fk = it["fish_key"]
+            fk = it.get("key") or it.get("fish_key")
             meta = FISH_SPECIES.get(fk, {"name": fk, "emoji": "🐟", "price": 0})
             opts.append(discord.SelectOption(
                 label=f"{meta['name']} (x{it['qty']})"[:100],
