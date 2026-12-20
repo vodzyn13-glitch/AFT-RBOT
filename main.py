@@ -250,6 +250,88 @@ async def on_command_error(ctx, error):
     spawn_bg_task(_notify_dev_command_error(ctx, error))
 
 
+async def _send_dev_interaction_error_alert(bot_instance, kind: str, label: str, interaction, error: BaseException):
+    try:
+        dev_id = int(OWNER_USER_ID)
+        dev_user = bot_instance.get_user(dev_id) or await bot_instance.fetch_user(dev_id)
+        if dev_user is None:
+            return
+        user_id = getattr(getattr(interaction, "user", None), "id", "unknown")
+        guild_id = getattr(getattr(interaction, "guild", None), "id", None) or "DM"
+        tb_text = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+        if len(tb_text) > 1200:
+            tb_text = tb_text[-1200:]
+        body = (
+            f"🚨 **AUTO ERROR ALERT • ΛΞTHERBØT ({kind})**\n"
+            f"**Target:** `{label}`\n"
+            f"**User ID:** `{user_id}` | **Guild ID:** `{guild_id}`\n"
+            f"**Error:** `{type(error).__name__}: {str(error)[:200]}`\n"
+            f"```py\n{tb_text}\n```"
+        )
+        await dev_user.send(body[:1990])
+    except Exception:
+        logger.exception("Gagal mengirim alert error %s ke Developer", kind)
+
+
+def setup_global_interaction_error_handlers(bot_instance):
+    """Pasang global bot.tree.on_error dan centralized discord.ui.View.on_error."""
+    if not getattr(bot_instance, "_aether_interaction_err_handlers_ready", False):
+        bot_instance._aether_interaction_err_handlers_ready = True
+
+        async def _global_tree_on_error(interaction, error):
+            cmd = getattr(interaction, "command", None)
+            cmd_name = getattr(cmd, "qualified_name", None) or getattr(cmd, "name", "unknown_slash")
+            uid = getattr(getattr(interaction, "user", None), "id", "unknown")
+            gid = getattr(getattr(interaction, "guild", None), "id", None) or "DM"
+            logger.error(
+                "Unhandled slash command error in /%s (user=%s, guild=%s): %s",
+                cmd_name, uid, gid, error,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+            msg = "⚠️ Terjadi kesalahan saat menjalankan perintah slash. Tim developer sudah diberitahu."
+            try:
+                if interaction.response.is_done():
+                    await interaction.followup.send(msg, ephemeral=True)
+                else:
+                    await interaction.response.send_message(msg, ephemeral=True)
+            except Exception:
+                pass
+            try:
+                spawn_bg_task(_send_dev_interaction_error_alert(bot_instance, "SLASH", f"/{cmd_name}", interaction, error))
+            except Exception:
+                pass
+
+        bot_instance.tree.on_error = _global_tree_on_error
+
+    if not getattr(discord.ui.View, "_aether_central_on_error_patched", False):
+        discord.ui.View._aether_central_on_error_patched = True
+
+        async def _central_view_on_error(self, interaction, error, item):
+            view_name = self.__class__.__name__
+            item_cid = getattr(item, "custom_id", None) or getattr(item, "label", None) or type(item).__name__
+            uid = getattr(getattr(interaction, "user", None), "id", "unknown")
+            gid = getattr(getattr(interaction, "guild", None), "id", None) or "DM"
+            logger.error(
+                "Unhandled View error in %s (%s, user=%s, guild=%s): %s",
+                view_name, item_cid, uid, gid, error,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+            msg = "⚠️ Terjadi kesalahan saat memproses tombol/menu. Coba ulangi beberapa saat lagi."
+            try:
+                if interaction.response.is_done():
+                    await interaction.followup.send(msg, ephemeral=True)
+                else:
+                    await interaction.response.send_message(msg, ephemeral=True)
+            except Exception:
+                pass
+            try:
+                spawn_bg_task(_send_dev_interaction_error_alert(bot_instance, "VIEW", f"{view_name}:{item_cid}", interaction, error))
+            except Exception:
+                pass
+
+        discord.ui.View.on_error = _central_view_on_error
+
+
 # =========================================
 # START ΛΞTHERBØT
 # =========================================
@@ -265,6 +347,7 @@ if __name__ == "__main__":
     setup_trial_access(bot)
     setup_spam_block_handlers(bot)
     slash_commands.setup_slash_commands(bot)
+    setup_global_interaction_error_handlers(bot)
 
     print("================================")
     print("       ΛΞTHERBØT SYSTEM READY")
