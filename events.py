@@ -148,7 +148,7 @@ async def check_levels():
         total = get_voice_total(member.id, guild.id)
         new_level = calculate_level(total)
 
-        with get_db() as db:
+        with get_db_immediate() as db:
             data = db.execute(
                 "SELECT level FROM members WHERE user_id = ?",
                 (str(member.id),)
@@ -402,7 +402,7 @@ async def reconcile_active_voice():
         joined = datetime.fromisoformat(row["joined_at"])
         elapsed = max(0, int((now - joined).total_seconds()))
 
-        with get_db() as db:
+        with get_db_immediate() as db:
             data = db.execute(
                 "SELECT level, voice_seconds FROM members WHERE user_id = ?",
                 (str(member.id),)
@@ -514,7 +514,7 @@ async def on_guild_join(guild: discord.Guild):
     set_auto_detect(guild.id, False)
     if is_auto_brand_enabled(guild.id):
         await sync_bot_guild_nickname(guild)
-    asyncio.create_task(send_dev_guild_join_report(bot, guild))
+    spawn_bg_task(send_dev_guild_join_report(bot, guild))
 
 
 @bot.event
@@ -713,7 +713,7 @@ async def on_voice_state_update(member, before, after):
             await announce_level_up(before.channel, member, new_level)
 
     if after.channel is not None:
-        with get_db() as db:
+        with get_db_immediate() as db:
             db.execute(
                 "INSERT OR IGNORE INTO members (user_id, level, voice_seconds) VALUES (?, 1, 0)",
                 (str(member.id),)

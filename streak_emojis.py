@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import io
 import logging
@@ -499,7 +500,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             continue
 
         try:
-            gif_bytes = render_frozen_fire_emoji_gif() if name == "aether_fire_frozen" else render_fire_emoji_gif(*colors)
+            gif_bytes = await asyncio.to_thread(render_frozen_fire_emoji_gif) if name == "aether_fire_frozen" else await asyncio.to_thread(render_fire_emoji_gif, *colors)
             eid, animated = await _create_app_emoji(bot, name, gif_bytes)
             STREAK_EMOJI_CACHE[name] = f"<{'a' if animated else ''}:{name}:{eid}>"
             logger.info("Uploaded animated streak emoji: %s (id=%s)", name, eid)
@@ -513,7 +514,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             STREAK_EMOJI_CACHE[r_name] = f"<{'a' if animated else ''}:{r_name}:{eid}>"
             continue
         try:
-            gif_bytes = render_ring_emoji_gif(r_key)
+            gif_bytes = await asyncio.to_thread(render_ring_emoji_gif, r_key)
             eid, animated = await _create_app_emoji(bot, r_name, gif_bytes)
             STREAK_EMOJI_CACHE[r_name] = f"<{'a' if animated else ''}:{r_name}:{eid}>"
             logger.info("Uploaded animated ring emoji: %s (id=%s)", r_name, eid)
@@ -527,7 +528,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             STREAK_EMOJI_CACHE[s_name] = f"<{'a' if animated else ''}:{s_name}:{eid}>"
             continue
         try:
-            gif_bytes = render_stock_emoji_gif(s_key)
+            gif_bytes = await asyncio.to_thread(render_stock_emoji_gif, s_key)
             eid, animated = await _create_app_emoji(bot, s_name, gif_bytes)
             STREAK_EMOJI_CACHE[s_name] = f"<{'a' if animated else ''}:{s_name}:{eid}>"
             logger.info("Uploaded animated stock emoji: %s (id=%s)", s_name, eid)
@@ -541,7 +542,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             STREAK_EMOJI_CACHE[fr_name] = f"<{'a' if animated else ''}:{fr_name}:{eid}>"
             continue
         try:
-            gif_bytes = render_fish_rod_emoji_gif(fr_key)
+            gif_bytes = await asyncio.to_thread(render_fish_rod_emoji_gif, fr_key)
             eid, animated = await _create_app_emoji(bot, fr_name, gif_bytes)
             STREAK_EMOJI_CACHE[fr_name] = f"<{'a' if animated else ''}:{fr_name}:{eid}>"
             logger.info("Uploaded animated fish rod emoji: %s (id=%s)", fr_name, eid)
@@ -555,7 +556,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             STREAK_EMOJI_CACHE[ft_name] = f"<{'a' if animated else ''}:{ft_name}:{eid}>"
             continue
         try:
-            gif_bytes = render_fish_tier_emoji_gif(ft_key)
+            gif_bytes = await asyncio.to_thread(render_fish_tier_emoji_gif, ft_key)
             eid, animated = await _create_app_emoji(bot, ft_name, gif_bytes)
             STREAK_EMOJI_CACHE[ft_name] = f"<{'a' if animated else ''}:{ft_name}:{eid}>"
             logger.info("Uploaded animated fish tier emoji: %s (id=%s)", ft_name, eid)
@@ -569,7 +570,7 @@ async def sync_streak_application_emojis(bot: commands.Bot, force: bool = False)
             STREAK_EMOJI_CACHE[sp_name] = f"<{'a' if animated else ''}:{sp_name}:{eid}>"
             continue
         try:
-            gif_bytes = render_fish_species_emoji_gif(sp_key)
+            gif_bytes = await asyncio.to_thread(render_fish_species_emoji_gif, sp_key)
             eid, animated = await _create_app_emoji(bot, sp_name, gif_bytes)
             STREAK_EMOJI_CACHE[sp_name] = f"<{'a' if animated else ''}:{sp_name}:{eid}>"
             logger.info("Uploaded animated fish species emoji: %s (id=%s)", sp_name, eid)

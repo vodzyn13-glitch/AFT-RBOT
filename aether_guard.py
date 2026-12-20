@@ -31,7 +31,7 @@ RAM_WARN_MB = 190.0
 RAM_CRIT_MB = 225.0
 
 MAX_QUEUE_WAIT = 5
-QUEUE_WAIT_TIMEOUT = 25.0                 # max seconds a queued render may wait for Semaphore(1)
+QUEUE_WAIT_TIMEOUT = 45.0                 # max seconds a queued render may wait for Semaphore(1)
 CACHE_MAX_ENTRIES = 12
 CACHE_MAX_TOTAL_BYTES = 12 * 1024 * 1024  # 12 MB total compressed bytes cap
 CACHE_DEFAULT_TTL = 180.0                 # 3 minutes
@@ -262,6 +262,10 @@ async def run_guarded_render(
             out.seek(0)
             return out
         leader_fut = loop.create_future()
+        def _consume_leader_exc(_f: asyncio.Future) -> None:
+            if not _f.cancelled():
+                _f.exception()
+        leader_fut.add_done_callback(_consume_leader_exc)
         _INFLIGHT_BY_KEY[sf_key] = leader_fut
 
     with _QUEUE_STATE_LOCK:

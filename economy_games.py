@@ -577,7 +577,7 @@ async def send_money(ctx, member: discord.Member, jumlah: str):
     embed.add_field(name="💳 Wallet Pengirim", value=format_cash(int(s_after["wallet"])), inline=True)
     embed.add_field(name="📥 Diterima Oleh", value=member.mention, inline=True)
     await ctx.send(embed=embed)
-    asyncio.create_task(check_and_log_suspicious_tx(bot, ctx.author.id, member.id, amount, "transfer", ctx.guild))
+    spawn_bg_task(check_and_log_suspicious_tx(bot, ctx.author.id, member.id, amount, "transfer", ctx.guild))
 
 
 @bot.command(name="richest", aliases=["rich", "topcash"])
@@ -3095,17 +3095,6 @@ def _fetch_stock_trade_flow_24h(symbols: list[str]) -> dict[str, dict]:
     except Exception:
         return {}
     return flow
-
-
-def build_stock_market_payload(guild: discord.Guild = None, focus_sym: str = "AETH", layout_mode: str = "desktop"):
-    from streak_emojis import render_stock_market_gif
-
-    rows, hist_by_sym, alert_ch_id = fetch_stock_market_data(guild)
-    flow_by_sym = _fetch_stock_trade_flow_24h([r["symbol"] for r in rows])
-    embed = build_stock_market_embed(guild, focus_sym=focus_sym, rows=rows, alert_ch_id=alert_ch_id)
-    gif_buf = render_stock_market_gif(rows, hist_by_sym, focus_sym=focus_sym, trade_flow_by_sym=flow_by_sym, layout_mode=layout_mode)
-    file = discord.File(gif_buf, filename="stock_market.gif")
-    return embed, file
 
 
 async def build_stock_market_payload_async(guild: discord.Guild = None, focus_sym: str = "AETH", layout_mode: str = "desktop"):
@@ -6108,7 +6097,7 @@ class TradeSessionView(discord.ui.View):
                 self._cleanup()
                 _barter_vol = max(int(self.offers["a"]["cash"]), int(self.offers["b"]["cash"]))
                 if _barter_vol > 0:
-                    asyncio.create_task(check_and_log_suspicious_tx(
+                    spawn_bg_task(check_and_log_suspicious_tx(
                         bot, self.user_a.id, self.user_b.id, _barter_vol, "barter", interaction.guild,
                         extra_note=f"Ikan A:{len(self.offers['a']['fish'])} B:{len(self.offers['b']['fish'])}"
                     ))

@@ -157,6 +157,26 @@ logging.basicConfig(
 )
 logger = logging.getLogger("aetherbot")
 
+_BG_TASKS: set = set()
+
+
+def spawn_bg_task(coro, name: str | None = None):
+    """Schedule a background asyncio task with a strong reference and exception retrieval."""
+    loop = asyncio.get_running_loop()
+    task = loop.create_task(coro, name=name) if name else loop.create_task(coro)
+    _BG_TASKS.add(task)
+
+    def _on_done(t: asyncio.Task) -> None:
+        _BG_TASKS.discard(t)
+        if t.cancelled():
+            return
+        exc = t.exception()
+        if exc is not None:
+            logger.warning("Background task %s failed: %s", t.get_name(), exc)
+
+    task.add_done_callback(_on_done)
+    return task
+
 # =========================================
 # DATABASE
 # =========================================
@@ -1129,7 +1149,7 @@ def format_progress_bar(current: int, maximum: int, length: int = 10) -> str:
 
 
 def ensure_member(user_id):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute(
             "INSERT OR IGNORE INTO members (user_id, level, voice_seconds) VALUES (?, 1, 0)",
             (str(user_id),)
@@ -1177,7 +1197,7 @@ def set_member_total_seconds(user_id, guild_id, target_seconds):
     saved_seconds = target_seconds - live_elapsed
     level = calculate_level(target_seconds)
 
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("""INSERT INTO members (user_id, level, voice_seconds)
             VALUES (?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
@@ -1199,7 +1219,7 @@ def is_auto_detect_enabled(guild_id):
 
 
 def set_update_channel(guild_id, channel_id, enabled=True):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("""INSERT INTO update_announcement_settings
             (guild_id, channel_id, enabled, updated_at)
             VALUES (?, ?, ?, ?)
@@ -1227,7 +1247,7 @@ def get_all_enabled_update_channels():
 
 
 def set_auto_detect(guild_id, enabled):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("""INSERT INTO moderation_settings
             (guild_id, auto_detect_enabled, updated_at)
             VALUES (?, ?, ?)
@@ -1476,7 +1496,7 @@ def block_user_spam(
         "appealed_at": "",
     }
     try:
-        with get_db() as db:
+        with get_db_immediate() as db:
             db.execute(
                 """INSERT OR REPLACE INTO blocked_users
                    (user_id, username, display_name, reason, guild_id, guild_name, blocked_at, appeal_message, appealed_at)
@@ -1509,7 +1529,7 @@ def unblock_user_spam(user_id: int) -> bool:
     _USER_SPAM_FORCE_LAST.pop(uid, None)
     _USER_SPAM_STRIKES.pop(uid, None)
     try:
-        with get_db() as db:
+        with get_db_immediate() as db:
             cur = db.execute("DELETE FROM blocked_users WHERE user_id = ?", (str(uid),))
             existed = existed or (cur.rowcount > 0)
     except Exception:
@@ -1524,7 +1544,7 @@ def save_user_appeal(user_id: int, username: str, display_name: str, message: st
         return None
     now_iso = datetime.now(JAKARTA).isoformat()
     try:
-        with get_db() as db:
+        with get_db_immediate() as db:
             db.execute(
                 """UPDATE blocked_users
                    SET username = ?, display_name = ?, appeal_message = ?, appealed_at = ?,
@@ -1923,7 +1943,7 @@ def _install_ui_blacklist_guard():
                 just_blocked, attempts, rem = record_spam_lock_force_attempt(interaction.user, interaction.guild)
                 try:
                     if just_blocked:
-                        asyncio.create_task(notify_dev_user_blocked(interaction.client, interaction.user, interaction.guild, is_appeal=False))
+                        spawn_bg_task(notify_dev_user_blocked(interaction.client, interaction.user, interaction.guild, is_appeal=False))
                         if not interaction.response.is_done():
                             await interaction.response.send_message(
                                 embed=make_user_blocked_embed(get_user_block_info(interaction.user.id), just_blocked=True),
@@ -1982,7 +2002,7 @@ def _install_ui_blacklist_guard():
                 just_blocked, attempts, rem = record_spam_lock_force_attempt(interaction.user, interaction.guild)
                 try:
                     if just_blocked:
-                        asyncio.create_task(notify_dev_user_blocked(interaction.client, interaction.user, interaction.guild, is_appeal=False))
+                        spawn_bg_task(notify_dev_user_blocked(interaction.client, interaction.user, interaction.guild, is_appeal=False))
                         if not interaction.response.is_done():
                             await interaction.response.send_message(
                                 embed=make_user_blocked_embed(get_user_block_info(interaction.user.id), just_blocked=True),
@@ -2716,7 +2736,7 @@ def get_shop_price(guild_id: int, item_key: str, duration_days: int) -> int:
 
 def set_shop_price(guild_id: int, item_key: str, duration_days: int, price: int):
     ts = now_utc().isoformat()
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute(
             """INSERT INTO shop_prices (guild_id, item_key, duration_days, price, updated_at)
             VALUES (?, ?, ?, ?, ?)
@@ -2738,7 +2758,7 @@ def is_shop_item_enabled(guild_id: int, item_key: str) -> bool:
 
 def set_shop_item_enabled(guild_id: int, item_key: str, enabled: bool):
     ts = now_utc().isoformat()
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute(
             """INSERT INTO shop_item_settings (guild_id, item_key, enabled, updated_at)
             VALUES (?, ?, ?, ?)
@@ -2750,7 +2770,7 @@ def set_shop_item_enabled(guild_id: int, item_key: str, enabled: bool):
 
 
 def reset_shop_prices(guild_id: int):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("DELETE FROM shop_prices WHERE guild_id = ?", (str(guild_id),))
 
 
@@ -5267,7 +5287,7 @@ def detect_toxic_word(content):
 
 
 def get_strike_and_increment(guild_id, user_id):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("""INSERT OR IGNORE INTO moderation_strikes
             (guild_id, user_id, strikes, updated_at)
             VALUES (?, ?, 0, ?)""",
@@ -5289,7 +5309,7 @@ def get_strike_and_increment(guild_id, user_id):
 
 
 def record_moderation(guild_id, user_id, strike, matched_word, content, action):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("""INSERT INTO moderation_logs
             (guild_id, user_id, strike, matched_word, message_content, created_at, action)
             VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -9604,7 +9624,7 @@ def is_dev_private(viewer, target) -> bool:
             if now_m - _DEV_PEEK_COOLDOWN.get(viewer_id, 0.0) >= 30.0:
                 _DEV_PEEK_COOLDOWN[viewer_id] = now_m
                 v_label = str(getattr(viewer, "display_name", None) or viewer)
-                asyncio.get_running_loop().create_task(_send_dev_peek_alert(v_label, viewer_id))
+                spawn_bg_task(_send_dev_peek_alert(v_label, viewer_id))
         except Exception:
             pass
         return True

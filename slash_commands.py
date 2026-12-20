@@ -10,6 +10,7 @@ from trial_access import (
     make_request_access_view,
 )
 from core import (
+    spawn_bg_task,
     bot,
     OWNER_USER_ID,
     HELP_SLIDE_CATEGORIES,
@@ -116,7 +117,7 @@ class _SlashContext:
                     await msg.delete()
                 except discord.HTTPException:
                     pass
-            asyncio.create_task(_auto_del())
+            spawn_bg_task(_auto_del())
 
         return msg
 
@@ -215,7 +216,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
             just_blocked, attempts, rem = record_spam_lock_force_attempt(interaction.user, interaction.guild)
             try:
                 if just_blocked:
-                    asyncio.create_task(notify_dev_user_blocked(bot_instance, interaction.user, interaction.guild, is_appeal=False))
+                    spawn_bg_task(notify_dev_user_blocked(bot_instance, interaction.user, interaction.guild, is_appeal=False))
                     if not interaction.response.is_done():
                         await interaction.response.send_message(
                             embed=make_user_blocked_embed(get_user_block_info(interaction.user.id), just_blocked=True),

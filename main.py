@@ -195,7 +195,7 @@ async def on_command_error(ctx, error):
         if str(error).startswith("SPAM_LOCKED:"):
             just_blocked, attempts, rem_sec = record_spam_lock_force_attempt(ctx.author, ctx.guild)
             if just_blocked:
-                asyncio.create_task(notify_dev_user_blocked(bot, ctx.author, ctx.guild, is_appeal=False))
+                spawn_bg_task(notify_dev_user_blocked(bot, ctx.author, ctx.guild, is_appeal=False))
                 try:
                     await ctx.send(
                         embed=make_user_blocked_embed(get_user_block_info(ctx.author.id), just_blocked=True),
@@ -247,7 +247,7 @@ async def on_command_error(ctx, error):
     await ctx.send(
         "Terjadi kesalahan saat menjalankan perintah."
     )
-    asyncio.create_task(_notify_dev_command_error(ctx, error))
+    spawn_bg_task(_notify_dev_command_error(ctx, error))
 
 
 # =========================================

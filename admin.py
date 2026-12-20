@@ -467,7 +467,7 @@ async def modhistory(ctx, member: discord.Member):
 @bot.command(name="resetstrike", hidden=True)
 @is_developer()
 async def resetstrike(ctx, member: discord.Member):
-    with get_db() as db:
+    with get_db_immediate() as db:
         db.execute("""INSERT INTO moderation_strikes
             (guild_id, user_id, strikes, updated_at)
             VALUES (?, ?, 0, ?)
