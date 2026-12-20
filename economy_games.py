@@ -153,13 +153,14 @@ class BalanceThemeSelect(discord.ui.Select):
                 f"🔒 Tema ini belum kamu miliki. Beli dulu di `!shop` → **Kartu ATM**!",
                 ephemeral=True,
             )
+        await interaction.response.defer()
         _set_user_atm_theme(self.owner_id, chosen)
         embed, file = await asyncio.to_thread(_build_balance_payload, interaction.user, chosen)
         new_view = BalanceCardView(self.owner_id, chosen)
         if file is not None:
-            await interaction.response.edit_message(embed=embed, attachments=[file], view=new_view)
+            await interaction.edit_original_response(embed=embed, attachments=[file], view=new_view)
         else:
-            await interaction.response.edit_message(embed=embed, view=new_view)
+            await interaction.edit_original_response(embed=embed, view=new_view)
 
 
 class BalanceCardView(discord.ui.View):
