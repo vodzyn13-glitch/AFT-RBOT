@@ -163,10 +163,10 @@ logger = logging.getLogger("aetherbot")
 
 @contextmanager
 def get_db():
-    db = sqlite3.connect(DB_PATH, timeout=5)
+    db = sqlite3.connect(DB_PATH, timeout=15)
     db.row_factory = sqlite3.Row
     try:
-        db.execute("PRAGMA busy_timeout = 5000")
+        db.execute("PRAGMA busy_timeout = 15000")
         yield db
         db.commit()
     except Exception:
@@ -178,16 +178,30 @@ def get_db():
 
 @contextmanager
 def get_db_immediate():
-    db = sqlite3.connect(DB_PATH, timeout=5, isolation_level=None)
+    db = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)
     db.row_factory = sqlite3.Row
     try:
-        db.execute("PRAGMA busy_timeout = 5000")
-        db.execute("BEGIN IMMEDIATE")
+        db.execute("PRAGMA busy_timeout = 15000")
+        last_err = None
+        for _attempt in range(5):
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                last_err = None
+                break
+            except sqlite3.OperationalError as _err:
+                if "locked" not in str(_err).lower() and "busy" not in str(_err).lower():
+                    raise
+                last_err = _err
+                import time as _t
+                _t.sleep(0.05 * (_attempt + 1))
+        if last_err is not None:
+            raise last_err
         yield db
         db.execute("COMMIT")
     except Exception:
         try:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
         except sqlite3.Error:
             pass
         raise
