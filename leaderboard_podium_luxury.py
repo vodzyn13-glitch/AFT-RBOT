@@ -18,8 +18,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 CANVAS_W = 960
 CANVAS_H = 540
-NUM_FRAMES = 12
-FRAME_DURATION_MS = 80
+OUTPUT_SIZE = (800, 450)
+NUM_FRAMES = 10
+FRAME_DURATION_MS = 130
 
 GOLD_DARK = (128, 86, 22)
 GOLD_MID = (218, 174, 68)
@@ -518,7 +519,7 @@ def render_legendary_podium_gif_sync(
         ImageDraw.Draw(sh).polygon([(sx, 0), (sx + 44, 0), (sx - 160, CANVAS_H), (sx - 204, CANVAS_H)], fill=(255, 255, 255, 16))
         fr.alpha_composite(sh)
 
-        rgb = fr.convert("RGB")
+        rgb = fr.convert("RGB").resize(OUTPUT_SIZE, Image.Resampling.LANCZOS)
         frames.append(rgb.quantize(palette=_shared_quant, dither=Image.Dither.NONE))
         del ov, sh, fr, rgb
 

@@ -639,9 +639,9 @@ def render_sultan_profile_gif(
     bio_text: str = "",
     status_str: str = "online",
     joined_str: str = "-",
-    n_frames: int = 16,
-    duration_ms: int = 95,
-    gif_size: tuple[int, int] = (1024, 576),
+    n_frames: int = 10,
+    duration_ms: int = 130,
+    gif_size: tuple[int, int] = (800, 450),
     load_font_fn: Callable | None = None,
 ) -> io.BytesIO:
     """Render 16-frame seamless AAA Sultan Profile Card GIF (avatar & text stay 100% static)."""

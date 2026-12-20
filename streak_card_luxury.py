@@ -25,8 +25,9 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 CANVAS_W = 960
 CANVAS_H = 540
-NUM_FRAMES = 14
-FRAME_DURATION_MS = 75
+OUTPUT_SIZE = (800, 450)
+NUM_FRAMES = 10
+FRAME_DURATION_MS = 130
 
 GOLD_DARK = (120, 82, 22)
 GOLD_MID = (212, 168, 68)
@@ -252,8 +253,19 @@ def _get_graded_template(tier_key: str, is_frozen: bool) -> Image.Image | None:
         return None
 
     cfg = STREAK_LUXURY_TIERS[tier_key]
-    raw = Image.open(tpl_path).convert("RGB").resize((CANVAS_W, CANVAS_H), Image.Resampling.LANCZOS)
-    graded = _shift_violet_hue_keep_gold(raw, cfg["target_hue"], cfg["hue_spread"], cfg["sat_mul"], cfg["bri_mul"])
+    _theme_png = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "assets",
+        "streak_themes",
+        f"streak_{tier_key.lower()}.png",
+    )
+    if os.path.exists(_theme_png):
+        graded = Image.open(_theme_png).convert("RGBA")
+        if graded.size != (CANVAS_W, CANVAS_H):
+            graded = graded.resize((CANVAS_W, CANVAS_H), Image.Resampling.LANCZOS)
+    else:
+        raw = Image.open(tpl_path).convert("RGB").resize((CANVAS_W, CANVAS_H), Image.Resampling.LANCZOS)
+        graded = _shift_violet_hue_keep_gold(raw, cfg["target_hue"], cfg["hue_spread"], cfg["sat_mul"], cfg["bri_mul"])
 
     if is_frozen:
         # Preserve tier color identity while adding crisp cyan frost vignette at corners
@@ -927,7 +939,7 @@ def render_luxury_streak_card_gif_sync(
         fr.alpha_composite(sh)
 
         # Reuse shared palette (preserves gold & tier vibrancy, eliminates per-frame MEDIANCUT)
-        rgb = fr.convert("RGB")
+        rgb = fr.convert("RGB").resize(OUTPUT_SIZE, Image.Resampling.LANCZOS)
         frames.append(rgb.quantize(palette=_shared_quant, dither=Image.Dither.NONE))
         del pl, sh, fr, rgb
 

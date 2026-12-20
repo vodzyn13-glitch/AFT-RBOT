@@ -3118,9 +3118,9 @@ def render_profile_card_gif(**kwargs) -> io.BytesIO:
                     bio_text=kwargs.get("bio_text", ""),
                     status_str=kwargs.get("status_str", "online"),
                     joined_str=kwargs.get("joined_str", "-"),
-                    n_frames=16,
-                    duration_ms=95,
-                    gif_size=(1024, 576),
+                    n_frames=10,
+                    duration_ms=130,
+                    gif_size=(800, 450),
                     load_font_fn=_load_pil_font,
                 )
         except Exception:

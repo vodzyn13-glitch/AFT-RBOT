@@ -5796,9 +5796,9 @@ async def lelang_command(ctx, ikan: str = None, harga_awal: str = None, durasi_m
                 "SELECT * FROM fish_auctions WHERE guild_id = ? AND status = 'active' ORDER BY id DESC LIMIT 10",
                 (str(ctx.guild.id),),
             ).fetchall()
-        _bag_items, _, _ = get_user_fish_bag_summary(ctx.author.id)
-        _launcher_v = AuctionCreateLauncherView(ctx.author.id, _bag_items) if _bag_items else None
         if not rows:
+            _bag_items, _, _ = get_user_fish_bag_summary(ctx.author.id)
+            _launcher_v = AuctionCreateLauncherView(ctx.author.id, _bag_items) if _bag_items else None
             if _launcher_v:
                 return await ctx.send(embed=_launcher_v.build_embed(), view=_launcher_v)
             return await ctx.send(embed=make_econ_embed("🔨 LELANG PASAR GELAP", "Belum ada lelang aktif. Tas ikanmu juga masih kosong (`!fish` dulu).", ECON_COLOR_DARK))
