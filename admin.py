@@ -713,7 +713,7 @@ class DevUserQuickFixView(discord.ui.View):
         uid = str(self.target_user_id)
         with get_db_immediate() as db:
             db.execute("UPDATE fish_profiles SET last_fish_at = NULL, updated_at = ? WHERE user_id = ?", (now_utc().isoformat(), uid))
-        await interaction.response.send_message(f"✅ Cooldown mancing untuk `{uid}` berhasil direset.", ephemeral=(interaction.guild is not None))
+        await interaction.response.send_message(f"✅ Jeda Pakai mancing untuk `{uid}` berhasil direset.", ephemeral=(interaction.guild is not None))
 
     @discord.ui.button(label="🎁 Reset CD Daily", style=discord.ButtonStyle.secondary, row=0)
     async def reset_daily_cd(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -722,9 +722,9 @@ class DevUserQuickFixView(discord.ui.View):
         uid = str(self.target_user_id)
         with get_db_immediate() as db:
             db.execute("DELETE FROM economy_cooldowns WHERE user_id = ? AND command_name = 'daily'", (uid,))
-        await interaction.response.send_message(f"✅ Cooldown `!daily` untuk `{uid}` berhasil direset.", ephemeral=(interaction.guild is not None))
+        await interaction.response.send_message(f"✅ Jeda Pakai `!daily` untuk `{uid}` berhasil direset.", ephemeral=(interaction.guild is not None))
 
-    @discord.ui.button(label="🔧 Full Durability Joran", style=discord.ButtonStyle.success, row=0)
+    @discord.ui.button(label="🔧 Full Ketahanan Joran", style=discord.ButtonStyle.success, row=0)
     async def fix_rod_dur(self, interaction: discord.Interaction, button: discord.ui.Button):
         if int(interaction.user.id) != int(OWNER_USER_ID):
             return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
@@ -736,7 +736,7 @@ class DevUserQuickFixView(discord.ui.View):
             rk = fp["rod_key"] if fp["rod_key"] in FISH_RODS else "basic"
             max_dur = int(FISH_RODS[rk]["max_durability"])
             db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (max_dur, now_utc().isoformat(), uid))
-        await interaction.response.send_message(f"✅ Durability joran **{FISH_RODS[rk]['name']}** milik `{uid}` dipulihkan ke `{max_dur}/{max_dur}`.", ephemeral=(interaction.guild is not None))
+        await interaction.response.send_message(f"✅ Ketahanan Joran **{FISH_RODS[rk]['name']}** milik `{uid}` dipulihkan ke `{max_dur}/{max_dur}`.", ephemeral=(interaction.guild is not None))
 
 
 class DevServerListView(discord.ui.View):
@@ -834,7 +834,7 @@ class DevUserLookupModal(discord.ui.Modal, title="🔎 Remote Lookup Data Member
         eq_t = get_user_equipped_title(uid_int)
         t_str = f"{eq_t['emoji']} {eq_t['label']}" if eq_t else "Tidak ada"
         clan_str = f"[{clan_row['tag']}] {clan_row['name']}" if clan_row else "Tidak ada"
-        rod_str = f"{fp['rod_key']} (Lv.{fp['skill_level']} • {fp['total_caught']} ikan • Dur {fp['durability']})" if fp else "Belum mancing"
+        rod_str = f"{fp['rod_key']} (Lv.{fp['skill_level']} • {fp['total_caught']} ikan • Ketahanan {fp['durability']})" if fp else "Belum mancing"
 
         usr = bot.get_user(uid_int)
         uname = str(usr) if usr else f"User #{uid}"

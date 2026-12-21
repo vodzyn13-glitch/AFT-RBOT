@@ -268,14 +268,23 @@ def _get_graded_template(tier_key: str, is_frozen: bool) -> Image.Image | None:
         graded = _shift_violet_hue_keep_gold(raw, cfg["target_hue"], cfg["hue_spread"], cfg["sat_mul"], cfg["bri_mul"])
 
     if is_frozen:
-        # Preserve tier color identity while adding crisp cyan frost vignette at corners
+        # Transform entire tier PNG into a crisp icy-blue frozen theme (0 extra files/RAM)
+        arr = np.asarray(graded.convert("RGB"), dtype=np.float32)
+        lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2])[..., None]
+        desat = arr * 0.25 + lum * 0.75
+        ice_tint = np.array([115.0, 205.0, 255.0], dtype=np.float32) / 255.0
+        iced = np.clip(desat * (0.45 + 0.90 * ice_tint) + np.array([6.0, 22.0, 42.0]), 0, 255).astype(np.uint8)
+        graded = Image.fromarray(iced, mode="RGB").convert("RGBA")
+
         frost = Image.new("RGBA", (CANVAS_W, CANVAS_H), (0, 0, 0, 0))
         fd = ImageDraw.Draw(frost)
-        fd.polygon([(0, 0), (220, 0), (0, 175)], fill=_rgba(FROST_PRIMARY, 58))
-        fd.polygon([(CANVAS_W, 0), (CANVAS_W - 220, 0), (CANVAS_W, 175)], fill=_rgba(FROST_PRIMARY, 58))
-        fd.polygon([(0, CANVAS_H), (200, CANVAS_H), (0, CANVAS_H - 140)], fill=_rgba(FROST_PRIMARY, 46))
-        fd.polygon([(CANVAS_W, CANVAS_H), (CANVAS_W - 200, CANVAS_H), (CANVAS_W, CANVAS_H - 140)], fill=_rgba(FROST_PRIMARY, 46))
-        frost = frost.filter(ImageFilter.GaussianBlur(14))
+        fd.polygon([(0, 0), (290, 0), (0, 220)], fill=_rgba(FROST_WHITE, 82))
+        fd.polygon([(CANVAS_W, 0), (CANVAS_W - 290, 0), (CANVAS_W, 220)], fill=_rgba(FROST_WHITE, 82))
+        fd.polygon([(0, CANVAS_H), (260, CANVAS_H), (0, CANVAS_H - 180)], fill=_rgba(FROST_PRIMARY, 95))
+        fd.polygon([(CANVAS_W, CANVAS_H), (CANVAS_W - 260, CANVAS_H), (CANVAS_W, CANVAS_H - 180)], fill=_rgba(FROST_PRIMARY, 95))
+        fd.rectangle((0, 0, CANVAS_W, 18), fill=_rgba(FROST_PRIMARY, 85))
+        fd.rectangle((0, CANVAS_H - 18, CANVAS_W, CANVAS_H), fill=_rgba(FROST_PRIMARY, 85))
+        frost = frost.filter(ImageFilter.GaussianBlur(16))
         graded.alpha_composite(frost)
 
     if len(_TEMPLATE_CACHE) >= 1:
@@ -706,7 +715,7 @@ def render_luxury_streak_card_gif_sync(
     W, H = CANVAS_W, CANVAS_H
     tier_key = resolve_luxury_tier_key(int(count or 0))
     cfg = STREAK_LUXURY_TIERS[tier_key]
-    pri = cfg["primary"]
+    pri = FROST_PRIMARY if is_frozen else cfg["primary"]
     sec = FROST_PRIMARY if is_frozen else cfg["secondary"]
 
     base = _get_graded_template(tier_key, is_frozen)

@@ -807,7 +807,7 @@ async def process_stock_market():
             try:
                 u = bot.get_user(int(ex["user_id"])) or await bot.fetch_user(int(ex["user_id"]))
                 if u:
-                    await u.send(f"✅ **Auto-Sell Limit Tercapai!** Menjual **{ex['shares']} lembar {ex['symbol']}** @ **{format_cash(ex['price'])}** → **+{format_cash(ex['proceeds'])}** masuk ke Wallet.")
+                    await u.send(f"✅ **Target Jual Otomatis Tercapai!** Menjual **{ex['shares']} lembar {ex['symbol']}** @ **{format_cash(ex['price'])}** → **+{format_cash(ex['proceeds'])}** masuk ke Wallet.")
             except Exception:
                 pass
         if not alerts:

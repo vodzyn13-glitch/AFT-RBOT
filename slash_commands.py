@@ -306,7 +306,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
             embed.set_footer(text="ΛΞTHERBØT • COMMAND HELP")
             return await ctx.send(embed=embed)
 
-        first_cat = HELP_SLIDE_CATEGORIES[0][0]
+        first_cat = "overview"
         embed = build_help_category_embed(bot_instance, first_cat, page=0)
         banner = get_banner_gif_file()
         view = HelpCategoryView(bot_instance, ctx, first_cat, page=0)
@@ -415,15 +415,12 @@ def setup_slash_commands(bot_instance: commands.Bot):
 
     @tree.command(name="buy", description="Beli item dari AETH Cash Shop")
     @app_commands.describe(
-        item_key="Kode item (contoh: custom_role, voice_booster, lucky_charm, vip_role)",
-        durasi="Durasi aktif dalam hari (1, 3, 7, atau 30)",
-        nilai_kustom="Nama role/channel/warna/title (jika item butuh input)",
+        item_key="Kode item (contoh: voice_booster, work_booster, lucky_charm, spin_ticket)",
+        durasi="Durasi aktif (1 = 1 jam)",
+        nilai_kustom="Ucapan/input opsional (jika item butuh input)",
     )
     @app_commands.choices(durasi=[
-        app_commands.Choice(name="1 Hari", value=1),
-        app_commands.Choice(name="3 Hari", value=3),
-        app_commands.Choice(name="7 Hari", value=7),
-        app_commands.Choice(name="30 Hari", value=30),
+        app_commands.Choice(name="1 Jam", value=1),
     ])
     async def slash_buy(interaction: discord.Interaction, item_key: str, durasi: int, nilai_kustom: str | None = None):
         if nilai_kustom:
@@ -1024,7 +1021,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_stock_testalert(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "stock testalert")
 
-    @stock_group.command(name="limit", description="Pasang target jual otomatis (Auto-Sell Limit)")
+    @stock_group.command(name="limit", description="Pasang Target Jual Otomatis saham")
     @app_commands.describe(kode="Kode saham", target_harga="Harga target jual", jumlah="Jumlah lembar atau 'all'")
     @app_commands.choices(kode=[
         app_commands.Choice(name="AETH — Aether Core Index", value="AETH"),
@@ -1035,11 +1032,11 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_stock_limit(interaction: discord.Interaction, kode: str, target_harga: int, jumlah: str = "all"):
         await _run_prefix_command(interaction, "stock limit", kode, target_harga, jumlah)
 
-    @stock_group.command(name="limits", description="Lihat daftar order Auto-Sell Limit milikmu")
+    @stock_group.command(name="limits", description="Lihat daftar order Target Jual Otomatis milikmu")
     async def slash_stock_limits(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "stock limits")
 
-    @stock_group.command(name="cancel", description="Batalkan order Auto-Sell Limit berdasarkan ID")
+    @stock_group.command(name="cancel", description="Batalkan order Target Jual Otomatis berdasarkan ID")
     @app_commands.describe(order_id="ID order limit yang ingin dibatalkan")
     async def slash_stock_cancel(interaction: discord.Interaction, order_id: int):
         await _run_prefix_command(interaction, "stock cancel", order_id)
@@ -1126,7 +1123,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_fish_sell(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "fish sell")
 
-    @fish_group.command(name="repair", description="Perbaiki durability joran pancing yang aus/rusak")
+    @fish_group.command(name="repair", description="Perbaiki Ketahanan Joran pancing yang aus/rusak")
     async def slash_fish_repair(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "fish repair")
 
@@ -1194,7 +1191,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
         await _run_prefix_command(interaction, "turnamen")
 
     @turnamen_group.command(name="start", description="[Admin/Dev] Mulai Turnamen Mancing Server")
-    @app_commands.describe(durasi_menit="Durasi turnamen dalam menit (5-180, default 15)", hadiah="Total prize pool AETH Cash (default 50000)")
+    @app_commands.describe(durasi_menit="Durasi turnamen dalam menit (5-180, default 15)", hadiah="Total Hadiah AETH Cash (default 50000)")
     async def slash_turnamen_start(interaction: discord.Interaction, durasi_menit: int = 15, hadiah: int = 50000):
         await _run_prefix_command(interaction, "turnamen start", durasi_menit, hadiah)
 

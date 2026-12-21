@@ -49,7 +49,7 @@ async def economy_menu(ctx):
     embed.add_field(
         name="📈 Saham, Mancing & Quest",
         value=(
-            "`!stock` / `!trade` — Pasar saham dinamis (fee jual **1,5%**, cooldown **10 dtk**)\n"
+            "`!stock` / `!trade` — Pasar saham dinamis (fee jual **1,5%**, Jeda Pakai **10 dtk**)\n"
             "`!fish` • `!sellfish` • `!museum` • `!topmuseum` • `!lelang` — Mancing hingga tier Primordial & Secret\n"
             "`!spin` • `!quest` • `!contract` • `!badges` • `!pass` — Misi harian & hadiah rutin"
         ),
@@ -214,7 +214,7 @@ async def daily(ctx):
                 if now < next_at:
                     remaining = int((next_at - now).total_seconds())
                     embed = make_econ_embed(
-                        "⏳ DAILY COOLDOWN",
+                        "⏳ JEDA PAKAI DAILY",
                         (
                             f"Bonus harian sudah diklaim.\n"
                             f"Klaim berikutnya tersedia dalam **{format_time(remaining)}**."
@@ -305,7 +305,7 @@ WORK_JOBS = [
 
 @bot.command(name="work")
 async def work(ctx):
-    """Bekerja untuk mendapatkan AETH Cash dengan cooldown."""
+    """Bekerja untuk mendapatkan AETH Cash dengan Jeda Pakai."""
     now = now_utc()
     now_iso = now.isoformat()
     uid = str(ctx.author.id)
@@ -324,9 +324,9 @@ async def work(ctx):
                 if now < next_at:
                     remaining = int((next_at - now).total_seconds())
                     embed = make_econ_embed(
-                        "⏳ WORK COOLDOWN",
+                        "⏳ JEDA PAKAI WORK",
                         (
-                            f"Sistem kerja sedang cooldown.\n"
+                            f"Sistem kerja sedang dalam Jeda Pakai.\n"
                             f"Anda dapat bekerja kembali dalam **{format_time(remaining)}**."
                         ),
                         color=ECON_COLOR_DARK
@@ -389,7 +389,7 @@ async def work(ctx):
     if work_booster_bonus > 0:
         embed.add_field(name="💼 Work Booster (+50%)", value=f"+{format_cash(work_booster_bonus)}", inline=True)
     embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=True)
-    embed.add_field(name="⏱️ Cooldown", value=f"{WORK_COOLDOWN_MINUTES} menit", inline=True)
+    embed.add_field(name="⏱️ Jeda Pakai", value=f"{WORK_COOLDOWN_MINUTES} menit", inline=True)
     await ctx.send(embed=embed)
 
 
@@ -819,7 +819,7 @@ async def buy_command(ctx, item_key: str = None, durasi: int = None, *, nilai_ku
         view = ShopCatalogView(ctx.author.id, ctx.guild.id)
         return await ctx.send(embed=embed, view=view)
     elif durasi not in SHOP_DURATIONS:
-        return await send_econ_error(ctx, "Durasi tidak valid. Pilih `1`, `3`, `7`, atau `30` hari.")
+        return await send_econ_error(ctx, "Durasi tidak valid. Gunakan `1` (durasi 1 jam).")
 
     if not is_shop_item_enabled(ctx.guild.id, key):
         return await send_econ_error(ctx, f"Item **{SHOP_ITEMS[key]['name']}** sedang dinonaktifkan oleh Admin.")
@@ -1072,7 +1072,8 @@ async def roulette(ctx, warna: str = None, taruhan: str = None):
         if not ok:
             return await send_econ_error(ctx, err_msg)
 
-        is_win = SECURE_RNG.random() < win_prob
+        eff_win_prob = (win_prob * (2.0 / 3.0)) if choice == "green" else win_prob
+        is_win = SECURE_RNG.random() < eff_win_prob
         if choice in {"even", "odd"}:
             want_even = (choice == "even") if is_win else (choice == "odd")
             pool = [n for n in range(1, 37) if (n % 2 == 0) == want_even]
@@ -1146,13 +1147,18 @@ async def slot(ctx, taruhan: str = None):
     gid = ctx.guild.id if ctx.guild else None
 
     async with get_user_lock(ctx.author.id):
-        ok, _, _, err_msg = atomic_place_bet(ctx.author.id, bet, "Slot", gid)
+        ok, _w_after_bet, _, err_msg = atomic_place_bet(ctx.author.id, bet, "Slot", gid)
         if not ok:
             return await send_econ_error(ctx, err_msg)
 
+        # Peluang menang sudah diatur global di get_bet_tier_info(); slot juga turunkan jackpot 3x untuk >500k atau all-in
+        _w_before_bet = _w_after_bet + bet
+        _is_all_in = (taruhan.strip().casefold() == "all") or (_w_before_bet > 0 and bet >= 10000 and (bet / _w_before_bet) >= 0.90)
+        _jackpot_prob = 0.08 if (bet > 500000 or (_is_all_in and bet >= 10000)) else 0.06
+
         is_win = SECURE_RNG.random() < win_prob
         if is_win:
-            if SECURE_RNG.random() < 0.15:
+            if SECURE_RNG.random() < _jackpot_prob:
                 sym = "🍉"
                 payout = bet * 3
             else:
@@ -2852,7 +2858,7 @@ COUPLE_DATE_SCENARIOS = [
 
 @bot.command(name="date", aliases=["kencan"])
 async def date_command(ctx):
-    """Kencan bersama pasangan (cooldown 12 jam) untuk mengisi Bank Couple!"""
+    """Kencan bersama pasangan (Jeda Pakai 12 jam) untuk mengisi Bank Couple!"""
     uid = str(ctx.author.id)
     now = now_utc()
     now_iso = now.isoformat()
@@ -2874,7 +2880,7 @@ async def date_command(ctx):
             if now < next_dt:
                 rem = int((next_dt - now).total_seconds())
                 return await ctx.send(embed=make_econ_embed(
-                    "⏳ DATE COOLDOWN",
+                    "⏳ JEDA PAKAI DATE",
                     f"Kamu dan <@{pid}> baru saja berkencan.\nKencan berikutnya tersedia dalam **{format_time(rem)}**.",
                     color=ECON_COLOR_DARK
                 ))
@@ -2907,7 +2913,7 @@ async def date_command(ctx):
     )
     if ring_bonus > 0:
         embed.add_field(name=f"{get_ring_display_emoji(r_key)} Bonus Cincin (+{ring['daily_work_pct']}%)", value=f"+{format_cash(ring_bonus)}", inline=True)
-    embed.add_field(name="⏱️ Cooldown", value=f"{COUPLE_DATE_COOLDOWN_HOURS} jam", inline=True)
+    embed.add_field(name="⏱️ Jeda Pakai", value=f"{COUPLE_DATE_COOLDOWN_HOURS} jam", inline=True)
     await ctx.send(embed=embed)
 
 
@@ -2941,7 +2947,7 @@ async def spin_command(ctx):
                 if now < next_at:
                     rem = int((next_at - now).total_seconds())
                     return await ctx.send(embed=make_econ_embed(
-                        "⏳ SPIN COOLDOWN",
+                        "⏳ JEDA PAKAI SPIN",
                         f"Roda Hoki harian sudah diputar.\nPutaran berikutnya tersedia dalam **{format_time(rem)}**.",
                         color=ECON_COLOR_DARK
                     ))
@@ -2987,7 +2993,7 @@ async def spin_command(ctx):
         color=ECON_COLOR_ACCENT
     )
     final_embed.add_field(name="💳 Wallet Sekarang", value=f"**{format_cash(int(acc_row['wallet']))}**", inline=True)
-    final_embed.add_field(name="⏱️ Cooldown", value=f"{SPIN_COOLDOWN_HOURS} jam", inline=True)
+    final_embed.add_field(name="⏱️ Jeda Pakai", value=f"{SPIN_COOLDOWN_HOURS} jam", inline=True)
     await _animate_embed_frames(ctx, frames, final_embed, delay=0.45)
 
 
@@ -3438,7 +3444,7 @@ async def stock_buy(ctx, kode: str = None, jumlah: int = None):
 
     cd_rem = _check_stock_trade_cd(ctx.author.id)
     if cd_rem > 0:
-        return await ctx.send(embed=make_econ_embed("⏳ COOLDOWN BURSA", f"Tunggu **{cd_rem:.1f} detik** lagi sebelum transaksi saham berikutnya.", color=ECON_COLOR_DANGER))
+        return await ctx.send(embed=make_econ_embed("⏳ JEDA PAKAI BURSA", f"Tunggu **{cd_rem:.1f} detik** lagi sebelum transaksi saham berikutnya.", color=ECON_COLOR_DANGER))
     uid = str(ctx.author.id)
     gid = str(ctx.guild.id) if ctx.guild else None
     now_iso = now_utc().isoformat()
@@ -3522,7 +3528,7 @@ async def stock_sell(ctx, kode: str = None, jumlah: str = None):
 
     cd_rem = _check_stock_trade_cd(ctx.author.id)
     if cd_rem > 0:
-        return await ctx.send(embed=make_econ_embed("⏳ COOLDOWN BURSA", f"Tunggu **{cd_rem:.1f} detik** lagi sebelum transaksi saham berikutnya.", color=ECON_COLOR_DANGER))
+        return await ctx.send(embed=make_econ_embed("⏳ JEDA PAKAI BURSA", f"Tunggu **{cd_rem:.1f} detik** lagi sebelum transaksi saham berikutnya.", color=ECON_COLOR_DANGER))
     uid = str(ctx.author.id)
     gid = str(ctx.guild.id) if ctx.guild else None
     now_iso = now_utc().isoformat()
@@ -3999,7 +4005,7 @@ def _build_fish_bag_embed(user: discord.abc.User) -> discord.Embed:
     d_casts = int(prof.get("daily_casts") or 0)
     embed.add_field(name="📦 Kapasitas Tas", value=f"**{total_qty}/{FISH_BAG_CAPACITY} item**", inline=True)
     embed.add_field(name="🛍️ Nilai Jual Shop", value=f"**{format_cash(total_val)}**", inline=True)
-    embed.add_field(name="🔧 Durability & Kuota", value=f"Joran: **{cur_dur}/{max_dur}** • Harian: **{d_casts}/{FISH_DAILY_CAST_LIMIT}x**", inline=True)
+    embed.add_field(name="🔧 Ketahanan Joran & Kuota", value=f"Joran: **{cur_dur}/{max_dur}** • Harian: **{d_casts}/{FISH_DAILY_CAST_LIMIT}x**", inline=True)
     return embed
 
 
@@ -4045,13 +4051,13 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                                 ephemeral=True,
                             )
                         cd_embed = make_econ_embed(
-                            "⏳ COOLDOWN MEMANCING",
+                            "⏳ JEDA PAKAI MEMANCING",
                             f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
                             color=ECON_COLOR_DARK,
                         )
                         return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
                     cd_embed = make_econ_embed(
-                        "⏳ COOLDOWN MEMANCING",
+                        "⏳ JEDA PAKAI MEMANCING",
                         f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
                         color=ECON_COLOR_DARK,
                     )
@@ -4072,7 +4078,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             if durability <= 0:
                 rep_cost = int(rod["repair_cost"])
                 brk_embed = make_econ_embed(
-                    "🔧 JORAN RUSAK (DURABILITY 0)!",
+                    "🔧 JORAN RUSAK (KETAHANAN 0)!",
                     (
                         f"**{rod['name']}** milikmu sudah aus (`0/{max_dur}`)!\n"
                         f"Perbaiki dulu lewat tombol **Repair Joran** di bawah atau ketik `!fish repair`.\n"
@@ -4221,7 +4227,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     elif c_name == "Peti Emas":
                         _nd = min(int(rod["max_durability"]), int(durability) + 10)
                         db.execute("UPDATE fish_profiles SET durability = ?, updated_at = ? WHERE user_id = ?", (_nd, now_iso, uid))
-                        extra_bits.append("+10 Durability")
+                        extra_bits.append("+10 Ketahanan Joran")
                     chest_note = f"\n{c_emoji} **HARTA KARUN!** Kamu menarik **{c_name}**: " + " • ".join(extra_bits)
                 codex_info = get_fish_codex_stats(user.id, db=db) if is_new_codex else None
                 increment_weekly_contract(user.id, "fish_catches", 1, db=db)
@@ -4280,7 +4286,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
             ),
             color=ECON_COLOR_DANGER,
         )
-        embed.add_field(name="🔧 Durability", value=f"**{durability}/{max_dur}**", inline=True)
+        embed.add_field(name="🔧 Ketahanan Joran", value=f"**{durability}/{max_dur}**", inline=True)
         embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}x**", inline=True)
         embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}**", inline=True)
         view = FishView(user.id)
@@ -4304,7 +4310,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
         color=rarity_color,
     )
     embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}** ({format_cash(bag_val)})", inline=True)
-    embed.add_field(name="🔧 Durability", value=f"**{durability}/{max_dur}**", inline=True)
+    embed.add_field(name="🔧 Ketahanan Joran", value=f"**{durability}/{max_dur}**", inline=True)
     embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}x**", inline=True)
 
     catch_file = None
@@ -4400,7 +4406,7 @@ async def _handle_repair_fish_rod(target_ctx_or_interaction, ephemeral: bool = F
         f"🔧 REPAIR JORAN BERHASIL!",
         (
             f"{r_emo} **{rod['name']}** milik **{user.display_name}** sudah kembali pulih!\n"
-            f"🔧 Durability: **{max_dur}/{max_dur}**\n"
+            f"🔧 Ketahanan Joran: **{max_dur}/{max_dur}**\n"
             f"💸 Biaya Repair: **-{format_cash(cost)}**" + (f" *(Diskon {sea_w_rep['label']} -{int((1-rep_mult)*100)}%)*" if rep_mult < 1.0 else "") + "\n"
             f"💳 Wallet Sekarang: **{format_cash(int(new_acc['wallet']))}**"
         ),
@@ -4647,7 +4653,7 @@ async def fish_sell(ctx):
 
 @fish_group.command(name="repair", aliases=["servis", "perbaiki"])
 async def fish_repair(ctx):
-    """Perbaiki durability joran pancing yang aus/rusak."""
+    """Perbaiki Ketahanan Joran pancing yang aus/rusak."""
     await _handle_repair_fish_rod(ctx)
 
 
@@ -4682,7 +4688,7 @@ async def fish_rod(ctx, target_rod: str = None):
                 f"{r_emo} DETAIL JORAN • {r['name'].upper()}",
                 (
                     f"**Kode:** `{selected_key}` | **Status:** {status}\n"
-                    f"**Durability:** `{r['max_durability']} cast` • **Repair:** `{format_cash(r['repair_cost'])}`\n"
+                    f"**Ketahanan Joran:** `{r['max_durability']} cast` • **Biaya Perbaikan:** `{format_cash(r['repair_cost'])}`\n"
                     f"**Drop Rate:** Rare `{wt.get('rare', 0)}%` • Epic `{wt.get('epic', 0)}%` • Mythic `{wt.get('mythic', 0)}%` • Legend `{wt.get('legendary', 0)}%`" + (f" • Divine `{wt.get('divine', 0)}%`" if wt.get('divine', 0) > 0 else "") + (f" • Transc `{wt.get('transcendent', 0)}%`" if wt.get('transcendent', 0) > 0 else "") + (f" • Primord `{wt.get('primordial', 0)}%`" if wt.get('primordial', 0) > 0 else "") + (f" • Secret `{wt.get('secret', 0)}%`" if wt.get('secret', 0) > 0 else "") + "\n"
                     f"*{r['desc']}*{next_hint}"
                 ),
@@ -6618,7 +6624,7 @@ class BossRaidView(discord.ui.View):
                 rem = max(1, int(reset_at - now_ts)) if reset_at > now_ts else _BOSS_BURST_COOLDOWN_SEC
                 mins, secs = divmod(rem, 60)
                 return await interaction.response.send_message(
-                    f"⏳ Kuota **{label}** ({max_uses}×) sedang cooldown! Bisa dipakai **3× lagi** dalam **{mins}m {secs}s** (<t:{int(now_ts + rem)}:R>).",
+                    f"⏳ Kuota **{label}** ({max_uses}×) sedang dalam Jeda Pakai! Bisa dipakai **3× lagi** dalam **{mins}m {secs}s** (<t:{int(now_ts + rem)}:R>).",
                     ephemeral=True,
                 )
 
@@ -7091,7 +7097,7 @@ async def turnamen_group(ctx):
             emb = make_econ_embed(
                 "🏆 TURNAMEN MANCING SERVER • LIVE",
                 (
-                    f"💰 Prize Pool: **{format_cash(int(trow['prize_pool']))}**\n"
+                    f"💰 Total Hadiah: **{format_cash(int(trow['prize_pool']))}**\n"
                     f"⏳ Sisa Waktu: **{format_time(rem_sec)}**\n\n"
                     f"📊 **Klasemen Sementara:**\n{lb}\n\n"
                     f"💡 *Setiap tangkapan dari `!fish` otomatis menambah poin sesuai rarity ikan!*"
@@ -7132,31 +7138,53 @@ async def turnamen_start(ctx, durasi_menit: int = 15, hadiah: int = 50000):
     if durasi_menit < 5 or durasi_menit > 180:
         return await send_econ_error(ctx, "Durasi turnamen harus antara `5` sampai `180` menit.")
     if hadiah < 5000 or hadiah > 5000000:
-        return await send_econ_error(ctx, "Prize pool harus antara `5.000` sampai `5.000.000` AETH Cash.")
+        return await send_econ_error(ctx, "Total Hadiah harus antara `5.000` sampai `5.000.000` AETH Cash.")
 
     gid = str(ctx.guild.id)
+    creator_uid = str(ctx.author.id)
     now = now_utc()
     now_iso = now.isoformat()
     ends_iso = (now + timedelta(minutes=durasi_menit)).isoformat()
 
-    with get_db_immediate() as db:
-        existing = db.execute(
-            "SELECT id FROM fishing_tournaments WHERE guild_id = ? AND status = 'active' AND ends_at > ?",
-            (gid, now_iso),
-        ).fetchone()
-        if existing:
-            return await send_econ_error(ctx, "Masih ada turnamen mancing yang sedang aktif di server ini! Ketik `!turnamen` untuk cek klasemen.")
-        db.execute(
-            """INSERT INTO fishing_tournaments (guild_id, channel_id, message_id, prize_pool, ends_at, status, created_at)
-            VALUES (?, ?, '', ?, ?, 'active', ?)""",
-            (gid, str(ctx.channel.id), hadiah, ends_iso, now_iso),
-        )
+    async with get_user_lock(ctx.author.id):
+        with get_db_immediate() as db:
+            existing = db.execute(
+                "SELECT id FROM fishing_tournaments WHERE guild_id = ? AND status = 'active' AND ends_at > ?",
+                (gid, now_iso),
+            ).fetchone()
+            if existing:
+                return await send_econ_error(ctx, "Masih ada turnamen mancing yang sedang aktif di server ini! Ketik `!turnamen` untuk cek klasemen.")
+            _ensure_econ_account_tx(db, creator_uid, now_iso)
+            cur = db.execute(
+                "UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ? AND wallet >= ?",
+                (hadiah, now_iso, creator_uid, hadiah),
+            )
+            if cur.rowcount == 0:
+                acc_cur = db.execute("SELECT wallet FROM economy_accounts WHERE user_id = ?", (creator_uid,)).fetchone()
+                cur_w = int(acc_cur["wallet"]) if acc_cur else 0
+                return await send_econ_error(
+                    ctx,
+                    f"Saldo Wallet tidak cukup untuk escrow Total Hadiah! Butuh **{format_cash(hadiah)}** (Wallet: **{format_cash(cur_w)}**).",
+                )
+            acc_after = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (creator_uid,)).fetchone()
+            t_cur = db.execute(
+                """INSERT INTO fishing_tournaments (guild_id, channel_id, message_id, prize_pool, ends_at, status, created_at)
+                VALUES (?, ?, ?, ?, ?, 'active', ?)""",
+                (gid, str(ctx.channel.id), f"escrow:{creator_uid}", hadiah, ends_iso, now_iso),
+            )
+            tid = int(t_cur.lastrowid)
+            _log_econ_tx(
+                db, creator_uid, "fishing_tournament_escrow", -hadiah,
+                int(acc_after["wallet"]), int(acc_after["bank"]),
+                f"Escrow Total Hadiah Turnamen Mancing #{tid}",
+                guild_id=gid, timestamp=now_iso,
+            )
 
     emb = make_econ_embed(
         "🚨 TURNAMEN MANCING SERVER DIMULAI!",
         (
             f"🎣 Adu cepat & rarity tangkapan ikan selama **{durasi_menit} menit**!\n"
-            f"💰 Total Prize Pool: **{format_cash(hadiah)}** (Juara 1: 60%, Juara 2: 25%, Juara 3: 15%)\n\n"
+            f"💰 Total Hadiah (Escrow): **{format_cash(hadiah)}** (Juara 1: 60%, Juara 2: 25%, Juara 3: 15%)\n\n"
             "📌 **Poin Rarity:**\n"
             "Common `10` • Uncommon `25` • Rare `60` • Epic `140` • Mythic `350` • Legendary `750`\n\n"
             "Ketik `!fish` atau `/fish cast` sekarang untuk mengumpulkan poin!"
@@ -7164,6 +7192,53 @@ async def turnamen_start(ctx, durasi_menit: int = 15, hadiah: int = 50000):
         color=ECON_COLOR_GOLD,
     )
     await ctx.send(embed=emb)
+
+
+@turnamen_group.command(name="cancel", aliases=["batal", "stop"])
+async def turnamen_cancel(ctx):
+    """[Admin/Dev] Batalkan turnamen aktif & kembalikan escrow hadiah ke pembuatnya."""
+    if ctx.guild is None:
+        return await send_econ_error(ctx, "Command ini hanya bisa dipakai di dalam server.")
+    is_admin = ctx.author.guild_permissions.manage_guild or str(ctx.author.id) == OWNER_USER_ID
+    if not is_admin:
+        return await send_econ_error(ctx, "⛔ Hanya **Admin Server** atau **Developer** yang bisa membatalkan turnamen.")
+    gid = str(ctx.guild.id)
+    now_iso = now_utc().isoformat()
+    refunded_info = None
+    with get_db_immediate() as db:
+        t = db.execute(
+            "SELECT * FROM fishing_tournaments WHERE guild_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1",
+            (gid,),
+        ).fetchone()
+        if not t:
+            return await send_econ_error(ctx, "Tidak ada turnamen mancing yang sedang aktif di server ini.")
+        tid = int(t["id"])
+        pool = int(t["prize_pool"])
+        upd = db.execute(
+            "UPDATE fishing_tournaments SET status = 'cancelled', winner_id = '' WHERE id = ? AND status = 'active'",
+            (tid,),
+        )
+        if upd.rowcount != 1:
+            return await send_econ_error(ctx, "Turnamen sudah selesai atau dibatalkan sebelumnya.")
+        msg_id = str(t["message_id"] or "")
+        if msg_id.startswith("escrow:"):
+            esc_uid = msg_id.split(":", 1)[1].strip()
+            if esc_uid.isdigit():
+                _ensure_econ_account_tx(db, esc_uid, now_iso)
+                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (pool, now_iso, esc_uid))
+                acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (esc_uid,)).fetchone()
+                _log_econ_tx(
+                    db, esc_uid, "fishing_tournament_refund", pool,
+                    int(acc_r["wallet"]), int(acc_r["bank"]),
+                    f"Refund Escrow Turnamen Mancing #{tid} (Dibatalkan)",
+                    guild_id=gid, timestamp=now_iso,
+                )
+                refunded_info = (int(esc_uid), pool)
+    if refunded_info:
+        msg = f"Turnamen dibatalkan. Escrow **{format_cash(refunded_info[1])}** dikembalikan ke <@{refunded_info[0]}>."
+    else:
+        msg = "Turnamen lama (non-escrow) berhasil dibatalkan."
+    await ctx.send(embed=make_econ_embed("🛑 TURNAMEN DIBATALKAN", msg, color=ECON_COLOR_DARK))
 
 
 @tasks.loop(seconds=20)
@@ -7185,13 +7260,40 @@ async def process_fishing_tournaments():
                 "SELECT user_id, score, catches FROM fishing_tournament_scores WHERE tournament_id = ? ORDER BY score DESC, catches DESC LIMIT 3",
                 (tid,),
             ).fetchall()
+            winner_uid = str(scores[0]["user_id"]) if scores else ""
+            # Kunci status secara atomik terlebih dahulu agar tidak pernah terjadi pembayaran ganda
+            claim = db.execute(
+                "UPDATE fishing_tournaments SET status = 'finished', winner_id = ? WHERE id = ? AND status = 'active'",
+                (winner_uid, tid),
+            )
+            if claim.rowcount != 1:
+                continue
+
+            if not scores:
+                msg_id = str(t["message_id"] or "")
+                if msg_id.startswith("escrow:"):
+                    esc_uid = msg_id.split(":", 1)[1].strip()
+                    if esc_uid.isdigit():
+                        _ensure_econ_account_tx(db, esc_uid, now_iso)
+                        db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (pool, now_iso, esc_uid))
+                        acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (esc_uid,)).fetchone()
+                        _log_econ_tx(
+                            db, esc_uid, "fishing_tournament_refund", pool,
+                            int(acc_r["wallet"]), int(acc_r["bank"]),
+                            f"Refund Escrow Turnamen Mancing #{tid} (Tanpa Peserta)",
+                            guild_id=t["guild_id"], timestamp=now_iso,
+                        )
+                settled.append((t["channel_id"], pool, []))
+                continue
+
             splits = [0.60, 0.25, 0.15] if len(scores) >= 3 else ([0.70, 0.30] if len(scores) == 2 else [1.0])
             winners_info = []
-            winner_uid = str(scores[0]["user_id"]) if scores else ""
+            allocated = 0
 
             for idx, r in enumerate(scores):
                 uid = str(r["user_id"])
-                reward = int(round(pool * splits[idx]))
+                reward = (pool - allocated) if idx == len(scores) - 1 else (pool * int(round(splits[idx] * 100))) // 100
+                allocated += reward
                 _ensure_econ_account_tx(db, uid, now_iso)
                 db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (reward, now_iso, uid))
                 acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
@@ -7209,7 +7311,6 @@ async def process_fishing_tournaments():
                     )
                 winners_info.append((idx + 1, int(uid), int(r["score"]), int(r["catches"]), reward))
 
-            db.execute("UPDATE fishing_tournaments SET status = 'finished', winner_id = ? WHERE id = ?", (winner_uid, tid))
             settled.append((t["channel_id"], pool, winners_info))
 
     for ch_id, pool, winners_info in settled:
@@ -7591,24 +7692,24 @@ async def stock_limit_set(ctx, kode: str = None, target_harga: int = None, jumla
             "INSERT INTO stock_limit_orders (user_id, guild_id, symbol, target_price, shares, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (uid, gid, sym, int(target_harga), qty, now_utc().isoformat()),
         )
-    await ctx.send(embed=make_econ_embed("📌 AUTO-SELL LIMIT DIPASANG", f"Bot akan otomatis menjual **{qty} lembar {sym}** saat harga menyentuh **{format_cash(int(target_harga))}**.\nLihat order: `!stock limits` • Batal: `!stock cancel <id>`", ECON_COLOR_PRIMARY))
+    await ctx.send(embed=make_econ_embed("📌 TARGET JUAL OTOMATIS DIPASANG", f"Bot akan otomatis menjual **{qty} lembar {sym}** saat harga menyentuh **{format_cash(int(target_harga))}**.\nLihat order: `!stock limits` • Batal: `!stock cancel <id>`", ECON_COLOR_PRIMARY))
 
 
 @stock_group.command(name="limits", aliases=["orders"])
 async def stock_limit_list(ctx):
-    """Lihat daftar order Auto-Sell Limit milikmu."""
+    """Lihat daftar order Target Jual Otomatis milikmu."""
     uid = str(ctx.author.id)
     with get_db() as db:
         rows = db.execute("SELECT id, symbol, target_price, shares FROM stock_limit_orders WHERE user_id = ? ORDER BY id DESC", (uid,)).fetchall()
     if not rows:
-        return await ctx.send(embed=make_econ_embed("📌 ORDER LIMIT KOSONG", "Belum ada order Auto-Sell Limit aktif.\nPasang dengan `!stock limit <KODE> <target_harga> [jumlah|all]`.", ECON_COLOR_DARK))
+        return await ctx.send(embed=make_econ_embed("📌 ORDER LIMIT KOSONG", "Belum ada order Target Jual Otomatis aktif.\nPasang dengan `!stock limit <KODE> <target_harga> [jumlah|all]`.", ECON_COLOR_DARK))
     lines = [f"`#{r['id']}` • **{r['symbol']}** — `{r['shares']}` lembar @ **{format_cash(int(r['target_price']))}**" for r in rows]
-    await ctx.send(embed=make_econ_embed("📌 DAFTAR AUTO-SELL LIMIT", "\n".join(lines), ECON_COLOR_PRIMARY))
+    await ctx.send(embed=make_econ_embed("📌 DAFTAR TARGET JUAL OTOMATIS", "\n".join(lines), ECON_COLOR_PRIMARY))
 
 
 @stock_group.command(name="cancel")
 async def stock_limit_cancel(ctx, order_id: int):
-    """Batalkan order Auto-Sell Limit berdasarkan ID."""
+    """Batalkan order Target Jual Otomatis berdasarkan ID."""
     uid = str(ctx.author.id)
     with get_db_immediate() as db:
         cur = db.execute("DELETE FROM stock_limit_orders WHERE id = ? AND user_id = ?", (int(order_id), uid))

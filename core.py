@@ -74,6 +74,7 @@ COUPLE_ANNIV_MILESTONES = [
 
 # Shop Constants (Configurable defaults)
 SHOP_DURATIONS = (1,)
+SHOP_DURATION_HOURS = 1
 
 SHOP_ITEMS = {
     "voice_booster": {
@@ -106,7 +107,7 @@ SHOP_ITEMS = {
     "spin_ticket": {
         "name": "Extra Spin Ticket",
         "emoji": "🎟️",
-        "description": "Reset cooldown !spin sekarang agar bisa langsung putar Roda Hoki lagi.",
+        "description": "Reset Jeda Pakai !spin sekarang agar bisa langsung putar Roda Hoki lagi.",
         "input_label": "",
         "input_placeholder": "",
         "requires_input": False,
@@ -1643,7 +1644,7 @@ def record_spam_lock_force_attempt(user, guild=None) -> tuple[bool, int, int]:
 def make_spam_lock_embed(remaining_seconds: int, strikes_hit: bool = False, force_attempts: int = 0) -> discord.Embed:
     if strikes_hit:
         desc = (
-            f"⚠️ **Peringatan Sistem!** Kamu terus mengklik saat masih cooldown hingga **{SPAM_LOCK_THRESHOLD}x**.\n"
+            f"⚠️ **Peringatan Sistem!** Kamu terus mengklik saat masih Jeda Pakai hingga **{SPAM_LOCK_THRESHOLD}x**.\n"
             f"🔒 Aksesmu ke seluruh perintah dan tombol bot dikunci sementara selama **5 menit** (`{format_time(remaining_seconds)}`).\n\n"
             f"⛔ Jangan memaksa perintah selama dihukum! Jika memaksa hingga **{SPAM_FORCE_BLOCK_THRESHOLD}x** sebelum waktu habis, aksesmu akan **DIBLOKIR**."
         )
@@ -1656,8 +1657,8 @@ def make_spam_lock_embed(remaining_seconds: int, strikes_hit: bool = False, forc
                 f"(Sisa **{sisa}x** lagi sebelum **DIBLOKIR**!)"
             )
         desc = (
-            "⛔ Kamu telah terkena hukuman **Anti-Spam** karena memaksa klik/perintah saat masih cooldown.\n\n"
-            f"⏳ Tunggu waktu cooldown hukuman selesai: **{format_time(remaining_seconds)}** lagi sebelum bisa memakai perintah bot lagi."
+            "⛔ Kamu telah terkena hukuman **Anti-Spam** karena memaksa klik/perintah saat masih Jeda Pakai.\n\n"
+            f"⏳ Tunggu Jeda Pakai hukuman selesai: **{format_time(remaining_seconds)}** lagi sebelum bisa memakai perintah bot lagi."
             f"{warn_line}"
         )
     embed = discord.Embed(
@@ -1859,7 +1860,7 @@ def setup_spam_block_handlers(bot_instance: commands.Bot):
             new_title = "✅ BLOKIRAN USER DIBUKA OLEH DEVELOPER"
             dm_notice = (
                 "✅ **Kabar Baik!** Ajuan bandingmu diterima dan blokiran akunmu di **ΛΞTHERBØT** telah dibuka oleh Developer.\n"
-                "Sekarang kamu bisa menggunakan bot kembali. Harap patuhi cooldown agar tidak terkena hukuman lagi ya!"
+                "Sekarang kamu bisa menggunakan bot kembali. Harap patuhi Jeda Pakai agar tidak terkena hukuman lagi ya!"
             )
         else:
             status_text = f"❌ **BANDING DITOLAK.** User <@{target_uid}> (`{target_uid}`) tetap dalam status blokir."
@@ -2580,15 +2581,35 @@ def _has_active_perk(guild_id: int | None, user_id: int | None, item_key: str) -
 
 def get_bet_tier_info(bet: int, user_id: int = None, guild_id: int = None) -> tuple[float, str, str]:
     prob, tier, desc = 0.40, "Standar", "40% Menang • 60% Kalah"
+    _is_all_in = False
+    if user_id is not None and bet >= 10000:
+        try:
+            with get_db() as _db:
+                _row = _db.execute(
+                    "SELECT wallet FROM economy_accounts WHERE user_id = ?",
+                    (str(user_id),),
+                ).fetchone()
+            if _row and int(_row["wallet"] or 0) > 0:
+                _is_all_in = (bet / int(_row["wallet"])) >= 0.90
+        except Exception:
+            _is_all_in = False
+
+    _cap = 0.48
+    if _is_all_in or bet >= 1000000:
+        prob, tier, desc = 0.22, "All-In / High Stake", "22% Menang • 78% Kalah"
+        _cap = 0.32
+    elif bet > 500000:
+        prob, tier, desc = 0.26, "High Roller", "26% Menang • 74% Kalah"
+        _cap = 0.36
 
     if _has_active_perk(guild_id, user_id, "lucky_charm"):
-        prob = min(0.95, prob + 0.05)
+        prob = min(_cap, prob + 0.05)
         desc = f"{desc} (+5% 🍀 Lucky Charm)"
     if user_id is not None:
         _m_ring = _get_marriage_ring(user_id)
         if _m_ring and _m_ring.get("game_win_pct", 0) > 0:
             _gpct = int(_m_ring["game_win_pct"])
-            prob = min(0.95, prob + (_gpct / 100.0))
+            prob = min(_cap, prob + (_gpct / 100.0))
             desc = f"{desc} (+{_gpct}% {_m_ring['emoji']} Ring)"
     return prob, tier, desc
 
@@ -2892,7 +2913,7 @@ async def execute_shop_purchase(
     if item_key not in SHOP_ITEMS:
         return False, "Item shop tidak valid.", None
     if duration_days not in SHOP_DURATIONS:
-        return False, "Durasi tidak valid. Pilih 1, 3, 7, atau 30 hari.", None
+        return False, "Durasi tidak valid. Gunakan 1 (durasi 1 jam).", None
     if not is_shop_item_enabled(guild.id, item_key):
         return False, f"Item **{SHOP_ITEMS[item_key]['name']}** sedang dinonaktifkan oleh Admin.", None
 
@@ -3084,7 +3105,7 @@ async def execute_shop_purchase(
                 if not existing_valid:
                     previous_value = member.nick or ""
                 try:
-                    await member.edit(nick=new_nick, reason=f"ΛΞTHERBØT Shop: Custom Nickname ({duration_days} hari)")
+                    await member.edit(nick=new_nick, reason=f"ΛΞTHERBØT Shop: Custom Nickname ({SHOP_DURATION_HOURS} jam)")
                 except (discord.Forbidden, discord.HTTPException) as err:
                     return False, f"Gagal mengubah nickname: `{err}`", None
 
@@ -3098,7 +3119,7 @@ async def execute_shop_purchase(
                 final_custom_value = "+5% Win Rate"
 
             elif item_key == "spin_ticket":
-                final_custom_value = "Reset Cooldown !spin"
+                final_custom_value = "Reset Jeda Pakai !spin"
 
             elif item_key == "couple_gift":
                 note_txt = (final_custom_value or "Buket cinta spesial untukmu!").strip()[:80]
@@ -3128,7 +3149,7 @@ async def execute_shop_purchase(
                     return False, "Posisi role bot harus berada **di atas** Role VIP agar dapat memberikannya.", None
                 if vip_role_obj not in member.roles:
                     try:
-                        await member.add_roles(vip_role_obj, reason=f"ΛΞTHERBØT Shop: Role VIP ({duration_days} hari)")
+                        await member.add_roles(vip_role_obj, reason=f"ΛΞTHERBØT Shop: Role VIP ({SHOP_DURATION_HOURS} jam)")
                     except (discord.Forbidden, discord.HTTPException) as err:
                         return False, f"Gagal memberikan Role VIP: `{err}`", None
                 resource_id = str(vip_role_obj.id)
@@ -3138,7 +3159,7 @@ async def execute_shop_purchase(
             uid = str(member.id)
             gid = str(guild.id)
             base_time = datetime.fromisoformat(existing["expires_at"]) if existing_valid else now
-            new_expires_at = base_time + timedelta(days=duration_days)
+            new_expires_at = base_time + timedelta(hours=SHOP_DURATION_HOURS)
             new_expires_iso = new_expires_at.isoformat()
 
             try:
@@ -3168,7 +3189,7 @@ async def execute_shop_purchase(
                         )
                         _log_econ_tx(
                             db, uid, "shop_purchase", -price, w_after, b_after,
-                            "Beli Extra Spin Ticket (Reset Cooldown !spin)",
+                            "Beli Extra Spin Ticket (Reset Jeda Pakai !spin)",
                             guild_id=gid, timestamp=now_iso
                         )
                     elif item_key == "streak_freeze":
@@ -3212,7 +3233,7 @@ async def execute_shop_purchase(
                         action_label = "Perpanjang" if existing_valid else "Beli"
                         _log_econ_tx(
                             db, uid, "shop_purchase", -price, w_after, b_after,
-                            f"{action_label} {SHOP_ITEMS[item_key]['name']} ({duration_days} hari)",
+                            f"{action_label} {SHOP_ITEMS[item_key]['name']} ({SHOP_DURATION_HOURS} jam)",
                             guild_id=gid, timestamp=now_iso
                         )
 
@@ -3315,7 +3336,7 @@ class ShopConfirmView(discord.ui.View):
         if self.item_key == "spin_ticket":
             desc_ok = (
                 f"Terima kasih **{discord.utils.escape_markdown(interaction.user.display_name)}**!\n"
-                "🎟️ Cooldown `!spin` sudah direset—ketik `!spin` sekarang untuk memutar Roda Hoki!"
+                "🎟️ Jeda Pakai `!spin` sudah direset—ketik `!spin` sekarang untuk memutar Roda Hoki!"
             )
         elif self.item_key == "couple_gift":
             desc_ok = (
@@ -3333,7 +3354,7 @@ class ShopConfirmView(discord.ui.View):
             color=ECON_COLOR_ACCENT
         )
         if not is_cons:
-            embed.add_field(name="⏱️ Durasi", value=f"**+{info['duration_days']} hari**", inline=True)
+            embed.add_field(name="⏱️ Durasi", value=f"**+{SHOP_DURATION_HOURS} jam**", inline=True)
         embed.add_field(name="💸 Total Bayar", value=f"**{format_cash(info['price'])}**", inline=True)
         embed.add_field(name="💳 Wallet Tersisa", value=f"**{format_cash(info['wallet_after'])}**", inline=False)
         if info["custom_value"]:
@@ -3372,7 +3393,7 @@ def build_confirm_embed(guild: discord.Guild, member: discord.Member, item_key: 
         color=ECON_COLOR_PRIMARY
     )
     embed.add_field(name="📦 Item", value=f"{item['emoji']} **{item['name']}**", inline=True)
-    embed.add_field(name="⏱️ Tipe", value="**Sekali Pakai**" if is_cons else f"**{duration_days} hari** ({mode_text})", inline=True)
+    embed.add_field(name="⏱️ Tipe", value="**Sekali Pakai**" if is_cons else f"**{SHOP_DURATION_HOURS} jam** ({mode_text})", inline=True)
     embed.add_field(name="💰 Harga", value=f"**{format_cash(price)}**", inline=True)
     embed.add_field(name="💳 Wallet Anda", value=f"**{format_cash(acc['wallet'])}**", inline=True)
     if custom_input:
@@ -3383,7 +3404,7 @@ def build_confirm_embed(guild: discord.Guild, member: discord.Member, item_key: 
 class ShopInputModal(discord.ui.Modal):
     def __init__(self, author_id: int, guild_id: int, item_key: str, duration_days: int):
         item = SHOP_ITEMS[item_key]
-        title_suffix = "Sekali Pakai" if item.get("consumable") else f"{duration_days} Hari"
+        title_suffix = "Sekali Pakai" if item.get("consumable") else f"{SHOP_DURATION_HOURS} Jam"
         super().__init__(title=f"{item['name']} ({title_suffix})"[:45])
         self.author_id = author_id
         self.guild_id = guild_id
@@ -4112,20 +4133,20 @@ FISH_SHOP_ITEMS = {
         "desc": "Kurangi sampah 75%, tekan zonk, & naikkan Uncommon/Rare (+40%).",
     },
     "fish_xp_boost": {
-        "name": "Fish XP Booster 2x (24 Jam)",
+        "name": "Fish XP Booster 2x (1 Jam)",
         "emoji": "✨",
         "price": 35000,
-        "hours": 24,
+        "hours": 1,
         "type": "xp",
-        "desc": "Gandakan (2x) semua Fishing Skill XP dari !fish selama 24 jam.",
+        "desc": "Gandakan (2x) semua Fishing Skill XP dari !fish selama 1 jam.",
     },
     "fish_sell_license": {
-        "name": "Lisensi Kolektor +15% (24 Jam)",
+        "name": "Lisensi Kolektor +15% (1 Jam)",
         "emoji": "📜",
         "price": 45000,
-        "hours": 24,
+        "hours": 1,
         "type": "sell",
-        "desc": "Bebas pajak pasar 10% + bonus +15% harga jual di Fish Market (24 jam).",
+        "desc": "Bebas pajak pasar 10% + bonus +15% harga jual di Fish Market (1 jam).",
     },
     "fish_quota_ticket": {
         "name": "Tiket Mancing Extra (+50x)",
@@ -4251,7 +4272,7 @@ def buy_fish_shop_item(user_id: int, item_key: str, guild_id: int = None) -> tup
                 "UPDATE fish_shop_buffs SET xp_boost_until = ?, updated_at = ? WHERE user_id = ?",
                 (new_until, now_iso, uid)
             )
-            detail = f"{meta['emoji']} **Fish XP Booster 2x** aktif selama +24 jam!"
+            detail = f"{meta['emoji']} **Fish XP Booster 2x** aktif (+{int(meta['hours'])} jam) hingga **{format_date(datetime.fromisoformat(new_until))}**!"
         else:
             base_dt = now
             if cur and cur["sell_bonus_until"]:
@@ -4266,7 +4287,7 @@ def buy_fish_shop_item(user_id: int, item_key: str, guild_id: int = None) -> tup
                 "UPDATE fish_shop_buffs SET sell_bonus_until = ?, updated_at = ? WHERE user_id = ?",
                 (new_until, now_iso, uid)
             )
-            detail = f"{meta['emoji']} **Lisensi Kolektor (+15% Harga Jual)** aktif selama +24 jam!"
+            detail = f"{meta['emoji']} **Lisensi Kolektor (+15% Harga Jual)** aktif (+{int(meta['hours'])} jam) hingga **{format_date(datetime.fromisoformat(new_until))}**!"
 
         db.execute("UPDATE economy_accounts SET wallet = wallet - ?, updated_at = ? WHERE user_id = ?", (price, now_iso, uid))
         new_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
@@ -4313,7 +4334,7 @@ class _ShopItemSelect(discord.ui.Select):
 class _ShopDurationSelect(discord.ui.Select):
     def __init__(self, row: int = 1, selected: int = 1):
         options = [
-            discord.SelectOption(label="1 Hari", value="1", emoji="⏱️", default=(selected == 1)),
+            discord.SelectOption(label="1 Jam", value="1", emoji="⏱️", default=(selected == 1)),
             discord.SelectOption(label="3 Hari", value="3", emoji="⏱️", default=(selected == 3)),
             discord.SelectOption(label="7 Hari", value="7", emoji="⏱️", default=(selected == 7)),
             discord.SelectOption(label="30 Hari", value="30", emoji="⏱️", default=(selected == 30)),
@@ -4445,7 +4466,7 @@ class _ShopRodConfirmView(discord.ui.View):
             f"✅ UPGRADE BERHASIL — {rod_info['name'].upper()}",
             (
                 f"Berhasil membeli {rod_info['emoji']} **{rod_info['name']}** seharga **-{format_cash(price)}**!\n"
-                f"🔧 Durability: **{rod_info['max_durability']}/{rod_info['max_durability']}**\n"
+                f"🔧 Ketahanan Joran: **{rod_info['max_durability']}/{rod_info['max_durability']}**\n"
                 f"💳 Sisa Wallet: **{format_cash(int(new_acc['wallet']))}**"
             ),
             color=ECON_COLOR_ACCENT,
@@ -4464,7 +4485,7 @@ class _ShopFishRodSelect(discord.ui.Select):
                 label=f"{FISH_RODS[rk]['name']} ({format_cash(FISH_RODS[rk]['price'])})"[:100],
                 value=rk,
                 emoji=FISH_RODS[rk]["emoji"],
-                description=f"Durability {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
+                description=f"Ketahanan Joran {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
             )
             for rk in sorted_rods
         ]
@@ -4508,7 +4529,7 @@ class _ShopFishRodSelect(discord.ui.Select):
             (
                 f"**Kode:** `{rk}` • **Tier:** `{tier_idx}/{len(FISH_ROD_ORDER) - 1}`\n"
                 f"**Harga:** **{format_cash(price)}** *(Wallet)*\n"
-                f"**Durability Maks:** **{rod_info['max_durability']} tarikan**\n"
+                f"**Ketahanan Joran Maks:** **{rod_info['max_durability']} tarikan**\n"
                 f"**Efek / Deskripsi:** {rod_info['desc']}\n\n"
                 f"**Status:** {status_line}\n"
                 f"Klik tombol **Beli / Upgrade** di bawah jika yakin ingin membeli."
@@ -4791,9 +4812,9 @@ class _ShopSpecialSelect(discord.ui.Select):
     def __init__(self, author_id: int, row: int = 0):
         fs = get_daily_flash_sale()
         opts = [
-            discord.SelectOption(label="Ramuan Keberuntungan (30m)", value="lucky_potion", description="+20% peluang Rare/Epic/Mythic • 25.000 AETH", emoji="🍀"),
-            discord.SelectOption(label="Elixir Raid (30m)", value="boss_elixir", description="+20% DMG World Boss & Bajak Laut • 40.000 AETH", emoji="🧪"),
-            discord.SelectOption(label="Asuransi Joran (+20x)", value="rod_shield", description="20 tarikan bebas rusak durability • 20.000 AETH", emoji="🛡️"),
+            discord.SelectOption(label="Ramuan Keberuntungan (1 Jam)", value="lucky_potion", description="+20% peluang Rare/Epic/Mythic • 25.000 AETH", emoji="🍀"),
+            discord.SelectOption(label="Elixir Raid (1 Jam)", value="boss_elixir", description="+20% DMG World Boss & Bajak Laut • 40.000 AETH", emoji="🧪"),
+            discord.SelectOption(label="Asuransi Joran (+20x)", value="rod_shield", description="20 tarikan bebas turun Ketahanan Joran • 20.000 AETH", emoji="🛡️"),
             discord.SelectOption(label=f"Flash Sale: {fs['name']}"[:95], value="flash", description=f"Maks 1x/hari • {format_cash(fs['price'])}"[:100], emoji="⚡"),
             discord.SelectOption(label="Starter Pack Pemula", value="starter_pack", description="1x/akun • 10x Umpan Neon + Ramuan Lucky • 15.000 AETH", emoji="🎁"),
             discord.SelectOption(label="Frame Profil Sultan", value="frame_sultan", description="Permanen animasi emas !profile • 2.000.000 AETH", emoji="👑"),
@@ -4809,8 +4830,8 @@ class _ShopSpecialSelect(discord.ui.Select):
         gid = str(interaction.guild.id) if interaction.guild else None
         fs = get_daily_flash_sale()
         prices = {
-            "lucky_potion": (25000, "🍀 Ramuan Keberuntungan (30m)"),
-            "boss_elixir": (40000, "🧪 Elixir Raid (+20% DMG, 30m)"),
+            "lucky_potion": (25000, "🍀 Ramuan Keberuntungan (1 Jam)"),
+            "boss_elixir": (40000, "🧪 Elixir Raid (+20% DMG, 1 Jam)"),
             "rod_shield": (20000, "🛡️ Asuransi Joran (+20 Tarikan)"),
             "flash": (fs["price"], f"⚡ Flash Sale: {fs['name']}"),
             "starter_pack": (15000, "🎁 Starter Pack Pemula"),
@@ -4835,7 +4856,17 @@ class _ShopSpecialSelect(discord.ui.Select):
                 na = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
                 _log_econ_tx(db, uid, "shop_extra", -cost, int(na["wallet"]), int(na["bank"]), f"Beli {label}", guild_id=gid, timestamp=now_iso)
                 if item_key in ("lucky_potion", "boss_elixir"):
-                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
+                    prev_row = db.execute("SELECT active_until FROM shop_extra_items WHERE user_id = ? AND item_key = ?", (uid, item_key)).fetchone()
+                    base_dt = now_dt
+                    if prev_row and prev_row["active_until"]:
+                        try:
+                            prev_dt = datetime.fromisoformat(prev_row["active_until"])
+                            if prev_dt > now_dt:
+                                base_dt = prev_dt
+                        except Exception:
+                            pass
+                    until_dt = base_dt + timedelta(hours=1)
+                    until_iso = until_dt.isoformat()
                     db.execute(
                         """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, ?, 1, ?, ?)
                         ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
@@ -4866,7 +4897,17 @@ class _ShopSpecialSelect(discord.ui.Select):
                         ON CONFLICT(user_id) DO UPDATE SET bait_key='bait_neon', bait_uses=CASE WHEN fish_shop_buffs.bait_key='bait_neon' THEN fish_shop_buffs.bait_uses+10 ELSE 10 END, updated_at=excluded.updated_at""",
                         (uid, now_iso),
                     )
-                    until_iso = (now_dt + timedelta(minutes=30)).isoformat()
+                    prev_row = db.execute("SELECT active_until FROM shop_extra_items WHERE user_id = ? AND item_key = 'lucky_potion'", (uid,)).fetchone()
+                    base_dt = now_dt
+                    if prev_row and prev_row["active_until"]:
+                        try:
+                            prev_dt = datetime.fromisoformat(prev_row["active_until"])
+                            if prev_dt > now_dt:
+                                base_dt = prev_dt
+                        except Exception:
+                            pass
+                    until_dt = base_dt + timedelta(hours=1)
+                    until_iso = until_dt.isoformat()
                     db.execute(
                         """INSERT INTO shop_extra_items (user_id, item_key, qty, active_until, updated_at) VALUES (?, 'lucky_potion', 1, ?, ?)
                         ON CONFLICT(user_id, item_key) DO UPDATE SET active_until=excluded.active_until, updated_at=excluded.updated_at""",
@@ -4878,7 +4919,7 @@ class _ShopSpecialSelect(discord.ui.Select):
         embed = build_shop_catalog_embed(interaction.guild, interaction.user, category="special")
         await interaction.response.edit_message(embed=embed, view=view)
         await interaction.followup.send(
-            f"✅ **BERHASIL MEMBELI {label}!** (`-{format_cash(cost)}` • Sisa Wallet: **{format_cash(int(na['wallet']))}**)",
+            f"✅ **BERHASIL MEMBELI {label}!** (`-{format_cash(cost)}` • Sisa Wallet: **{format_cash(int(na['wallet']))}**)" + (f"\n⏱️ Aktif hingga: **{format_date(until_dt)}**" if item_key in ("lucky_potion", "boss_elixir", "starter_pack") else ""),
             ephemeral=True,
         )
 
@@ -4916,10 +4957,10 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopSpecialSelect(self.author_id, row=0))
 
         for ck, lbl, em, r_idx in [
-            ("boosters", "Booster", "⚡", 3),
+            ("boosters", "Booster Ekonomi", "⚡", 3),
             ("rings", "Cincin", "💍", 3),
             ("atm_themes", "Kartu ATM", "🎨", 3),
-            ("fish", "Umpan & Buff", "🪱", 3),
+            ("fish", "Tiket & Mancing", "🪱", 3),
             ("fish_rods", "Joran", "🎣", 4),
             ("fish_bag", "Tas Ikan", "🎒", 4),
             ("fish_prices", "Harga Ikan", "🐟", 4),
@@ -4972,14 +5013,14 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     total_pages = len(SHOP_CATEGORY_ORDER)
 
     cat_meta = {
-        "boosters": ("⚡ AETH SHOP • BOOSTER & ITEM", ECON_COLOR_ACCENT, "Booster & Item"),
-        "rings": ("💍 AETH SHOP • KOLEKSI CINCIN", ECON_COLOR_GOLD, "Cincin Pernikahan"),
-        "atm_themes": ("🎨 AETH SHOP • TEMA KARTU ATM", discord.Color.from_rgb(250, 204, 21), "Kartu ATM"),
-        "fish": ("🪱 FISH SHOP • UMPAN & BOOSTER", discord.Color.from_rgb(56, 189, 248), "Umpan & Buff"),
-        "fish_rods": ("🎣 FISH SHOP • TOKO JORAN", discord.Color.from_rgb(37, 99, 235), "Joran Pancing"),
-        "fish_bag": ("🎒 TAS IKAN & PENJUALAN", discord.Color.from_rgb(16, 185, 129), "Tas Ikan"),
-        "fish_prices": ("🐟 FISH SHOP • DAFTAR HARGA IKAN", discord.Color.from_rgb(14, 165, 233), "Daftar Harga Ikan"),
-        "special": ("✨ AETH SHOP • ITEM SPESIAL & FLASH SALE", discord.Color.from_rgb(245, 158, 11), "Spesial"),
+        "boosters": ("⚡ AETH SHOP • BOOSTER EKONOMI", ECON_COLOR_ACCENT, "Booster Ekonomi"),
+        "rings": ("💍 AETH SHOP • CINCIN", ECON_COLOR_GOLD, "Cincin"),
+        "atm_themes": ("🎨 AETH SHOP • KARTU ATM", discord.Color.from_rgb(250, 204, 21), "Kartu ATM"),
+        "fish": ("🪱 FISH SHOP • TIKET & MANCING", discord.Color.from_rgb(56, 189, 248), "Tiket & Mancing"),
+        "fish_rods": ("🎣 FISH SHOP • JORAN", discord.Color.from_rgb(37, 99, 235), "Joran"),
+        "fish_bag": ("🎒 FISH SHOP • TAS IKAN", discord.Color.from_rgb(16, 185, 129), "Tas Ikan"),
+        "fish_prices": ("🐟 FISH SHOP • HARGA IKAN", discord.Color.from_rgb(14, 165, 233), "Harga Ikan"),
+        "special": ("✨ AETH SHOP • SPESIAL", discord.Color.from_rgb(245, 158, 11), "Spesial"),
     }
     title_str, embed_color, tab_label = cat_meta[category]
 
@@ -4989,22 +5030,22 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
     )
 
     if category == "boosters":
-        desc = header_strip + "Pilih item & durasi di dropdown bawah, atau ketik `!buy <kode> <hari>`."
+        desc = header_strip + "Pilih item di dropdown bawah (durasi 1 jam), atau ketik `!buy <kode> 1`."
     elif category == "rings":
         desc = header_strip + "Bonus permanen berdua (`!marry @user <kode>` / `!upgradering <kode>`)."
     elif category == "fish":
-        desc = header_strip + "Pilih umpan, XP booster, atau lisensi kolektor di dropdown bawah."
+        desc = header_strip + "Pilih tiket kuota, umpan, XP booster, atau lisensi kolektor di dropdown bawah."
     elif category == "atm_themes":
         desc = header_strip + "Beli tema kartu ATM permanen — otomatis muncul di pilihan `!balance`."
 
     elif category == "fish_rods":
-        desc = header_strip + "Upgrade joran pancingmu hingga tier Divine, Transcendent, Primordial & Secret!"
+        desc = header_strip + "Upgrade joran agar peluang ikan langka & Ketahanan Joran makin tinggi."
     elif category == "fish_bag":
-        desc = header_strip + "Cek isi tas ikan dan jual hasil tangkapanmu langsung lewat tombol di bawah."
+        desc = header_strip + "Lihat isi tas dan jual hasil tangkapanmu lewat tombol di bawah."
     elif category == "special":
-        desc = header_strip + "Booster, Asuransi Joran, Flash Sale Harian, Starter Pack & **Frame Profil Sultan**."
+        desc = header_strip + "Ramuan, Asuransi Joran, Flash Sale Harian, Starter Pack & **Frame Profil Sultan**."
     else:
-        desc = header_strip + f"Daftar harga jual dasar {len(FISH_SPECIES)} spesies ikan (kena pajak pasar 10% tanpa Lisensi Kolektor)."
+        desc = header_strip + f"Harga jual dasar {len(FISH_SPECIES)} jenis ikan (pajak pasar 10% tanpa Lisensi Kolektor)."
 
     embed = make_econ_embed(title_str, desc, color=embed_color)
     try:
@@ -5025,7 +5066,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             if meta.get("consumable"):
                 p_txt = f"🏷️ **{format_cash(get_shop_price(guild.id, key, 1))}** *(1x pakai)*"
             else:
-                d_parts = [f"`{d}h`: **{format_cash(get_shop_price(guild.id, key, d))}**" for d in SHOP_DURATIONS]
+                d_parts = [f"`{SHOP_DURATION_HOURS} jam`: **{format_cash(get_shop_price(guild.id, key, d))}**" for d in SHOP_DURATIONS]
                 p_txt = "🏷️ " + " │ ".join(d_parts)
             sep = f"\n{SHOP_DIVIDER}" if idx < total_items else ""
             embed.add_field(
@@ -5059,8 +5100,8 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
         embed.add_field(
             name=f"🧪 Booster & Perlindungan\n{SHOP_DIVIDER}",
             value=(
-                f"• 🍀 **Ramuan Keberuntungan** — `{format_cash(25000)}` *(+20% Rare/Epic/Mythic, 30m)*\n"
-                f"• 🧪 **Elixir Raid** — `{format_cash(40000)}` *(+20% DMG World Boss & Bajak Laut, 30m)*\n"
+                f"• 🍀 **Ramuan Keberuntungan** — `{format_cash(25000)}` *(+20% Rare/Epic/Mythic, 1 jam)*\n"
+                f"• 🧪 **Elixir Raid** — `{format_cash(40000)}` *(+20% DMG World Boss & Bajak Laut, 1 jam)*\n"
                 f"• 🛡️ **Asuransi Joran** — `{format_cash(20000)}` *(+20 tarikan • sisa: **{_shield_q}x**)*"
             ),
             inline=False,
@@ -5136,7 +5177,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             name=f"🎣 Joran Kamu Saat Ini\n{SHOP_DIVIDER}",
             value=(
                 f"{get_fish_rod_emoji(cur_rk, cur_rod['emoji'])} **{cur_rod['name']}** • "
-                f"Durability: **{cur_dur}/{cur_rod['max_durability']}** • "
+                f"Ketahanan Joran: **{cur_dur}/{cur_rod['max_durability']}** • "
                 f"Repair: **{format_cash(cur_rod['repair_cost'])}**"
             ),
             inline=False,
@@ -5149,7 +5190,7 @@ def build_shop_catalog_embed(guild: discord.Guild, member: discord.Member, categ
             owned_tag = " ✅ *(Dipakai)*" if rk == cur_rk else ""
             rod_entries.append(
                 f"{r_emo} **{r_meta['name']}** — **{format_cash(r_meta['price'])}**{owned_tag}\n"
-                f"╰ Dur `{r_meta['max_durability']}` • Repair `{format_cash(r_meta['repair_cost'])}` • *{r_meta['desc']}*"
+                f"╰ Ketahanan Joran `{r_meta['max_durability']}` • Biaya Perbaikan `{format_cash(r_meta['repair_cost'])}` • *{r_meta['desc']}*"
             )
         # Pisahkan ke beberapa field aman (<= 1000 char) agar tidak ada joran end-game yang terpotong
         chunks: list[list[str]] = []
@@ -6653,7 +6694,7 @@ async def generate_marriage_gif(
     return discord.File(buf, filename=f"marry-{ring_key}.gif")
 
 HELP_CATEGORIES = [
-    ("overview", "🏠 Overview", "Ringkasan semua kategori fitur ΛΞTHERBØT.", []),
+    ("overview", "🏠 Mulai Dari Sini", "Panduan singkat 5 command utama untuk pemain baru.", []),
     ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member & Sultan AAA, voice level, leaderboard 6 tema podium mewah, streak luxury, topstreak, couple, cincin nikah, ticket & giveaway.", [
         "profile", "bio", "title", "rep", "menu", "voicetime", "leaderboard", "levelreward",
         "streak", "topstreak", "marry", "couple", "date", "rings", "upgradering", "divorce",
@@ -6700,7 +6741,45 @@ def _get_valid_category_commands(bot_instance: commands.Bot, category_key: str) 
 def build_help_category_embed(bot_instance: commands.Bot, category_key: str, page: int = 0) -> discord.Embed:
     purple = discord.Color.from_rgb(125, 70, 210)
     if category_key == "overview":
-        category_key = HELP_SLIDE_CATEGORIES[0][0]
+        embed = discord.Embed(
+            title="✦ MULAI DARI SINI — ΛΞTHERBØT",
+            description=(
+                "Selamat datang! Mulai permainanmu dengan 5 perintah utama di bawah.\n"
+                f"{UI_DIVIDER}"
+            ),
+            color=purple,
+            timestamp=now_utc()
+        )
+        embed.add_field(
+            name=f"🚀 5 Perintah Utama\n{UI_DIVIDER}",
+            value=(
+                "**`!daily`** — Ambil hadiah AETH Cash harian.\n"
+                "**`!work`** — Kerja untuk tambahan AETH Cash (ada Jeda Pakai).\n"
+                "**`!fish`** — Mulai memancing & kumpulkan ikan.\n"
+                "**`!shop`** — Beli booster, tiket, joran, dan cincin.\n"
+                "**`!profile`** — Lihat profil, level, dan progresmu."
+            ),
+            inline=False
+        )
+        cat_lines = [
+            f"• **{lbl}** — {cdesc[:75]}"
+            for ck, lbl, cdesc, _ in HELP_SLIDE_CATEGORIES
+        ]
+        embed.add_field(
+            name=f"📂 Fitur Lainnya (Pilih di Dropdown)\n{UI_DIVIDER}",
+            value="\n".join(cat_lines)[:1024],
+            inline=False
+        )
+        embed.add_field(
+            name=f"💡 Tips Cepat\n{UI_DIVIDER}",
+            value=(
+                "Prefix **`!`** dan Slash **`/`** sama-sama didukung.\n"
+                "Ketik **`!help <command>`** untuk detail atau klik tombol **Cari** di bawah."
+            ),
+            inline=False
+        )
+        embed.set_footer(text="ΛΞTHERBØT • Mulai Dari Sini • Pilih kategori di dropdown untuk fitur lengkap")
+        return embed
 
     cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == category_key), 0)
     _, label, desc, _ = HELP_SLIDE_CATEGORIES[cat_idx]
@@ -6822,7 +6901,7 @@ HELP_COMMAND_INPUTS = {
     ],
     "buy": [
         ("item_key", "Kode Item Shop", "voice_booster / work_booster / lucky_charm / spin_ticket", True, 40),
-        ("durasi", "Durasi Hari (1, 3, 7, atau 30)", "1 / 3 / 7 / 30", True, 5),
+        ("durasi", "Durasi (1 = 1 jam)", "1", True, 5),
         ("nilai", "Ucapan/Input (opsional, misal couple_gift)", "Opsional untuk booster/charm/ticket", False, 50),
     ],
     "gstart": [
@@ -7017,22 +7096,32 @@ class HelpCommandModal(discord.ui.Modal):
 
 
 class HelpCategorySelect(discord.ui.Select):
-    def __init__(self, bot_instance: commands.Bot, current_cat: str = "economy"):
+    def __init__(self, bot_instance: commands.Bot, current_cat: str = "overview"):
         self.bot_instance = bot_instance
         if current_cat == "overview":
-            current_cat = HELP_SLIDE_CATEGORIES[0][0]
-        cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
+            placeholder = "📂 Pilih Kategori (Mulai Dari Sini)..."
+        else:
+            cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
+            placeholder = f"📂 Pilih Kategori (Slide {cat_idx + 1}/{len(HELP_SLIDE_CATEGORIES)})..."
         options = [
             discord.SelectOption(
-                label=f"{i + 1}. {label}",
-                value=key,
-                description=desc[:100],
-                default=(key == current_cat)
+                label="🏠 Mulai Dari Sini",
+                value="overview",
+                description="5 perintah utama untuk memulai permainan",
+                default=(current_cat == "overview")
             )
-            for i, (key, label, desc, _) in enumerate(HELP_SLIDE_CATEGORIES)
         ]
+        for i, (key, label, desc, _) in enumerate(HELP_SLIDE_CATEGORIES):
+            options.append(
+                discord.SelectOption(
+                    label=f"{i + 1}. {label}"[:100],
+                    value=key,
+                    description=desc[:100],
+                    default=(key == current_cat)
+                )
+            )
         super().__init__(
-            placeholder=f"📂 Pilih Kategori (Slide {cat_idx + 1}/{len(HELP_SLIDE_CATEGORIES)})...",
+            placeholder=placeholder,
             min_values=1,
             max_values=1,
             options=options,
@@ -7263,19 +7352,25 @@ class HelpCommandButton(discord.ui.Button):
 
 
 class HelpCategoryView(discord.ui.View):
-    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "economy", page: int = 0):
+    def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context, current_cat: str = "overview", page: int = 0):
         super().__init__(timeout=180)
         self.orig_ctx = orig_ctx
         self.author_id = orig_ctx.author.id
+        self.add_item(HelpCategorySelect(bot_instance, current_cat))
+
         if current_cat == "overview":
-            current_cat = HELP_SLIDE_CATEGORIES[0][0]
+            self.add_item(HelpQuickButton(bot_instance, "⏮️ Kat", HELP_SLIDE_CATEGORIES[-1][0], discord.ButtonStyle.secondary, row=1))
+            self.add_item(HelpSearchButton(bot_instance, row=1))
+            self.add_item(HelpQuickButton(bot_instance, "Kat ⏭️", HELP_SLIDE_CATEGORIES[0][0], discord.ButtonStyle.secondary, row=1))
+            for idx, cmd_name in enumerate(["daily", "work", "fish", "shop", "profile"]):
+                btn_row = 2 if idx < 4 else 3
+                self.add_item(HelpCommandButton(cmd_name, row=btn_row))
+            return
 
         cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
         total_cats = len(HELP_SLIDE_CATEGORIES)
         prev_cat_key = HELP_SLIDE_CATEGORIES[(cat_idx - 1) % total_cats][0]
         next_cat_key = HELP_SLIDE_CATEGORIES[(cat_idx + 1) % total_cats][0]
-
-        self.add_item(HelpCategorySelect(bot_instance, current_cat))
 
         valid_cmds = _get_valid_category_commands(bot_instance, current_cat)
         total_pages = max(1, (len(valid_cmds) + HELP_COMMANDS_PER_PAGE - 1) // HELP_COMMANDS_PER_PAGE)
@@ -7350,7 +7445,7 @@ class DashboardHelpButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         ctx_copy = await _clone_ctx_for_interaction(self.view.bot_instance, self.view.orig_ctx, interaction)
-        first_cat = HELP_SLIDE_CATEGORIES[0][0]
+        first_cat = "overview"
         embed = build_help_category_embed(self.view.bot_instance, first_cat, page=0)
         view = HelpCategoryView(self.view.bot_instance, ctx_copy, first_cat, page=0)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
@@ -7393,7 +7488,7 @@ class AetherHelp(commands.HelpCommand):
     PURPLE = discord.Color.from_rgb(125, 70, 210)
 
     async def send_bot_help(self, mapping):
-        first_cat = HELP_SLIDE_CATEGORIES[0][0]
+        first_cat = "overview"
         embed = build_help_category_embed(self.context.bot, first_cat, page=0)
         banner = get_banner_gif_file()
         view = HelpCategoryView(self.context.bot, self.context, first_cat, page=0)
@@ -9192,7 +9287,7 @@ def generate_rods_showcase_png(cur_rod_key: str = "basic") -> io.BytesIO | None:
         draw.text((text_x, y0 + 86), price_str, font=f_price, fill=(52, 211, 153, 255))
 
         draw.line([(x0 + 14, y0 + 126), (x0 + card_w - 14, y0 + 126)], fill=(*acc, 85), width=1)
-        draw.text((x0 + 16, y0 + 134), f"Durability  : {rinfo['max_durability']} cast", font=f_tiny, fill=(226, 232, 240, 255))
+        draw.text((x0 + 16, y0 + 134), f"Ketahanan   : {rinfo['max_durability']} cast", font=f_tiny, fill=(226, 232, 240, 255))
         draw.text((x0 + 16, y0 + 153), f"Repair      : {format_cash(int(rinfo['repair_cost']))}", font=f_tiny, fill=(226, 232, 240, 255))
 
         wt = rinfo.get("weights", {})
@@ -9411,7 +9506,7 @@ def generate_single_rod_png(rod_key: str, cur_rod_key: str = "basic") -> io.Byte
     draw.text((rx, 138), price_str, font=f_price, fill=(52, 211, 153, 255))
 
     draw.line([(rx, 176), (W - 42, 176)], fill=(*acc, 95), width=2)
-    draw.text((rx, 190), f"Durability : {rinfo['max_durability']} cast", font=f_stat, fill=(226, 232, 240, 255))
+    draw.text((rx, 190), f"Ketahanan  : {rinfo['max_durability']} cast", font=f_stat, fill=(226, 232, 240, 255))
     draw.text((rx + 235, 190), f"Repair : {format_cash(int(rinfo['repair_cost']))}", font=f_stat, fill=(226, 232, 240, 255))
 
     wt = rinfo.get("weights", {})
@@ -9707,7 +9802,7 @@ def process_stock_limit_orders() -> list[dict]:
                 db.execute("UPDATE stock_portfolios SET shares = ?, updated_at = ? WHERE user_id = ? AND symbol = ?", (rem, now_iso, uid, sym))
             db.execute("DELETE FROM stock_limit_orders WHERE id = ?", (oid,))
             acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
-            _log_econ_tx(db, uid, "stock_sell", proceeds, int(acc["wallet"]), int(acc["bank"]), f"Auto-Sell Limit {sell_qty} {sym} @ {cur_p} (Fee 1.5%: {sell_fee})", guild_id=gid, timestamp=now_iso)
+            _log_econ_tx(db, uid, "stock_sell", proceeds, int(acc["wallet"]), int(acc["bank"]), f"Target Jual Otomatis {sell_qty} {sym} @ {cur_p} (Fee 1.5%: {sell_fee})", guild_id=gid, timestamp=now_iso)
             executed.append({"user_id": uid, "symbol": sym, "shares": sell_qty, "price": cur_p, "fee": sell_fee, "proceeds": proceeds})
     return executed
 

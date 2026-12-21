@@ -141,7 +141,7 @@ async def _notify_dev_command_error(ctx, error):
             color=discord.Color.red(),
             timestamp=now_utc(),
         )
-        embed.set_footer(text="Auto Error Alert • Cooldown 15s per command/error")
+        embed.set_footer(text="Auto Error Alert • Jeda Pakai 15s per command/error")
         await owner.send(embed=embed)
     except Exception:
         pass

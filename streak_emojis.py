@@ -2764,7 +2764,7 @@ def render_stock_market_gif(
         bd.text((tx, cy1 + 4), tlbl, font=f_sm, fill=txt_dim)
 
     # Footer + Market Sentiment Meter (Bull vs Bear)
-    bd.text((26, 464), "Update tiap 10 menit • Fee jual 1.5% • Cooldown 10 dtk • Klik ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
+    bd.text((26, 464), "Update tiap 10 menit • Fee jual 1.5% • Jeda Pakai 10 dtk • Klik ticker untuk ganti grafik", font=f_sm, fill=txt_dim)
     sm_x1, sm_x2 = 626, W - 26
     sm_y1, sm_y2 = 465, 477
     bd.text((sm_x1 - 74, 464), "SENTIMEN", font=_load_pil_font(10, True), fill=txt_dim)
