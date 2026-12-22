@@ -4440,7 +4440,7 @@ STREAK_RELATION_OPTIONS = [
     ("Mantan Kandung", "🪦", "Mantan paling legendaris"),
     ("Family", "🏡", "Keluarga sehidup semati"),
 ]
-_streak_daily_cache: dict[tuple[int, int, str], bool] = {}
+_streak_daily_cache: dict[tuple[int, int, str], str] = {}
 
 
 def _streak_today_wib() -> str:
@@ -4568,13 +4568,19 @@ async def record_pair_streak_activity(
     uid_str = str(user_id)
     gid_str = str(guild.id)
 
-    if _streak_daily_cache.get(cache_key):
-        with get_db_immediate() as db:
-            db.execute(
-                """UPDATE pair_streaks SET interaction_count = COALESCE(interaction_count, 0) + 1
-                WHERE guild_id = ? AND status = 'active' AND (user1_id = ? OR user2_id = ?)""",
-                (gid_str, uid_str, uid_str),
-            )
+    _cached_state = _streak_daily_cache.get(cache_key)
+    if _cached_state == "none":
+        return
+    if _cached_state == "active":
+        try:
+            with get_db_immediate() as db:
+                db.execute(
+                    """UPDATE pair_streaks SET interaction_count = COALESCE(interaction_count, 0) + 1
+                    WHERE guild_id = ? AND status = 'active' AND (user1_id = ? OR user2_id = ?)""",
+                    (gid_str, uid_str, uid_str),
+                )
+        except sqlite3.OperationalError:
+            pass
         return
     yesterday = _streak_yesterday_wib(1)
     day_before = _streak_yesterday_wib(2)
@@ -4588,7 +4594,7 @@ async def record_pair_streak_activity(
         ).fetchall()
 
         if not rows:
-            _streak_daily_cache[cache_key] = True
+            _streak_daily_cache[cache_key] = "none"
             return
 
         all_done_today = True
@@ -4640,7 +4646,7 @@ async def record_pair_streak_activity(
             )
 
         if all_done_today:
-            _streak_daily_cache[cache_key] = True
+            _streak_daily_cache[cache_key] = "active"
 
     if channel is not None and completed_events:
         for u1_id, u2_id, new_cnt, used_frz in completed_events:

@@ -199,12 +199,12 @@ def get_db():
 
 @contextmanager
 def get_db_immediate():
-    db = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)
+    db = sqlite3.connect(DB_PATH, timeout=5, isolation_level=None)
     db.row_factory = sqlite3.Row
     try:
-        db.execute("PRAGMA busy_timeout = 15000")
+        db.execute("PRAGMA busy_timeout = 3000")
         last_err = None
-        for _attempt in range(5):
+        for _attempt in range(2):
             try:
                 db.execute("BEGIN IMMEDIATE")
                 last_err = None
@@ -6694,154 +6694,229 @@ async def generate_marriage_gif(
     return discord.File(buf, filename=f"marry-{ring_key}.gif")
 
 HELP_CATEGORIES = [
-    ("overview", "🏠 Mulai Dari Sini", "Panduan singkat 5 command utama untuk pemain baru.", []),
-    ("level_ticket", "👤 Profil, Sosial, Ticket & Giveaway", "Profil member & Sultan AAA, voice level, leaderboard 6 tema podium mewah, streak luxury, topstreak, couple, cincin nikah, ticket & giveaway.", [
+    ("overview", "🏠 Help Center", "Halaman utama panduan ΛΞTHERBØT.", []),
+    ("profile_social", "👤 Profile & Social", "Profil, level, streak, pernikahan, dan reputasi.", [
         "profile", "bio", "title", "rep", "menu", "voicetime", "leaderboard", "levelreward",
-        "streak", "topstreak", "marry", "couple", "date", "rings", "upgradering", "divorce",
-        "ticket", "gstart", "gend", "greroll", "glist"
+        "badges", "streak", "topstreak", "marry", "couple", "date", "rings", "upgradering", "divorce"
     ]),
-    ("economy", "💎 Economy, Saham & Quest", "Saldo AETH Cash, daily, work, spin, bank, transfer, saham Terminal Pro (Mode HP/PC), quest harian & kontrak mingguan.", [
+    ("economy_trading", "💎 Economy & Trading", "Saldo AETH, harian, bank, saham, quest, dan barter.", [
         "balance", "daily", "work", "spin", "deposit", "withdraw", "send", "richest",
-        "quest", "contract", "badges", "stock", "trade", "barter", "gamestats", "transactions", "economy"
+        "quest", "contract", "stock", "trade", "barter", "gamestats", "transactions", "economy"
     ]),
-    ("games", "🎮 Mini Games & Fishing", "Mancing ikan langka, museum koleksi, coinflip, dadu, roulette, slot, blackjack, duel, trivia & cash drop.", [
-        "fish", "sellfish", "codex", "museum", "topmuseum", "cuaca", "goldenhour", "seasonlb", "craft", "crate", "medali", "toko", "lelang", "turnamen", "clan", "pass", "records", "coinflip", "dice", "roulette", "slot", "blackjack", "duel",
-        "trivia", "drop"
+    ("fishing_museum", "🎣 Fishing & Museum", "Mancing, koleksi ikan, cuaca, event, dan crafting.", [
+        "fish", "sellfish", "codex", "museum", "topmuseum", "cuaca", "goldenhour", "seasonlb",
+        "craft", "records"
     ]),
-    ("shop", "🛍️ AETH Shop & Inventory", "Toko booster, cincin & joran (preview PNG + konfirmasi beli), tema ATM, frame Sultan, perlengkapan mancing, harga ikan & inventaris.", [
-        "shop", "buy", "inventory"
+    ("games_events", "🎮 Mini Games & Events", "Permainan AETH, crate, clan, lelang, dan turnamen.", [
+        "crate", "medali", "lelang", "turnamen", "clan", "pass", "coinflip", "dice",
+        "roulette", "slot", "blackjack", "duel", "trivia", "drop"
     ]),
-    ("server", "👋 Utilitas Server, Voice & Komunitas", "Welcome/goodbye, intro member, temp voice, self-role, AFK, ulang tahun, polling & saran.", [
-        "welcome", "goodbye", "intro", "tempvoice", "rolepanel",
-        "afk", "birthday", "poll", "pollclose", "suggest", "serverstats", "status"
+    ("shop_inventory", "🛍️ Shop & Inventory", "Toko item, pembelian, tas, dan toko ikan.", [
+        "shop", "buy", "inventory", "toko"
     ]),
-    ("admin_owner", "🛡️ Admin & Manajemen Server", "Builder template server (preset Official Hub & font aetherbot), styling channel, pengumuman server, moderasi & konfigurasi admin.", [
-        "buildserver", "stylechannels", "announceupdate", "updatechannel",
-        "ticketadmin", "suggestadmin", "levelreward", "rolepanel", "tempvoice",
-        "setprefix", "audit", "voicerole", "serverstats", "autodetect", "modstats", "strikes", "modhistory", "resetstrike"
+    ("server_community", "🌐 Server & Community", "Sambutan, voice sementara, polling, AFK, dan saran.", [
+        "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
+        "poll", "pollclose", "suggest", "serverstats", "status"
+    ]),
+    ("admin_mod", "🛡️ Admin & Moderation", "Pengaturan server, moderasi, audit, dan channel event.", [
+        "buildserver", "stylechannels", "announceupdate", "updatechannel", "ticketadmin",
+        "suggestadmin", "setprefix", "audit", "voicerole", "setbosschannel", "settradechannel"
+    ]),
+    ("ticket_giveaway", "🎁 Ticket & Giveaway", "Sistem tiket bantuan dan giveaway server.", [
+        "ticket", "gstart", "gend", "greroll", "glist"
     ]),
 ]
 
-
 HELP_SLIDE_CATEGORIES = [c for c in HELP_CATEGORIES if c[0] != "overview"]
-HELP_COMMANDS_PER_PAGE = 8
+HELP_COMMANDS_PER_PAGE = 6
+
+# Cache pemetaan command -> kategori sekali saat load agar pencarian ringan
+_HELP_CMD_TO_CAT: dict[str, str] = {
+    name: label
+    for _, label, _, names in HELP_SLIDE_CATEGORIES
+    for name in names
+}
+
+_HELP_CMD_EMOJI: dict[str, str] = {
+    "profile": "👤", "bio": "📝", "title": "🏷️", "rep": "🌟", "menu": "🧭",
+    "voicetime": "🎙️", "leaderboard": "🏆", "levelreward": "🎖️", "badges": "🏅",
+    "streak": "🔥", "topstreak": "👑", "marry": "💍", "couple": "💞", "date": "🌹",
+    "rings": "💎", "upgradering": "✨", "divorce": "💔",
+    "balance": "🏦", "daily": "💰", "work": "💼", "spin": "🎡", "deposit": "📥",
+    "withdraw": "📤", "send": "💸", "richest": "🤑", "quest": "📜", "contract": "📋",
+    "stock": "📈", "trade": "🤝", "barter": "🔄", "gamestats": "📊", "transactions": "🧾",
+    "economy": "💎",
+    "fish": "🎣", "sellfish": "🪙", "codex": "📘", "museum": "🏛️", "topmuseum": "🥇",
+    "cuaca": "🌦️", "goldenhour": "🌅", "seasonlb": "📅", "craft": "🛠️", "records": "📌",
+    "crate": "📦", "medali": "🥇", "lelang": "🔨", "turnamen": "🏟️", "clan": "🛡️",
+    "pass": "🎫", "coinflip": "🪙", "dice": "🎲", "roulette": "🎯", "slot": "🎰",
+    "blackjack": "🃏", "duel": "⚔️", "trivia": "🧠", "drop": "🎁",
+    "shop": "🛍️", "buy": "🛒", "inventory": "🎒", "toko": "🏪",
+    "welcome": "👋", "goodbye": "🚪", "intro": "🪪", "tempvoice": "🔊", "rolepanel": "🎭",
+    "afk": "💤", "birthday": "🎂", "poll": "📊", "pollclose": "🔒", "suggest": "💡",
+    "serverstats": "📈", "status": "ℹ️",
+    "buildserver": "🏗️", "stylechannels": "🎨", "announceupdate": "📢", "updatechannel": "🛠️",
+    "ticketadmin": "🎫", "suggestadmin": "📋", "setprefix": "⌨️", "audit": "🔍",
+    "voicerole": "🎙️", "autodetect": "🤖", "modstats": "📉", "strikes": "⚠️",
+    "modhistory": "🗂️", "resetstrike": "🧹", "setbosschannel": "👹", "settradechannel": "🤝",
+    "ticket": "🎫", "gstart": "🎉", "gend": "⏹️", "greroll": "🔁", "glist": "📄",
+}
+
+_HELP_SLASH_ONLY_DESC: dict[str, str] = {
+    "welcome": "Atur pesan selamat datang member baru.",
+    "goodbye": "Atur pesan perpisahan member keluar.",
+}
 
 
-def _get_valid_category_commands(bot_instance: commands.Bot, category_key: str) -> list[commands.Command]:
+def _get_help_slash_names(bot_instance: commands.Bot) -> set[str]:
+    tree = getattr(bot_instance, "tree", None)
+    if tree is None:
+        return set()
+    try:
+        return {c.name for c in tree.get_commands()}
+    except Exception:
+        return set()
+
+
+def _infer_help_permission(cmd: commands.Command | None) -> str:
+    if cmd is None:
+        return "Member"
+    checks = getattr(cmd, "checks", []) or []
+    src_names = " ".join(getattr(ch, "__qualname__", "") + " " + getattr(ch, "__name__", "") for ch in checks).lower()
+    doc = (cmd.help or cmd.short_doc or "").lower()
+    if "owner" in src_names or "[dev" in doc or "developer" in doc:
+        return "Owner / Developer"
+    if "admin" in src_names or "[admin" in doc or "administrator" in doc:
+        return "Administrator / Manage Server"
+    if "mod" in src_names or "manage_guild" in doc:
+        return "Moderator / Manage Server"
+    return "Semua Member"
+
+
+def _get_valid_category_commands(bot_instance: commands.Bot, category_key: str) -> list[tuple[str, commands.Command | None, bool]]:
+    """Kembalikan daftar (nama, objek_command_prefix_atau_None, is_slash) untuk kategori."""
     selected = next((c for c in HELP_SLIDE_CATEGORIES if c[0] == category_key), HELP_SLIDE_CATEGORIES[0])
     _, _, _, names = selected
-    cmds = []
+    slash_names = _get_help_slash_names(bot_instance)
+    entries: list[tuple[str, commands.Command | None, bool]] = []
     for name in names:
         command = bot_instance.get_command(name)
         if command is not None and not command.hidden:
-            cmds.append(command)
-    return cmds
+            entries.append((name, command, name in slash_names))
+        elif command is None and name in slash_names:
+            entries.append((name, None, True))
+    return entries
+
+
+def build_help_command_detail_embed(bot_instance: commands.Bot, cmd_name: str) -> discord.Embed:
+    purple = discord.Color.from_rgb(125, 70, 210)
+    cmd = bot_instance.get_command(cmd_name)
+    slash_names = _get_help_slash_names(bot_instance)
+    em = _HELP_CMD_EMOJI.get(cmd_name, "✦")
+
+    if cmd is not None:
+        raw_doc = (cmd.short_doc or cmd.help or "Tidak ada deskripsi.").strip()
+        full_doc = (cmd.help or raw_doc).strip()
+        sig = f" {cmd.signature}" if cmd.signature else ""
+        usage = f"`!{cmd.qualified_name}{sig}`"
+        if cmd_name in slash_names:
+            usage += f"  •  `/{cmd_name}`"
+        aliases = ", ".join(f"`!{a}`" for a in cmd.aliases) if cmd.aliases else "Tidak ada"
+        perm = _infer_help_permission(cmd)
+        example = f"`!{cmd.qualified_name}`"
+        if isinstance(cmd, commands.Group):
+            subs = sorted(s.name for s in cmd.commands if not s.hidden)
+            if subs:
+                example = f"`!{cmd.qualified_name} {subs[0]}`"
+                full_doc += f"\n**Subcommand:** {', '.join(f'`{s}`' for s in subs[:8])}"
+    else:
+        full_doc = _HELP_SLASH_ONLY_DESC.get(cmd_name, f"Jalankan `/{cmd_name}`.")
+        usage = f"`/{cmd_name}`"
+        aliases = "Tidak ada"
+        perm = "Administrator / Manage Server" if cmd_name in ("welcome", "goodbye") else "Semua Member"
+        example = f"`/{cmd_name}`"
+
+    embed = discord.Embed(
+        title=f"{em} DETAIL • {cmd_name.upper()}",
+        description=f"{full_doc[:900]}\n{UI_DIVIDER}",
+        color=purple,
+        timestamp=now_utc(),
+    )
+    embed.add_field(name="Penggunaan", value=usage, inline=False)
+    embed.add_field(name="Alias", value=aliases, inline=True)
+    embed.add_field(name="Permission", value=perm, inline=True)
+    embed.add_field(name="Contoh", value=example, inline=False)
+    embed.set_footer(text="ΛΞTHERBØT • Help Center Detail • Prefix: ! | Slash: /")
+    return embed
 
 
 def build_help_category_embed(bot_instance: commands.Bot, category_key: str, page: int = 0) -> discord.Embed:
     purple = discord.Color.from_rgb(125, 70, 210)
+    gold = discord.Color.from_rgb(212, 175, 55)
+
     if category_key == "overview":
         embed = discord.Embed(
-            title="✦ MULAI DARI SINI — ΛΞTHERBØT",
+            title="ΛΞTHERBØT — HELP CENTER",
             description=(
-                "Selamat datang! Mulai permainanmu dengan 5 perintah utama di bawah.\n"
+                "Welcome, Adventurer!\n"
+                "Explore the world of AETH. Choose a category to discover available commands.\n"
                 f"{UI_DIVIDER}"
             ),
-            color=purple,
-            timestamp=now_utc()
+            color=gold,
+            timestamp=now_utc(),
         )
         embed.add_field(
-            name=f"🚀 5 Perintah Utama\n{UI_DIVIDER}",
+            name="QUICK ACCESS",
             value=(
-                "**`!daily`** — Ambil hadiah AETH Cash harian.\n"
-                "**`!work`** — Kerja untuk tambahan AETH Cash (ada Jeda Pakai).\n"
-                "**`!fish`** — Mulai memancing & kumpulkan ikan.\n"
-                "**`!shop`** — Beli booster, tiket, joran, dan cincin.\n"
-                "**`!profile`** — Lihat profil, level, dan progresmu."
+                "💰 `!daily`  •  💼 `!work`  •  🎣 `!fish`\n"
+                "🛍️ `!shop`  •  👤 `!profile`"
             ),
-            inline=False
+            inline=False,
         )
-        cat_lines = [
-            f"• **{lbl}** — {cdesc[:75]}"
-            for ck, lbl, cdesc, _ in HELP_SLIDE_CATEGORIES
-        ]
+        cat_lines = [f"{lbl}\n*{cdesc}*" for _, lbl, cdesc, _ in HELP_SLIDE_CATEGORIES]
         embed.add_field(
-            name=f"📂 Fitur Lainnya (Pilih di Dropdown)\n{UI_DIVIDER}",
-            value="\n".join(cat_lines)[:1024],
-            inline=False
+            name=f"CATEGORIES ({len(HELP_SLIDE_CATEGORIES)})",
+            value="\n\n".join(cat_lines)[:1024],
+            inline=False,
         )
-        embed.add_field(
-            name=f"💡 Tips Cepat\n{UI_DIVIDER}",
-            value=(
-                "Prefix **`!`** dan Slash **`/`** sama-sama didukung.\n"
-                "Ketik **`!help <command>`** untuk detail atau klik tombol **Cari** di bawah."
-            ),
-            inline=False
-        )
-        embed.set_footer(text="ΛΞTHERBØT • Mulai Dari Sini • Pilih kategori di dropdown untuk fitur lengkap")
+        embed.set_footer(text="Prefix: ! • Slash: / • Beberapa command memerlukan permission tertentu.")
         return embed
 
     cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == category_key), 0)
     _, label, desc, _ = HELP_SLIDE_CATEGORIES[cat_idx]
     total_cats = len(HELP_SLIDE_CATEGORIES)
 
-    valid_cmds = _get_valid_category_commands(bot_instance, category_key)
-    total_cmds = len(valid_cmds)
+    valid_entries = _get_valid_category_commands(bot_instance, category_key)
+    total_cmds = len(valid_entries)
     total_pages = max(1, (total_cmds + HELP_COMMANDS_PER_PAGE - 1) // HELP_COMMANDS_PER_PAGE)
     page = max(0, min(page, total_pages - 1))
-    page_cmds = valid_cmds[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]
+    page_entries = valid_entries[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]
 
-    slide_dots = " ".join("◆" if i == cat_idx else "◇" for i in range(total_cats))
-    embed = discord.Embed(
-        title=f"✦ {label}",
-        description=(
-            f"{desc}\n"
-            f"`Slide {cat_idx + 1}/{total_cats}` {slide_dots} • `Halaman {page + 1}/{total_pages}` • **{total_cmds} Command**\n"
-            f"{UI_DIVIDER}"
-        ),
-        color=purple,
-        timestamp=now_utc()
-    )
-
-    lines = []
-    for command in page_cmds:
-        doc = command.short_doc or f"Jalankan !{command.name}"
-        if isinstance(command, commands.Group):
-            subs = sorted(c.name for c in command.commands if not c.hidden)
-            sub_text = ", ".join(f"`{s}`" for s in subs[:6])
-            if len(subs) > 6:
-                sub_text += f" *+{len(subs) - 6}*"
-            entry = f"**`!{command.name}`** — {doc}"
-            if sub_text:
-                entry += f"\n↳ *Sub:* {sub_text}"
-            lines.append(entry)
+    blocks = []
+    for name, command, is_slash in page_entries:
+        em = _HELP_CMD_EMOJI.get(name, "✦")
+        if command is not None:
+            raw_doc = (command.short_doc or f"Jalankan !{name}").strip()
+            short = raw_doc.split("\n")[0]
+            if len(short) > 68:
+                short = short[:65].rstrip() + "..."
+            prefix_lbl = f"`!{name}`" + (f" / `/{name}`" if is_slash else "")
         else:
-            lines.append(f"**`!{command.name}`** — {doc}")
+            short = _HELP_SLASH_ONLY_DESC.get(name, f"Gunakan /{name}")
+            prefix_lbl = f"`/{name}`"
+        blocks.append(f"{em} **{prefix_lbl}**\n{short}")
 
-    footer_hint = f"\n{UI_DIVIDER}\n💡 *Klik tombol di bawah untuk menjalankan, atau ketik `!help <command>`.*"
-    if lines:
-        kept = []
-        used = 0
-        budget = 1024 - len(footer_hint)
-        for ln in lines:
-            add_len = len(ln) + (2 if kept else 0)
-            if used + add_len > budget and kept:
-                break
-            kept.append(ln)
-            used += add_len
-        field_body = "\n\n".join(kept) + footer_hint
-    else:
-        field_body = "Belum ada perintah tersedia di kategori ini."
-    embed.add_field(
-        name=f"📋 Daftar Perintah (Hal. {page + 1}/{total_pages})\n{UI_DIVIDER}",
-        value=field_body[:1024],
-        inline=False
+    body = "\n\n".join(blocks) if blocks else "Belum ada perintah tersedia di kategori ini."
+    embed = discord.Embed(
+        title=f"{label}",
+        description=f"*{desc}*\n{UI_DIVIDER}\n{body}"[:4096],
+        color=purple,
+        timestamp=now_utc(),
     )
     embed.set_footer(
-        text=f"ΛΞTHERBØT • Slide {cat_idx + 1}/{total_cats} ({label}) • Hal {page + 1}/{total_pages} • Klik tombol untuk jalankan"
+        text=f"ΛΞTHERBØT • Halaman {page + 1}/{total_pages} • {total_cmds} Command • Prefix: ! | Slash: /"
     )
     return embed
-
 
 # Konfigurasi input Modal untuk command yang membutuhkan argumen
 HELP_COMMAND_INPUTS = {
@@ -7099,104 +7174,114 @@ class HelpCategorySelect(discord.ui.Select):
     def __init__(self, bot_instance: commands.Bot, current_cat: str = "overview"):
         self.bot_instance = bot_instance
         if current_cat == "overview":
-            placeholder = "📂 Pilih Kategori (Mulai Dari Sini)..."
+            placeholder = "📂 Pilih Kategori Command..."
         else:
             cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
-            placeholder = f"📂 Pilih Kategori (Slide {cat_idx + 1}/{len(HELP_SLIDE_CATEGORIES)})..."
+            placeholder = f"📂 Kategori ({cat_idx + 1}/{len(HELP_SLIDE_CATEGORIES)})..."
         options = [
             discord.SelectOption(
-                label="🏠 Mulai Dari Sini",
+                label="🏠 Help Center (Home)",
                 value="overview",
-                description="5 perintah utama untuk memulai permainan",
-                default=(current_cat == "overview")
+                description="Halaman utama & Quick Access",
+                default=(current_cat == "overview"),
             )
         ]
-        for i, (key, label, desc, _) in enumerate(HELP_SLIDE_CATEGORIES):
+        for key, label, desc, _ in HELP_SLIDE_CATEGORIES:
             options.append(
                 discord.SelectOption(
-                    label=f"{i + 1}. {label}"[:100],
+                    label=label[:100],
                     value=key,
                     description=desc[:100],
-                    default=(key == current_cat)
+                    default=(key == current_cat),
                 )
             )
         super().__init__(
             placeholder=placeholder,
             min_values=1,
             max_values=1,
-            options=options,
-            row=0
+            options=options[:25],
+            row=0,
         )
 
     async def callback(self, interaction: discord.Interaction):
         cat_key = self.values[0]
         embed = build_help_category_embed(self.bot_instance, cat_key, page=0)
         new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, cat_key, page=0)
+        new_view.message = interaction.message
         await interaction.response.edit_message(embed=embed, view=new_view)
 
 
-class HelpCommandSelect(discord.ui.Select):
-    def __init__(self, bot_instance: commands.Bot, category_key: str):
+class HelpCommandDetailSelect(discord.ui.Select):
+    def __init__(self, bot_instance: commands.Bot, cmd_names: list[str]):
         self.bot_instance = bot_instance
-        selected = next((c for c in HELP_CATEGORIES if c[0] == category_key), None)
-        names = selected[3] if selected else []
-
         options = []
-        for name in names[:25]:
+        for name in cmd_names[:25]:
+            em = _HELP_CMD_EMOJI.get(name, "✦")
             cmd = bot_instance.get_command(name)
-            if cmd is None or cmd.hidden:
-                continue
-            needs_input = name in HELP_COMMAND_INPUTS
-            emoji = "📝" if needs_input else "⚡"
-            desc = (cmd.short_doc or f"Jalankan !{name}")[:95]
+            desc = (cmd.short_doc if cmd else _HELP_SLASH_ONLY_DESC.get(name, f"Detail /{name}")) or f"Detail {name}"
             options.append(
                 discord.SelectOption(
-                    label=f"!{name}",
+                    label=name[:100],
                     value=name,
-                    emoji=emoji,
-                    description=desc
+                    emoji=em,
+                    description=desc[:95],
                 )
             )
-
-        if not options:
-            options = [
-                discord.SelectOption(
-                    label="Pilih kategori di atas terlebih dahulu",
-                    value="__none__",
-                    emoji="📌",
-                    description="Daftar perintah akan muncul sesuai kategori yang dipilih."
-                )
-            ]
-
         super().__init__(
-            placeholder="2. Klik perintah untuk langsung dijalankan...",
+            placeholder="📖 Pilih command untuk lihat detail...",
             min_values=1,
             max_values=1,
             options=options,
-            disabled=(len(names) == 0),
-            row=1
         )
 
     async def callback(self, interaction: discord.Interaction):
-        cmd_name = self.values[0]
-        if cmd_name == "__none__":
-            return await interaction.response.defer()
+        embed = build_help_command_detail_embed(self.bot_instance, self.values[0])
+        await interaction.response.edit_message(embed=embed, view=self.view)
 
-        if cmd_name in HELP_COMMAND_INPUTS:
-            modal = HelpCommandModal(self.view.orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
-            return await interaction.response.send_modal(modal)
 
-        await _execute_help_command(interaction, self.view.orig_ctx, cmd_name, None)
+class HelpDetailPickerView(discord.ui.View):
+    def __init__(self, bot_instance: commands.Bot, author_id: int, cmd_names: list[str]):
+        super().__init__(timeout=120)
+        self.author_id = author_id
+        self.message: discord.Message | None = None
+        self.add_item(HelpCommandDetailSelect(bot_instance, cmd_names))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("Buka detail dari menu `!help` milikmu sendiri.", ephemeral=True)
+            return False
+        return True
+
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except (discord.NotFound, discord.HTTPException):
+                pass
+
+
+class HelpDetailButton(discord.ui.Button):
+    def __init__(self, bot_instance: commands.Bot, cmd_names: list[str], row: int = 4):
+        super().__init__(label="Detail", emoji="📖", style=discord.ButtonStyle.secondary, row=row, disabled=(len(cmd_names) == 0))
+        self.bot_instance = bot_instance
+        self.cmd_names = cmd_names
+
+    async def callback(self, interaction: discord.Interaction):
+        embed = build_help_command_detail_embed(self.bot_instance, self.cmd_names[0])
+        view = HelpDetailPickerView(self.bot_instance, interaction.user.id, self.cmd_names)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        try:
+            view.message = await interaction.original_response()
+        except (discord.NotFound, discord.HTTPException):
+            pass
 
 
 def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[str, str, str]]:
-    q = query.strip().lower().lstrip("!")
+    q = query.strip().lower().lstrip("!/")
     if not q:
         return []
-    cmd_to_cat = {}
-    for _, label, _, names in HELP_CATEGORIES:
-        for n in names:
-            cmd_to_cat[n] = label
 
     hidden_dev_names = {
         "dev", "developer", "devcheck", "dcheck", "diag", "cekfitur", "stability",
@@ -7205,24 +7290,42 @@ def _search_help_commands(bot_instance: commands.Bot, query: str) -> list[tuple[
         "serverbl", "unblacklistserver", "unblserver", "serverunbl",
         "blacklistlist", "bllist", "serverbllist", "remotebots", "dmcontrol",
         "servercontrol", "kickbot", "devsettings", "dmsettings", "serversettings",
-        "syncfire", "syncapi", "econadmin", "ea", "devprivacy", "maintenance", "maint", "modstats", "strikes", "modhistory", "resetstrike",
+        "syncfire", "syncapi", "econadmin", "ea", "devprivacy", "maintenance", "maint",
+        "modstats", "strikes", "modhistory", "resetstrike", "guardstatus", "guards",
     }
-    results = []
-    seen = set()
+    slash_names = _get_help_slash_names(bot_instance)
+    results: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+
     for cmd in sorted(bot_instance.commands, key=lambda c: c.name):
         if cmd.hidden or cmd.name in hidden_dev_names or cmd.name in seen:
             continue
-        cat_label = cmd_to_cat.get(cmd.name, "Lainnya")
+        cat_label = _HELP_CMD_TO_CAT.get(cmd.name, "Lainnya")
+        aliases = list(cmd.aliases or [])
         haystack = " ".join([
             cmd.name,
-            " ".join(cmd.aliases or []),
+            " ".join(aliases),
             cmd.short_doc or "",
             cmd.help or "",
             cat_label,
+            f"/{cmd.name}" if cmd.name in slash_names else "",
         ]).lower()
         if q in haystack:
             seen.add(cmd.name)
-            results.append((cmd.name, cat_label, (cmd.short_doc or f"Jalankan !{cmd.name}")[:90]))
+            short = (cmd.short_doc or f"Jalankan !{cmd.name}").split("\n")[0]
+            alias_note = f" (!{aliases[0]})" if aliases else ""
+            slash_note = " [/]" if cmd.name in slash_names else ""
+            results.append((cmd.name, cat_label, f"{short}{alias_note}{slash_note}"[:90]))
+
+    # Sertakan command slash-only (mis. welcome / goodbye) jika cocok
+    for s_name, s_desc in _HELP_SLASH_ONLY_DESC.items():
+        if s_name in seen or s_name not in slash_names:
+            continue
+        cat_label = _HELP_CMD_TO_CAT.get(s_name, "Server & Community")
+        if q in f"{s_name} {s_desc} {cat_label}".lower():
+            seen.add(s_name)
+            results.append((s_name, cat_label, f"{s_desc} [/]"[:90]))
+
     return results[:25]
 
 
@@ -7231,10 +7334,12 @@ async def _trigger_help_command_action(
     orig_ctx: commands.Context,
     cmd_name: str,
 ):
+    if orig_ctx.bot.get_command(cmd_name) is None:
+        embed = build_help_command_detail_embed(orig_ctx.bot, cmd_name)
+        return await interaction.response.send_message(embed=embed, ephemeral=True)
     if cmd_name in HELP_COMMAND_INPUTS:
         modal = HelpCommandModal(orig_ctx, cmd_name, HELP_COMMAND_INPUTS[cmd_name])
         return await interaction.response.send_modal(modal)
-
     await _execute_help_command(interaction, orig_ctx, cmd_name, None)
 
 
@@ -7243,18 +7348,17 @@ class HelpSearchResultSelect(discord.ui.Select):
         self.orig_ctx = orig_ctx
         options = [
             discord.SelectOption(
-                label=f"!{name}",
+                label=f"{_HELP_CMD_EMOJI.get(name, '✦')} {name}"[:100],
                 value=name,
-                emoji="📝" if name in HELP_COMMAND_INPUTS else "⚡",
-                description=f"[{cat[:22]}] {desc}"[:100]
+                description=f"[{cat[:18]}] {desc}"[:100],
             )
             for name, cat, desc in matches[:25]
         ]
         super().__init__(
-            placeholder="Pilih command hasil pencarian untuk dijalankan...",
+            placeholder="Pilih command hasil pencarian...",
             min_values=1,
             max_values=1,
-            options=options
+            options=options,
         )
 
     async def callback(self, interaction: discord.Interaction):
@@ -7265,13 +7369,30 @@ class HelpSearchResultView(discord.ui.View):
     def __init__(self, orig_ctx: commands.Context, matches: list[tuple[str, str, str]]):
         super().__init__(timeout=180)
         self.orig_ctx = orig_ctx
+        self.author_id = orig_ctx.author.id
+        self.message: discord.Message | None = None
         self.add_item(HelpSearchResultSelect(orig_ctx, matches))
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("Gunakan tombol **Search** di menu `!help` milikmu sendiri.", ephemeral=True)
+            return False
+        return True
 
-class HelpSearchModal(discord.ui.Modal, title="🔍 Cari Fitur & Command ΛΞTHERBØT"):
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except (discord.NotFound, discord.HTTPException):
+                pass
+
+
+class HelpSearchModal(discord.ui.Modal, title="🔍 Search Commands — ΛΞTHERBØT"):
     kata_kunci = discord.ui.TextInput(
-        label="Kata kunci (nama command / fitur)",
-        placeholder="Contoh: shop, voice, daily, marry, ban, ticket",
+        label="Nama command, alias, atau kata kunci",
+        placeholder="Contoh: balance, bal, fish, daily, trade, marry",
         required=True,
         max_length=50,
         style=discord.TextStyle.short,
@@ -7287,23 +7408,35 @@ class HelpSearchModal(discord.ui.Modal, title="🔍 Cari Fitur & Command ΛΞTHE
         matches = _search_help_commands(self.bot_instance, query)
         if not matches:
             return await interaction.response.send_message(
-                f"❌ Tidak ada command yang cocok dengan **`{query}`**. Coba kata kunci lain seperti `shop`, `voice`, `daily`, atau `marry`.",
-                ephemeral=True
+                f"❌ Tidak ada command yang cocok dengan **`{query}`**. Coba kata kunci seperti `balance`, `fish`, `shop`, atau `marry`.",
+                ephemeral=True,
             )
 
-        lines = [f"`!{name}` — {desc}" for name, _, desc in matches[:15]]
-        if len(matches) > 15:
-            lines.append(f"... dan **{len(matches) - 15}** command lainnya di dropdown bawah.")
+        slash_names = _get_help_slash_names(self.bot_instance)
+        lines = []
+        for name, _, desc in matches[:12]:
+            em = _HELP_CMD_EMOJI.get(name, "✦")
+            cmd = self.bot_instance.get_command(name)
+            p_tag = f"`!{name}`" if cmd else f"`/{name}`"
+            if cmd and name in slash_names and "`/`" not in p_tag:
+                p_tag += f" / `/{name}`"
+            lines.append(f"{em} **{p_tag}** — {desc}")
+        if len(matches) > 12:
+            lines.append(f"*... dan **{len(matches) - 12}** lainnya di dropdown bawah.*")
 
         embed = discord.Embed(
-            title=f"🔍 HASIL PENCARIAN: `{query}`",
-            description="\n".join(lines),
+            title=f"🔍 SEARCH: `{query}`",
+            description="\n".join(lines)[:4096],
             color=discord.Color.from_rgb(125, 70, 210),
-            timestamp=now_utc()
+            timestamp=now_utc(),
         )
-        embed.set_footer(text=f"Ditemukan {len(matches)} command • Pilih di dropdown untuk langsung jalankan")
+        embed.set_footer(text=f"Ditemukan {len(matches)} command • Pilih di dropdown untuk menjalankan / melihat detail")
         view = HelpSearchResultView(self.orig_ctx, matches)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        try:
+            view.message = await interaction.original_response()
+        except (discord.NotFound, discord.HTTPException):
+            pass
 
 
 class HelpQuickButton(discord.ui.Button):
@@ -7315,6 +7448,7 @@ class HelpQuickButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         embed = build_help_category_embed(self.bot_instance, self.cat_key, page=0)
         new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key, page=0)
+        new_view.message = interaction.message
         await interaction.response.edit_message(embed=embed, view=new_view)
 
 
@@ -7328,12 +7462,13 @@ class HelpPageButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         embed = build_help_category_embed(self.bot_instance, self.cat_key, page=self.target_page)
         new_view = HelpCategoryView(self.bot_instance, self.view.orig_ctx, self.cat_key, page=self.target_page)
+        new_view.message = interaction.message
         await interaction.response.edit_message(embed=embed, view=new_view)
 
 
 class HelpSearchButton(discord.ui.Button):
     def __init__(self, bot_instance: commands.Bot, row: int = 1):
-        super().__init__(label="Cari", emoji="🔍", style=discord.ButtonStyle.primary, row=row)
+        super().__init__(label="Search Commands", emoji="🔍", style=discord.ButtonStyle.primary, row=row)
         self.bot_instance = bot_instance
 
     async def callback(self, interaction: discord.Interaction):
@@ -7342,9 +7477,8 @@ class HelpSearchButton(discord.ui.Button):
 
 class HelpCommandButton(discord.ui.Button):
     def __init__(self, cmd_name: str, row: int):
-        emoji = "📝" if cmd_name in HELP_COMMAND_INPUTS else "⚡"
-        style = discord.ButtonStyle.secondary
-        super().__init__(label=f"!{cmd_name}", emoji=emoji, style=style, row=row)
+        emoji = _HELP_CMD_EMOJI.get(cmd_name, "📝" if cmd_name in HELP_COMMAND_INPUTS else "⚡")
+        super().__init__(label=f"!{cmd_name}", emoji=emoji, style=discord.ButtonStyle.secondary, row=row)
         self.cmd_name = cmd_name
 
     async def callback(self, interaction: discord.Interaction):
@@ -7356,6 +7490,7 @@ class HelpCategoryView(discord.ui.View):
         super().__init__(timeout=180)
         self.orig_ctx = orig_ctx
         self.author_id = orig_ctx.author.id
+        self.message: discord.Message | None = None
         self.add_item(HelpCategorySelect(bot_instance, current_cat))
 
         if current_cat == "overview":
@@ -7369,35 +7504,45 @@ class HelpCategoryView(discord.ui.View):
 
         cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
         total_cats = len(HELP_SLIDE_CATEGORIES)
-        prev_cat_key = HELP_SLIDE_CATEGORIES[(cat_idx - 1) % total_cats][0]
         next_cat_key = HELP_SLIDE_CATEGORIES[(cat_idx + 1) % total_cats][0]
 
-        valid_cmds = _get_valid_category_commands(bot_instance, current_cat)
-        total_pages = max(1, (len(valid_cmds) + HELP_COMMANDS_PER_PAGE - 1) // HELP_COMMANDS_PER_PAGE)
+        valid_entries = _get_valid_category_commands(bot_instance, current_cat)
+        total_pages = max(1, (len(valid_entries) + HELP_COMMANDS_PER_PAGE - 1) // HELP_COMMANDS_PER_PAGE)
         page = max(0, min(page, total_pages - 1))
-        page_names = [c.name for c in valid_cmds[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]]
+        page_names = [name for name, _, _ in valid_entries[page * HELP_COMMANDS_PER_PAGE:(page + 1) * HELP_COMMANDS_PER_PAGE]]
 
-        # Row 1: Navigasi ringkas & simetris agar label tidak terpotong di HP maupun desktop
-        self.add_item(HelpQuickButton(bot_instance, "⏮️ Kat", prev_cat_key, discord.ButtonStyle.secondary, row=1))
-        self.add_item(HelpPageButton(bot_instance, current_cat, max(0, page - 1), "◀️ Hal", disabled=(page == 0), row=1))
+        # Row 1: Navigasi ringkas & nyaman di mobile
+        self.add_item(HelpQuickButton(bot_instance, "🏠 Home", "overview", discord.ButtonStyle.secondary, row=1))
+        self.add_item(HelpPageButton(bot_instance, current_cat, max(0, page - 1), "◀️ Prev", disabled=(page == 0), row=1))
         self.add_item(HelpSearchButton(bot_instance, row=1))
-        self.add_item(HelpPageButton(bot_instance, current_cat, min(total_pages - 1, page + 1), "Hal ▶️", disabled=(page >= total_pages - 1), row=1))
+        self.add_item(HelpPageButton(bot_instance, current_cat, min(total_pages - 1, page + 1), "Next ▶️", disabled=(page >= total_pages - 1), row=1))
         self.add_item(HelpQuickButton(bot_instance, "Kat ⏭️", next_cat_key, discord.ButtonStyle.secondary, row=1))
 
-        # Row 2..3: Grid seimbang 4 + 4 agar teks tombol command tampil utuh & lega
+        # Row 2..3: Tombol cepat maksimal 6 command per halaman (3 + 3)
         for idx, cmd_name in enumerate(page_names):
-            btn_row = 2 + (idx // 4)
+            btn_row = 2 + (idx // 3)
             self.add_item(HelpCommandButton(cmd_name, row=btn_row))
+
+        # Row 4: Tombol Detail command (tampil on-demand)
+        self.add_item(HelpDetailButton(bot_instance, page_names, row=4))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
             await interaction.response.send_message(
                 "Menu bantuan ini hanya bisa dikontrol oleh pengguna yang memanggil `!help`.",
-                ephemeral=True
+                ephemeral=True,
             )
             return False
         return True
 
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except (discord.NotFound, discord.HTTPException):
+                pass
 
 async def _clone_ctx_for_interaction(bot_instance: commands.Bot, orig_ctx, interaction: discord.Interaction):
     """Buat salinan context aman untuk tombol Dashboard baik dari prefix (!menu) maupun slash (/menu)."""
@@ -7449,6 +7594,10 @@ class DashboardHelpButton(discord.ui.Button):
         embed = build_help_category_embed(self.view.bot_instance, first_cat, page=0)
         view = HelpCategoryView(self.view.bot_instance, ctx_copy, first_cat, page=0)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        try:
+            view.message = await interaction.original_response()
+        except (discord.NotFound, discord.HTTPException):
+            pass
 
 
 class DashboardDevButton(discord.ui.Button):
@@ -7494,9 +7643,9 @@ class AetherHelp(commands.HelpCommand):
         view = HelpCategoryView(self.context.bot, self.context, first_cat, page=0)
         if banner:
             embed.set_image(url="attachment://aetherbot_banner.gif")
-            await self.get_destination().send(embed=embed, view=view, file=banner)
+            view.message = await self.get_destination().send(embed=embed, view=view, file=banner)
         else:
-            await self.get_destination().send(embed=embed, view=view)
+            view.message = await self.get_destination().send(embed=embed, view=view)
 
     async def send_command_help(self, command):
         raw_doc = command.help or command.short_doc or "Tidak ada deskripsi."
