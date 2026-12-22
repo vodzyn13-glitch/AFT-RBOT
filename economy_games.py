@@ -718,7 +718,7 @@ async def shop_command(ctx):
 
     embed = build_shop_catalog_embed(ctx.guild, ctx.author)
     view = ShopCatalogView(ctx.author.id, ctx.guild.id)
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 @shop_command.command(name="sell", aliases=["jual"])
@@ -734,7 +734,7 @@ async def shop_bag_command(ctx):
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
     embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_bag")
     view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_bag")
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 @shop_command.command(name="joran", aliases=["rod", "rods"])
@@ -747,9 +747,9 @@ async def shop_rods_command(ctx):
     sfile = await asyncio.to_thread(build_shop_category_attachment, ctx.author.id, "fish_rods")
     if sfile is not None:
         embed.set_image(url=f"attachment://{sfile.filename}")
-        await ctx.send(embed=embed, file=sfile, view=view)
+        view.message = await ctx.send(embed=embed, file=sfile, view=view)
     else:
-        await ctx.send(embed=embed, view=view)
+        view.message = await ctx.send(embed=embed, view=view)
 
 
 @shop_command.command(name="umpan", aliases=["bait", "fish"])
@@ -759,7 +759,7 @@ async def shop_fish_command(ctx):
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
     embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish")
     view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish")
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 @shop_command.command(name="harga", aliases=["prices", "price"])
@@ -769,7 +769,7 @@ async def shop_prices_command(ctx):
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
     embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="fish_prices")
     view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="fish_prices")
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="sellfish", aliases=["jualikan"])
@@ -832,7 +832,7 @@ async def buy_command(ctx, item_key: str = None, durasi: int = None, *, nilai_ku
 
     embed = build_confirm_embed(ctx.guild, ctx.author, key, durasi, nilai_kustom)
     view = ShopConfirmView(ctx.author.id, ctx.guild.id, key, durasi, nilai_kustom)
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="inventory", aliases=["inv"])
@@ -8367,4 +8367,4 @@ async def toko_spesial_command(ctx):
         return await send_econ_error(ctx, "Shop hanya tersedia di dalam server.")
     embed = build_shop_catalog_embed(ctx.guild, ctx.author, category="special")
     view = ShopCatalogView(ctx.author.id, ctx.guild.id, category="special")
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
