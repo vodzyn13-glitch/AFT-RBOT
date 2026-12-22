@@ -6,6 +6,7 @@ import events  # noqa: F401
 from dev_diagnostics import setup_dev_diagnostics
 from trial_access import setup_trial_access
 import slash_commands  # noqa: F401
+import smart_setup  # noqa: F401
 
 
 # =========================================
@@ -347,6 +348,8 @@ if __name__ == "__main__":
     setup_trial_access(bot)
     setup_spam_block_handlers(bot)
     slash_commands.setup_slash_commands(bot)
+    smart_setup.init_smart_setup_tables()
+    smart_setup.register_smart_setup_views(bot)
     setup_global_interaction_error_handlers(bot)
 
     print("================================")

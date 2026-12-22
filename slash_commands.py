@@ -312,9 +312,9 @@ def setup_slash_commands(bot_instance: commands.Bot):
         view = HelpCategoryView(bot_instance, ctx, first_cat, page=0)
         if banner:
             embed.set_image(url="attachment://aetherbot_banner.gif")
-            await ctx.send(embed=embed, view=view, file=banner)
+            view.message = await ctx.send(embed=embed, view=view, file=banner)
         else:
-            await ctx.send(embed=embed, view=view)
+            view.message = await ctx.send(embed=embed, view=view)
 
     @tree.command(name="menu", description="Buka dashboard interaktif ΛΞTHERBØT dengan tombol cepat")
     async def slash_menu(interaction: discord.Interaction):
@@ -707,16 +707,36 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_tv_unlock(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "tempvoice unlock")
 
-    @tempvoice_group.command(name="setup", description="[Admin] Set voice lobby untuk Temp Voice")
-    @app_commands.describe(channel="Voice channel lobby")
-    async def slash_tv_setup(interaction: discord.Interaction, channel: discord.VoiceChannel):
-        await _run_prefix_command(interaction, "tempvoice setup", channel)
+    @tempvoice_group.command(name="setup", description="[Admin] Aktifkan Temp Voice (auto-buat folder jika kosong)")
+    @app_commands.describe(channel="Voice channel lobby (opsional, kosongkan untuk auto-buat kategori & lobby)")
+    async def slash_tv_setup(interaction: discord.Interaction, channel: discord.VoiceChannel | None = None):
+        if channel is not None:
+            await _run_prefix_command(interaction, "tempvoice setup", channel)
+        else:
+            await _run_prefix_command(interaction, "tempvoice setup")
 
     @tempvoice_group.command(name="off", description="[Admin] Nonaktifkan Temp Voice")
     async def slash_tv_off(interaction: discord.Interaction):
         await _run_prefix_command(interaction, "tempvoice off")
 
     tree.add_command(tempvoice_group)
+
+    sc_group = app_commands.Group(name="serverconfig", description="[Admin] Smart Server Setup & Bot Control Center")
+
+    @sc_group.command(name="status", description="[Admin] Lihat status konfigurasi channel server")
+    async def slash_sc_status(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "serverconfig status")
+
+    @sc_group.command(name="setup", description="[Admin] Setup otomatis semua fitur atau fitur tertentu")
+    @app_commands.describe(fitur="all, bot_control, tempvoice, intro, stock, welcome, ticket, boss_event, suggestion, update_ann, birthday")
+    async def slash_sc_setup(interaction: discord.Interaction, fitur: str = "all"):
+        await _run_prefix_command(interaction, "serverconfig setup", fitur)
+
+    @sc_group.command(name="repair", description="[Admin] Perbaiki hanya konfigurasi channel yang rusak")
+    async def slash_sc_repair(interaction: discord.Interaction):
+        await _run_prefix_command(interaction, "serverconfig repair")
+
+    tree.add_command(sc_group)
 
     # =========================================
     # ADMIN & OWNER SERVER COMMANDS

@@ -4379,9 +4379,24 @@ class _ShopFishItemSelect(discord.ui.Select):
         )
 
 
+async def disable_view_on_timeout(view: discord.ui.View):
+    for child in view.children:
+        child.disabled = True
+    msg = getattr(view, "message", None)
+    if msg is not None:
+        try:
+            await msg.edit(view=view)
+        except (discord.NotFound, discord.HTTPException):
+            pass
+
+
 class _ShopRodConfirmView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, author_id: int, rod_key: str, can_buy: bool, catalog_view: "ShopCatalogView | None" = None):
         super().__init__(timeout=90)
+        self.message: discord.Message | None = None
         self.author_id = author_id
         self.rod_key = rod_key
         self.catalog_view = catalog_view
@@ -4481,8 +4496,17 @@ class _ShopRodConfirmView(discord.ui.View):
 
 
 class _ShopFishRodSelect(discord.ui.Select):
-    def __init__(self, row: int = 2):
+    def __init__(self, row: int = 2, page: int | None = None):
         sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
+        if page == 0:
+            display_rods = sorted_rods[:5]
+            ph = "🎣 Pilih joran (1–5) untuk detail & beli..."
+        elif page == 1:
+            display_rods = sorted_rods[5:]
+            ph = "✨ Pilih joran (6–9) untuk detail & beli..."
+        else:
+            display_rods = sorted_rods
+            ph = "🎣 Pilih joran untuk lihat detail & cara beli..."
         options = [
             discord.SelectOption(
                 label=f"{FISH_RODS[rk]['name']} ({format_cash(FISH_RODS[rk]['price'])})"[:100],
@@ -4490,10 +4514,10 @@ class _ShopFishRodSelect(discord.ui.Select):
                 emoji=FISH_RODS[rk]["emoji"],
                 description=f"Ketahanan Joran {FISH_RODS[rk]['max_durability']} • {FISH_RODS[rk]['desc']}"[:80],
             )
-            for rk in sorted_rods
+            for rk in display_rods
         ]
         super().__init__(
-            placeholder="🎣 Pilih joran untuk lihat detail & cara beli...",
+            placeholder=ph,
             min_values=1,
             max_values=1,
             options=options,
@@ -4663,8 +4687,17 @@ class _ShopBuyButton(discord.ui.Button):
 
 
 class _ShopRingSelect(discord.ui.Select):
-    def __init__(self, row: int = 2):
+    def __init__(self, row: int = 2, page: int | None = None):
         sorted_rings = sorted(MARRIAGE_RING_ORDER, key=lambda k: MARRIAGE_RINGS[k]["price"])
+        if page == 0:
+            display_rings = sorted_rings[:7]
+            ph = "💍 Pilih cincin (Tier 1–7) untuk detail..."
+        elif page == 1:
+            display_rings = sorted_rings[7:14]
+            ph = "💍 Pilih cincin (Tier 8–14) untuk detail..."
+        else:
+            display_rings = sorted_rings
+            ph = "💍 Pilih cincin untuk lihat detail & cara beli..."
         options = [
             discord.SelectOption(
                 label=f"{MARRIAGE_RINGS[k]['name']} ({format_cash(MARRIAGE_RINGS[k]['price'])})",
@@ -4672,9 +4705,9 @@ class _ShopRingSelect(discord.ui.Select):
                 emoji=get_ring_display_emoji(k),
                 description=_format_ring_effects(MARRIAGE_RINGS[k])[:95],
             )
-            for k in sorted_rings
+            for k in display_rings
         ]
-        super().__init__(placeholder="💍 Pilih cincin untuk lihat detail & cara beli...", options=options, row=row)
+        super().__init__(placeholder=ph, options=options, row=row)
 
     async def callback(self, interaction: discord.Interaction):
         r_key = self.values[0]
@@ -4737,6 +4770,9 @@ async def _refresh_shop_view(interaction: discord.Interaction, view: "ShopCatalo
         category=view.category,
         fishing_tab=view.fishing_tab,
         market_tab=view.market_tab,
+        rings_page=view.rings_page,
+        rods_page=view.rods_page,
+        prices_page=view.prices_page,
     )
     sfile = await asyncio.to_thread(
         build_shop_category_attachment,
@@ -4807,9 +4843,20 @@ class _ShopSubTabButton(discord.ui.Button):
         if self.target_kind == "fishing":
             view.category = "fishing"
             view.fishing_tab = self.target_val
+        elif self.target_kind == "rods_page":
+            view.category = "fishing"
+            view.fishing_tab = "rods"
+            view.rods_page = int(self.target_val)
+        elif self.target_kind == "rings_page":
+            view.category = "rings"
+            view.rings_page = int(self.target_val)
         elif self.target_kind == "market":
             view.category = "market"
             view.market_tab = self.target_val
+        elif self.target_kind == "prices_page":
+            view.category = "market"
+            view.market_tab = "prices"
+            view.prices_page = int(self.target_val)
         await _refresh_shop_view(interaction, view)
 
 
@@ -5150,6 +5197,9 @@ class ShopCatalogView(discord.ui.View):
         self.category = cat
         self.fishing_tab = ft
         self.market_tab = mt
+        self.rings_page = 0
+        self.rods_page = 0
+        self.prices_page = 0
         self.selected_item = next(iter(SHOP_ITEMS), None)
         self.selected_duration = 1
         self.message: discord.Message | None = None
@@ -5182,25 +5232,33 @@ class ShopCatalogView(discord.ui.View):
             self.add_item(_ShopItemSelect(row=1, selected=self.selected_item))
         elif self.category == "fishing":
             if self.fishing_tab == "rods":
-                self.add_item(_ShopFishRodSelect(row=1))
+                self.add_item(_ShopFishRodSelect(row=1, page=self.rods_page))
             else:
                 self.add_item(_ShopFishItemSelect(row=1))
-            # Row 2: Navigasi internal Perlengkapan Mancing
-            self.add_item(_ShopSubTabButton("fishing", "items", "Umpan & Booster", "🪱", active=(self.fishing_tab == "items"), row=2))
-            self.add_item(_ShopSubTabButton("fishing", "rods", "Upgrade Joran", "🎣", active=(self.fishing_tab == "rods"), row=2))
+            # Row 2: Navigasi internal Perlengkapan Mancing (3 tombol <= 5)
+            self.add_item(_ShopSubTabButton("fishing", "items", "Umpan & Buff", "🪱", active=(self.fishing_tab == "items"), row=2))
+            self.add_item(_ShopSubTabButton("rods_page", "0", "Joran 1–5", "🎣", active=(self.fishing_tab == "rods" and self.rods_page == 0), row=2))
+            self.add_item(_ShopSubTabButton("rods_page", "1", "Joran 6–9", "✨", active=(self.fishing_tab == "rods" and self.rods_page == 1), row=2))
         elif self.category == "rings":
-            self.add_item(_ShopRingSelect(row=1))
+            self.add_item(_ShopRingSelect(row=1, page=self.rings_page))
+            # Row 2: Pagination Cincin 7 + 7 (2 tombol <= 5)
+            self.add_item(_ShopSubTabButton("rings_page", "0", "Tier 1–7", "1️⃣", active=(self.rings_page == 0), row=2))
+            self.add_item(_ShopSubTabButton("rings_page", "1", "Tier 8–14", "2️⃣", active=(self.rings_page == 1), row=2))
         elif self.category == "cosmetics":
             self.add_item(_ShopCosmeticSelect(self.author_id, row=1))
         elif self.category == "special":
             self.add_item(_ShopSpecialSelect(self.author_id, row=1))
         elif self.category == "market":
-            # Row 2: Sub-tab Pasar Ikan + tombol jual langsung saat tab Tas Ikan aktif (maks 4 tombol <= 5)
+            # Row 2: Sub-tab Pasar Ikan + tombol aksi / halaman harga (maks 4 tombol <= 5)
             self.add_item(_ShopSubTabButton("market", "bag", "Tas & Jual", "🎒", active=(self.market_tab == "bag"), row=2))
-            self.add_item(_ShopSubTabButton("market", "prices", "Harga Ikan", "🐟", active=(self.market_tab == "prices"), row=2))
             if self.market_tab == "bag":
+                self.add_item(_ShopSubTabButton("prices_page", "0", "Harga Ikan", "🐟", active=False, row=2))
                 self.add_item(_ShopSellFishButton("Jual Semua", row=2, common_only=False))
                 self.add_item(_ShopSellFishButton("Trash/Common", row=2, common_only=True))
+            else:
+                self.add_item(_ShopSubTabButton("prices_page", "0", "Com–Rare", "📊", active=(self.prices_page == 0), row=2))
+                self.add_item(_ShopSubTabButton("prices_page", "1", "Epic–Leg", "💎", active=(self.prices_page == 1), row=2))
+                self.add_item(_ShopSubTabButton("prices_page", "2", "Div–Sec", "👑", active=(self.prices_page == 2), row=2))
 
         # Row 4: Navigasi ringkas (4 tombol <= 5)
         self.add_item(_ShopCategoryButton("home", "Home", "🏠", active=False, row=4))
@@ -5233,6 +5291,9 @@ def build_shop_catalog_embed(
     category: str = "home",
     fishing_tab: str = "items",
     market_tab: str = "bag",
+    rings_page: int = 0,
+    rods_page: int = 0,
+    prices_page: int = 0,
 ) -> discord.Embed:
     category, fishing_tab, market_tab = _resolve_shop_category(category, fishing_tab, market_tab)
 
@@ -5347,28 +5408,39 @@ def build_shop_catalog_embed(
             SHOP_ITEMS.items(),
             key=lambda kv: get_shop_price(guild.id, kv[0], 1),
         )
-        total_items = len(sorted_boosters)
-        for idx, (key, meta) in enumerate(sorted_boosters, 1):
+        temp_lines, cons_lines = [], []
+        for key, meta in sorted_boosters:
             enabled = is_shop_item_enabled(guild.id, key)
-            badge = "🟢 AKTIF" if enabled else "🔴 NONAKTIF"
-            if meta.get("consumable"):
-                p_txt = f"🏷️ **{format_cash(get_shop_price(guild.id, key, 1))}** • *Sekali Pakai*"
-            else:
-                p_txt = f"🏷️ **{format_cash(get_shop_price(guild.id, key, 1))}** • *Temporer `{SHOP_DURATION_HOURS} jam` (stacking)*"
-            active_row = get_active_shop_item(guild.id, member.id, key)
+            st_dot = "🟢" if enabled else "🔴"
+            price_txt = format_cash(get_shop_price(guild.id, key, 1))
             own_txt = ""
-            if active_row is not None and not meta.get("consumable"):
-                try:
-                    exp_dt = datetime.fromisoformat(active_row["expires_at"])
-                    if exp_dt > now_utc():
-                        rem_s = int((exp_dt - now_utc()).total_seconds())
-                        own_txt = f"\n✅ *Aktif (sisa `{format_time(max(0, rem_s))}`)*"
-                except Exception:
-                    pass
-            sep = f"\n{SHOP_DIVIDER}" if idx < total_items else ""
+            if not meta.get("consumable"):
+                active_row = get_active_shop_item(guild.id, member.id, key)
+                if active_row is not None:
+                    try:
+                        exp_dt = datetime.fromisoformat(active_row["expires_at"])
+                        if exp_dt > now_utc():
+                            rem_s = int((exp_dt - now_utc()).total_seconds())
+                            own_txt = f" • ✅ `{format_time(max(0, rem_s))}`"
+                    except Exception:
+                        pass
+                temp_lines.append(
+                    f"{st_dot} {meta['emoji']} **{meta['name']}** (`{key}`) — **{price_txt}**{own_txt}\n╰ *{meta['description']}*"
+                )
+            else:
+                cons_lines.append(
+                    f"{st_dot} {meta['emoji']} **{meta['name']}** (`{key}`) — **{price_txt}**\n╰ *{meta['description']}*"
+                )
+        if temp_lines:
             embed.add_field(
-                name=f"{meta['emoji']} {meta['name']} (`{key}`) • {badge}",
-                value=f"*{meta['description']}*\n{p_txt}{own_txt}{sep}",
+                name=f"⏱️ Temporer `{SHOP_DURATION_HOURS} jam` (stacking)\n{SHOP_DIVIDER}",
+                value="\n".join(temp_lines)[:1024],
+                inline=False,
+            )
+        if cons_lines:
+            embed.add_field(
+                name=f"🎟️ Sekali Pakai\n{SHOP_DIVIDER}",
+                value="\n".join(cons_lines)[:1024],
                 inline=False,
             )
 
@@ -5419,53 +5491,42 @@ def build_shop_catalog_embed(
                 inline=False,
             )
             sorted_rods = sorted((rk for rk in FISH_ROD_ORDER if rk != "basic"), key=lambda rk: FISH_RODS[rk]["price"])
-            rod_entries = []
-            for rk in sorted_rods:
+            rp = 1 if int(rods_page) == 1 else 0
+            page_rods = sorted_rods[5:] if rp == 1 else sorted_rods[:5]
+            rod_lines = []
+            for rk in page_rods:
                 r_meta = FISH_RODS[rk]
                 r_emo = get_fish_rod_emoji(rk, r_meta["emoji"])
                 owned_tag = " ✅ *(Dipakai)*" if rk == cur_rk else ""
-                rod_entries.append(
-                    f"{r_emo} **{r_meta['name']}** — **{format_cash(r_meta['price'])}** *(Permanen)*{owned_tag}\n"
+                rod_lines.append(
+                    f"{r_emo} **{r_meta['name']}** — **{format_cash(r_meta['price'])}**{owned_tag}\n"
                     f"╰ Ketahanan `{r_meta['max_durability']}` • Repair `{format_cash(r_meta['repair_cost'])}` • *{r_meta['desc']}*"
                 )
-            chunks: list[list[str]] = []
-            cur_chunk: list[str] = []
-            cur_len = 0
-            for entry in rod_entries:
-                add_len = len(entry) + (2 if cur_chunk else 0)
-                if cur_chunk and (cur_len + add_len > 980):
-                    chunks.append(cur_chunk)
-                    cur_chunk = [entry]
-                    cur_len = len(entry)
-                else:
-                    cur_chunk.append(entry)
-                    cur_len += add_len
-            if cur_chunk:
-                chunks.append(cur_chunk)
-            for ci, ch in enumerate(chunks):
-                f_title = (
-                    f"🛒 Upgrade Joran ({len(sorted_rods)})\n{SHOP_DIVIDER}"
-                    if ci == 0 else
-                    "✨ Joran Tier End-Game"
-                )
-                embed.add_field(
-                    name=f_title,
-                    value="\n\n".join(ch)[:1024],
-                    inline=False,
-                )
+            range_lbl = "6–9" if rp == 1 else "1–5"
+            embed.add_field(
+                name=f"🛒 Upgrade Joran ({range_lbl} / {len(sorted_rods)}) • Permanen\n{SHOP_DIVIDER}",
+                value="\n".join(rod_lines)[:1024],
+                inline=False,
+            )
 
     elif category == "rings":
         sorted_rings = sorted(MARRIAGE_RING_ORDER, key=lambda k: MARRIAGE_RINGS[k]["price"])
-        total_rings = len(sorted_rings)
-        for idx, k in enumerate(sorted_rings, 1):
+        rp = 1 if int(rings_page) == 1 else 0
+        start_idx = 7 if rp == 1 else 0
+        page_rings = sorted_rings[start_idx:start_idx + 7]
+        ring_lines = []
+        for idx, k in enumerate(page_rings, start_idx + 1):
             r = MARRIAGE_RINGS[k]
             r_em = get_ring_display_emoji(k)
-            sep = f"\n{SHOP_DIVIDER}" if idx < total_rings else ""
-            embed.add_field(
-                name=f"Tier {idx} • {r_em} {r['name']} (`{k}`) — {format_cash(r['price'])}",
-                value=f"`{r['art']}` • {_format_ring_effects(r)} • *Permanen*{sep}",
-                inline=False,
+            ring_lines.append(
+                f"`T{idx}` {r_em} **{r['name']}** (`{k}`) — **{format_cash(r['price'])}**\n╰ {_format_ring_effects(r)}"
             )
+        tier_lbl = f"Tier {start_idx + 1}–{start_idx + len(page_rings)}"
+        embed.add_field(
+            name=f"💍 Katalog Cincin ({tier_lbl} / {len(sorted_rings)}) • Permanen\n{SHOP_DIVIDER}",
+            value="\n".join(ring_lines)[:1024],
+            inline=False,
+        )
 
     elif category == "cosmetics":
         owned = get_owned_atm_themes(member.id)
@@ -5574,29 +5635,37 @@ def build_shop_catalog_embed(
                     _pr_lbl = f"{_pr / 1_000:g}K"
                 else:
                     _pr_lbl = str(_pr)
-                by_rarity.setdefault(rar, []).append(f"{emo} {sp['name']} (`{_pr_lbl}`)")
+                by_rarity.setdefault(rar, []).append(f"• {emo} {sp['name']} — `{_pr_lbl}`")
 
-            rarity_groups = [
-                ("📊 Daftar Harga Ikan (Sampah, Common & Uncommon)", ["trash", "common", "uncommon"]),
-                ("📊 Daftar Harga Ikan (Rare)", ["rare"]),
-                ("📊 Daftar Harga Ikan (Epic)", ["epic"]),
-                ("📊 Daftar Harga Ikan (Mythic & Legendary)", ["mythic", "legendary"]),
-                ("✨ Daftar Harga Ikan (Divine)", ["divine"]),
-                ("🌌 Daftar Harga Ikan (Transcendent)", ["transcendent"]),
-                ("👑 Daftar Harga Ikan (Primordial)", ["primordial"]),
-                ("❓ Daftar Harga Ikan (SECRET)", ["secret"]),
-            ]
+            pp = max(0, min(2, int(prices_page)))
+            if pp == 0:
+                rarity_groups = [
+                    ("📊 Sampah, Common & Uncommon", ["trash", "common", "uncommon"]),
+                    ("💎 Rare", ["rare"]),
+                ]
+            elif pp == 1:
+                rarity_groups = [
+                    ("💜 Epic", ["epic"]),
+                    ("🔥 Mythic & Legendary", ["mythic", "legendary"]),
+                ]
+            else:
+                rarity_groups = [
+                    ("✨ Divine", ["divine"]),
+                    ("🌌 Transcendent", ["transcendent"]),
+                    ("👑 Primordial", ["primordial"]),
+                    ("❓ SECRET", ["secret"]),
+                ]
             for idx_g, (g_title, g_rars) in enumerate(rarity_groups):
                 g_lines = []
                 for rar in g_rars:
                     if rar in by_rarity:
                         r_lbl = FISH_RARITY_LABELS.get(rar, (rar.title(), None))[0]
-                        g_lines.append(f"**{r_lbl}**\n╰ " + " • ".join(by_rarity[rar]))
+                        g_lines.append(f"**{r_lbl}**\n" + "\n".join(by_rarity[rar]))
                 if g_lines:
                     f_name = f"{g_title}\n{SHOP_DIVIDER}" if idx_g == 0 else g_title
                     embed.add_field(
                         name=f_name,
-                        value="\n".join(g_lines)[:1024],
+                        value="\n\n".join(g_lines)[:1024],
                         inline=False,
                     )
 
@@ -7937,8 +8006,12 @@ class DashboardDevButton(discord.ui.Button):
 
 
 class DashboardView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, bot_instance: commands.Bot, orig_ctx: commands.Context):
         super().__init__(timeout=300)
+        self.message: discord.Message | None = None
         self.bot_instance = bot_instance
         self.orig_ctx = orig_ctx
         self.add_item(DashboardActionButton("👤 Profile", "profile", discord.ButtonStyle.secondary, row=0))
@@ -8233,21 +8306,34 @@ def get_current_sea_weather() -> dict:
     return meta
 
 
+DAILY_EVENT_ROTATION = ("boss", "golden_hour", "pirate")
+
+
+def get_daily_event_slot(dt_wib: datetime | None = None) -> str:
+    """Rotasi 1 event otomatis per hari (WIB): World Boss -> Golden Hour -> Invasi Bajak Laut."""
+    now_jkt = dt_wib if dt_wib is not None else datetime.now(JAKARTA)
+    return DAILY_EVENT_ROTATION[now_jkt.date().toordinal() % len(DAILY_EVENT_ROTATION)]
+
+
 def get_golden_hour_info() -> dict:
-    """1x sehari window 15 menit acak (WIB) untuk harga jual ikan 2x lipat, hindari jam World Boss."""
+    """Window 15 menit acak (WIB) untuk harga jual ikan 2x lipat pada hari giliran Golden Hour."""
     import hashlib
     now_jkt = datetime.now(JAKARTA)
     date_str = now_jkt.strftime("%Y-%m-%d")
+    today_event = get_daily_event_slot(now_jkt)
+    is_gh_day = (today_event == "golden_hour")
     valid_hours = [10, 11, 12, 14, 15, 16, 17, 18, 19, 21, 22]
     digest = hashlib.sha256(f"aether_gh_{date_str}".encode("utf-8")).digest()
     gh_hour = valid_hours[digest[0] % len(valid_hours)]
     gh_minute = (digest[1] % 4) * 10  # 00, 10, 20, atau 30 (selesai max :45)
     start_dt = now_jkt.replace(hour=gh_hour, minute=gh_minute, second=0, microsecond=0)
     end_dt = start_dt + timedelta(minutes=15)
-    active = start_dt <= now_jkt < end_dt
+    active = is_gh_day and (start_dt <= now_jkt < end_dt)
     rem_sec = int((end_dt - now_jkt).total_seconds()) if active else 0
     return {
         "date_str": date_str,
+        "today_event": today_event,
+        "is_gh_day": is_gh_day,
         "active": active,
         "start_ts": int(start_dt.timestamp()),
         "end_ts": int(end_dt.timestamp()),

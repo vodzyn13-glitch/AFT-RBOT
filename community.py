@@ -51,8 +51,12 @@ class _ProfileBioModal(discord.ui.Modal, title="Edit Bio Profil"):
 
 
 class ProfileView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, target_id: int):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         self.target_id = target_id
 
     @discord.ui.button(label="Edit Bio", style=discord.ButtonStyle.primary, emoji="✏️")
@@ -804,6 +808,7 @@ class LeaderboardTabButton(discord.ui.Button):
         await interaction.response.defer()
         embed, podium_file = await _build_leaderboard_payload(self.guild, interaction.user, self.tab_key, self.active_scope)
         new_view = LeaderboardView(self.guild, self.tab_key, self.active_scope)
+        new_view.message = interaction.message
         await interaction.edit_original_response(embed=embed, attachments=[podium_file] if podium_file else [], view=new_view)
 
 
@@ -823,12 +828,17 @@ class LeaderboardScopeButton(discord.ui.Button):
         await interaction.response.defer()
         embed, podium_file = await _build_leaderboard_payload(self.guild, interaction.user, self.active_tab, self.scope_key)
         new_view = LeaderboardView(self.guild, self.active_tab, self.scope_key)
+        new_view.message = interaction.message
         await interaction.edit_original_response(embed=embed, attachments=[podium_file] if podium_file else [], view=new_view)
 
 
 class LeaderboardView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, guild: discord.Guild | None, active_tab: str = "voice", active_scope: str = "server"):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         tabs = [
             ("voice", "Voice", "🎙️", 0),
             ("cash", "AETH Cash", "💎", 0),
@@ -2321,6 +2331,10 @@ async def reconcile_tempvoice():
                     pass
             with get_db_immediate() as db:
                 db.execute("DELETE FROM tempvoice_channels WHERE channel_id = ?", (r["channel_id"],))
+                try:
+                    db.execute("DELETE FROM tempvoice_room_state WHERE channel_id = ?", (r["channel_id"],))
+                except sqlite3.OperationalError:
+                    pass
 
 
 async def handle_tempvoice_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
@@ -2343,6 +2357,10 @@ async def handle_tempvoice_update(member: discord.Member, before: discord.VoiceS
                 pass
             with get_db_immediate() as db:
                 db.execute("DELETE FROM tempvoice_channels WHERE channel_id = ?", (str(before.channel.id),))
+                try:
+                    db.execute("DELETE FROM tempvoice_room_state WHERE channel_id = ?", (str(before.channel.id),))
+                except sqlite3.OperationalError:
+                    pass
 
     # 2. Cek jika member masuk ke lobby Join-to-Create
     if after.channel is not None:
@@ -2430,9 +2448,50 @@ async def tempvoice_cmd(ctx):
 
 @tempvoice_cmd.command(name="setup")
 @commands.has_permissions(administrator=True)
-async def tempvoice_setup(ctx, channel: discord.VoiceChannel):
-    """Set channel lobby Join-to-Create (Admin)."""
-    cat_id = str(channel.category.id) if channel.category else None
+async def tempvoice_setup(ctx, channel: discord.VoiceChannel | None = None):
+    """Aktifkan Temp Voice. Kosongkan channel untuk otomatis membuat kategori & lobby Join-to-Create (Admin)."""
+    auto_created = False
+    if channel is None:
+        me = ctx.guild.me
+        if me is None or not me.guild_permissions.manage_channels:
+            return await ctx.send(embed=make_econ_embed(
+                "❌ IZIN KURANG",
+                "Bot butuh izin **Manage Channels** untuk membuat kategori & voice channel otomatis.",
+                color=ECON_COLOR_ERROR,
+            ))
+        existing_cat = None
+        existing_lobby = None
+        with get_db() as db:
+            row = db.execute(
+                "SELECT lobby_channel_id, category_id FROM tempvoice_settings WHERE guild_id = ?",
+                (str(ctx.guild.id),),
+            ).fetchone()
+        if row is not None:
+            if row["category_id"]:
+                c_obj = ctx.guild.get_channel(int(row["category_id"]))
+                if isinstance(c_obj, discord.CategoryChannel):
+                    existing_cat = c_obj
+            if row["lobby_channel_id"]:
+                l_obj = ctx.guild.get_channel(int(row["lobby_channel_id"]))
+                if isinstance(l_obj, discord.VoiceChannel):
+                    existing_lobby = l_obj
+        if existing_cat is None:
+            existing_cat = discord.utils.get(ctx.guild.categories, name="🔊 TEMP VOICE")
+        if existing_cat is None:
+            existing_cat = await ctx.guild.create_category("🔊 TEMP VOICE", reason="ΛΞTHERBØT Temp Voice auto-setup")
+            auto_created = True
+        if existing_lobby is None or existing_lobby.category_id != existing_cat.id:
+            existing_lobby = await ctx.guild.create_voice_channel(
+                "➕ Join to Create",
+                category=existing_cat,
+                reason="ΛΞTHERBØT Temp Voice auto-setup",
+            )
+            auto_created = True
+        channel = existing_lobby
+        cat_id = str(existing_cat.id)
+    else:
+        cat_id = str(channel.category.id) if channel.category else None
+
     with get_db_immediate() as db:
         db.execute(
             """INSERT INTO tempvoice_settings (guild_id, lobby_channel_id, category_id, enabled, updated_at)
@@ -2444,9 +2503,11 @@ async def tempvoice_setup(ctx, channel: discord.VoiceChannel):
                 updated_at = excluded.updated_at""",
             (str(ctx.guild.id), str(channel.id), cat_id, now_utc().isoformat())
         )
+    cat_note = f" di kategori **{channel.category.name}**" if channel.category else ""
+    prefix_note = "Kategori & lobby berhasil dibuat otomatis!\n" if auto_created else ""
     await ctx.send(embed=make_econ_embed(
         "✅ TEMP VOICE AKTIF",
-        f"Member yang masuk ke {channel.mention} akan otomatis dibuatkan room voice pribadi.",
+        f"{prefix_note}Member yang masuk ke {channel.mention}{cat_note} akan otomatis dibuatkan room voice pribadi.",
         color=ECON_COLOR_ACCENT
     ))
 

@@ -164,8 +164,12 @@ class BalanceThemeSelect(discord.ui.Select):
 
 
 class BalanceCardView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, owner_id: int, current_theme: str):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         owned = get_owned_atm_themes(owner_id)
         # Kosongkan dropdown jika belum beli tema tambahan di !shop
         if len(owned) > 1:
@@ -1555,8 +1559,12 @@ def build_quest_embed(member: discord.abc.User, quests: list[dict]) -> discord.E
 
 
 class QuestClaimView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, user_id: int, guild_id: int | None, has_claimable: bool):
         super().__init__(timeout=90)
+        self.message: discord.Message | None = None
         self.user_id = user_id
         self.guild_id = guild_id
         if not has_claimable:
@@ -1633,7 +1641,7 @@ async def quest_command(ctx):
     has_claimable = any((q["progress"] >= q["target"] and not q["claimed"]) for q in quests)
     embed = build_quest_embed(ctx.author, quests)
     view = QuestClaimView(ctx.author.id, ctx.guild.id if ctx.guild else None, has_claimable)
-    await ctx.send(embed=embed, view=view)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 # =========================================
@@ -2445,8 +2453,12 @@ class RingShowcaseButton(discord.ui.Button):
 
 
 class RingCatalogView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, active_key: str = "silver"):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         for k in MARRIAGE_RING_ORDER:
             self.add_item(RingShowcaseButton(k, active_key))
 
@@ -3229,8 +3241,12 @@ def _build_portfolio_embed(user: discord.abc.User, page: int = 0, per_page: int 
 
 
 class PortfolioView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, target_user: discord.abc.User, page: int = 0, total_pages: int = 1):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         self.target_user = target_user
         self.page = page
         self.total_pages = total_pages
@@ -3286,8 +3302,12 @@ class _StockTickerButton(discord.ui.Button):
 
 
 class StockMarketView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, focus_sym: str = "AETH", layout_mode: str = "desktop"):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         self.focus_sym = focus_sym
         self.layout_mode = "mobile" if str(layout_mode).lower() == "mobile" else "desktop"
         self._ticker_buttons: list[_StockTickerButton] = []
@@ -3360,7 +3380,8 @@ async def stock_group(ctx):
         if type(_q_err).__name__ in ("RenderQueueFullError", "RenderQueueTimeoutError"):
             return await ctx.send(str(_q_err))
         raise
-    await ctx.send(embed=embed, file=file, view=StockMarketView(focus_sym="AETH"))
+    _sv = StockMarketView(focus_sym="AETH")
+    _sv.message = await ctx.send(embed=embed, file=file, view=_sv)
 
 
 @stock_group.command(name="chart", aliases=["grafik"])
@@ -3619,7 +3640,8 @@ async def stock_portfolio(ctx, member: discord.Member = None):
         return await send_dev_private_notice(ctx)
     target = member or ctx.author
     embed, tot_pages = _build_portfolio_embed(target, page=0)
-    await ctx.send(embed=embed, view=PortfolioView(target, 0, tot_pages))
+    _pv = PortfolioView(target, 0, tot_pages)
+    _pv.message = await ctx.send(embed=embed, view=_pv)
 
 
 
@@ -4423,8 +4445,12 @@ _FISH_TOUCH_WARNED: dict[int, float] = {}
 
 
 class FishView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, author_id: int):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         self.author_id = author_id
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -4734,8 +4760,12 @@ async def fish_rod(ctx, target_rod: str = None):
                     await interaction.edit_original_response(embed=new_emb, view=new_view)
 
         class _RodCatalogView(discord.ui.View):
+            async def on_timeout(self):
+                await disable_view_on_timeout(self)
+
             def __init__(self, active_key: str):
                 super().__init__(timeout=180)
+                self.message: discord.Message | None = None
                 for k in FISH_ROD_ORDER:
                     self.add_item(_RodCatalogButton(k, active_key))
 
@@ -4891,8 +4921,12 @@ def _build_contract_embed(user: discord.abc.User) -> tuple[discord.Embed, bool]:
 
 
 class ContractView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, author_id: int):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         self.author_id = author_id
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -4969,7 +5003,8 @@ class ContractView(discord.ui.View):
 async def contract_cmd(ctx):
     """Lihat & klaim misi kontrak mingguan (Weekly Hunting Contracts)."""
     embed, _ = _build_contract_embed(ctx.author)
-    await ctx.send(embed=embed, view=ContractView(ctx.author.id))
+    _cv = ContractView(ctx.author.id)
+    _cv.message = await ctx.send(embed=embed, view=_cv)
 
 
 
@@ -5203,8 +5238,12 @@ class MuseumWithdrawSelect(discord.ui.Select):
 
 
 class FishMuseumView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, target_user: discord.abc.User, is_owner: bool = True):
         super().__init__(timeout=180)
+        self.message: discord.Message | None = None
         self.target_user = target_user
         self.is_owner = is_owner
         if is_owner:
@@ -6934,9 +6973,12 @@ async def _world_boss_scheduler():
                 except Exception:
                     pass
 
-    # 1b) Cek Event Golden Hour Mendadak (1x sehari 15 menit, harga jual ikan 2x!)
+    # Rotasi 1 event otomatis per hari (WIB): boss -> golden_hour -> pirate
+    today_event = get_daily_event_slot(now_wib)
+
+    # 1b) Cek Event Golden Hour (khusus hari giliran golden_hour, 15 menit, harga jual ikan 2x!)
     gh = get_golden_hour_info()
-    if gh["active"]:
+    if today_event == "golden_hour" and gh["active"]:
         for guild in list(bot.guilds):
             gh_key = (guild.id, gh["date_str"])
             if gh_key in _GOLDEN_HOUR_ANNOUNCED:
@@ -6967,8 +7009,8 @@ async def _world_boss_scheduler():
             except Exception:
                 continue
 
-    # 1c) Invasi Bajak Laut otomatis 1x sehari (19:00 WIB)
-    if now_wib.hour in (19,) and now_wib.minute < 10:
+    # 1c) Invasi Bajak Laut (khusus hari giliran pirate, 19:00 WIB)
+    if today_event == "pirate" and now_wib.hour in (19,) and now_wib.minute < 10:
         _raid_slot = (date_str, now_wib.hour)
         for guild in list(bot.guilds):
             _rk = (guild.id, _raid_slot)
@@ -6994,8 +7036,8 @@ async def _world_boss_scheduler():
             except Exception:
                 continue
 
-    # 2) Cek jadwal 1x sehari jam 20:00 WIB (window 15 menit)
-    if now_wib.hour not in _BOSS_SCHEDULE_HOURS_WIB or now_wib.minute >= 15:
+    # 2) World Boss Raid (khusus hari giliran boss, 20:00 WIB, window 15 menit)
+    if today_event != "boss" or now_wib.hour not in _BOSS_SCHEDULE_HOURS_WIB or now_wib.minute >= 15:
         return
     slot_key = (date_str, now_wib.hour)
 
@@ -7989,6 +8031,20 @@ async def golden_hour_command(ctx):
             f"⏱️ Berakhir: <t:{gh['end_ts']}:R>"
         )
         color = 0xFACC15
+    elif not gh.get("is_gh_day", True):
+        ev_map = {
+            "boss": "🐉 **World Boss Raid** (20:00 WIB)",
+            "pirate": "🏴‍☠️ **Invasi Bajak Laut** (19:00 WIB)",
+        }
+        next_in = 1 if gh.get("today_event") == "boss" else 2
+        today_lbl = ev_map.get(gh.get("today_event", ""), "Event Harian")
+        desc = (
+            f"⏸️ **Hari ini bukan jadwal Golden Hour.**\n"
+            f"📅 Event otomatis hari ini: {today_lbl}\n"
+            f"✨ Golden Hour berikutnya: **{next_in} hari lagi** (durasi 15 menit, harga jual ikan **2×**).\n\n"
+            "Rotasi: **World Boss** → **Golden Hour** → **Invasi Bajak Laut**."
+        )
+        color = ECON_COLOR_DARK
     elif int(now_utc().timestamp()) < gh["start_ts"]:
         desc = (
             "🟡 **Hari ini belum dimulai.**\n"
@@ -8061,8 +8117,12 @@ _CRAFT_RECIPES = {
 
 
 class CraftView(discord.ui.View):
+    async def on_timeout(self):
+        await disable_view_on_timeout(self)
+
     def __init__(self, owner_id: int):
         super().__init__(timeout=90)
+        self.message: discord.Message | None = None
         self.owner_id = owner_id
 
     async def _do_craft(self, interaction: discord.Interaction, key: str):
@@ -8126,7 +8186,8 @@ async def fish_craft_command(ctx):
         "• **1× Umpan Mythic** — `3` ikan Rare + `12.000 AETH`\n"
         "• **Repair Full Instan** — `4` ikan Trash/Common + `2.500 AETH`"
     )
-    await ctx.send(embed=make_econ_embed("⚗️ ALKIMIA & CRAFTING LAUT", desc, color=0x06B6D4), view=CraftView(ctx.author.id))
+    _crv = CraftView(ctx.author.id)
+    _crv.message = await ctx.send(embed=make_econ_embed("⚗️ ALKIMIA & CRAFTING LAUT", desc, color=0x06B6D4), view=_crv)
 
 
 _CRATE_COST = 50000
