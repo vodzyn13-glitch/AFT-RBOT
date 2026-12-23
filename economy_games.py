@@ -5675,41 +5675,62 @@ async def _auction_persistent_listener(interaction: discord.Interaction):
 async def process_fish_auctions():
     now = now_utc()
     now_iso = now.isoformat()
-    settled = []
-    with get_db_immediate() as db:
-        due = db.execute(
-            "SELECT * FROM fish_auctions WHERE status = 'active' AND ends_at <= ?",
-            (now_iso,),
-        ).fetchall()
-        for auc in due:
-            aid = int(auc["id"])
-            winner_id = auc["highest_bidder_id"]
-            bid_amt = int(auc["current_bid"] or 0)
-            seller_id = str(auc["seller_id"])
-            fkey = auc["fish_key"]
-            gid = auc["guild_id"]
+    try:
+        with get_db() as db:
+            has_due = db.execute(
+                "SELECT 1 FROM fish_auctions WHERE status = 'active' AND ends_at <= ? LIMIT 1",
+                (now_iso,),
+            ).fetchone()
+    except sqlite3.OperationalError as err:
+        logger.warning("process_fish_auctions read check skipped (SQLite): %s", err)
+        return
+    if not has_due:
+        return
 
-            if winner_id and bid_amt > 0:
-                db.execute(
-                    """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
-                       VALUES (?, ?, 1, ?)
-                       ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
-                    (str(winner_id), fkey, now_iso),
+    settled = []
+    try:
+        with get_db_immediate() as db:
+            due = db.execute(
+                "SELECT * FROM fish_auctions WHERE status = 'active' AND ends_at <= ?",
+                (now_iso,),
+            ).fetchall()
+            for auc in due:
+                aid = int(auc["id"])
+                claim = db.execute(
+                    "UPDATE fish_auctions SET status = 'completed' WHERE id = ? AND status = 'active'",
+                    (aid,),
                 )
-                _ensure_econ_account_tx(db, seller_id, now_iso)
-                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (bid_amt, now_iso, seller_id))
-                s_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (seller_id,)).fetchone()
-                _log_econ_tx(db, seller_id, "auction_sell", bid_amt, int(s_acc["wallet"]), int(s_acc["bank"]), f"Hasil lelang #{aid} ({fkey})", guild_id=gid, timestamp=now_iso)
-            else:
-                db.execute(
-                    """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
-                       VALUES (?, ?, 1, ?)
-                       ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
-                    (seller_id, fkey, now_iso),
-                )
-            db.execute("UPDATE fish_auctions SET status = 'completed' WHERE id = ?", (aid,))
-            updated = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (aid,)).fetchone()
-            settled.append(updated)
+                if claim.rowcount != 1:
+                    continue
+                winner_id = auc["highest_bidder_id"]
+                bid_amt = int(auc["current_bid"] or 0)
+                seller_id = str(auc["seller_id"])
+                fkey = auc["fish_key"]
+                gid = auc["guild_id"]
+
+                if winner_id and bid_amt > 0:
+                    db.execute(
+                        """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                           VALUES (?, ?, 1, ?)
+                           ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                        (str(winner_id), fkey, now_iso),
+                    )
+                    _ensure_econ_account_tx(db, seller_id, now_iso)
+                    db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (bid_amt, now_iso, seller_id))
+                    s_acc = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (seller_id,)).fetchone()
+                    _log_econ_tx(db, seller_id, "auction_sell", bid_amt, int(s_acc["wallet"]), int(s_acc["bank"]), f"Hasil lelang #{aid} ({fkey})", guild_id=gid, timestamp=now_iso)
+                else:
+                    db.execute(
+                        """INSERT INTO fish_inventory (user_id, fish_key, qty, updated_at)
+                           VALUES (?, ?, 1, ?)
+                           ON CONFLICT(user_id, fish_key) DO UPDATE SET qty = qty + 1, updated_at = excluded.updated_at""",
+                        (seller_id, fkey, now_iso),
+                    )
+                updated = db.execute("SELECT * FROM fish_auctions WHERE id = ?", (aid,)).fetchone()
+                settled.append(updated)
+    except sqlite3.OperationalError as err:
+        logger.warning("process_fish_auctions write skipped (SQLite): %s", err)
+        return
 
     for auc in settled:
         try:
@@ -7343,74 +7364,90 @@ async def turnamen_cancel(ctx):
 @tasks.loop(seconds=20)
 async def process_fishing_tournaments():
     now_iso = now_utc().isoformat()
-    with get_db_immediate() as db:
-        due = db.execute(
-            "SELECT * FROM fishing_tournaments WHERE status = 'active' AND ends_at <= ?",
-            (now_iso,),
-        ).fetchall()
-        if not due:
-            return
+    try:
+        with get_db() as db:
+            has_due = db.execute(
+                "SELECT 1 FROM fishing_tournaments WHERE status = 'active' AND ends_at <= ? LIMIT 1",
+                (now_iso,),
+            ).fetchone()
+    except sqlite3.OperationalError as err:
+        logger.warning("process_fishing_tournaments read check skipped (SQLite): %s", err)
+        return
+    if not has_due:
+        return
 
-        settled = []
-        for t in due:
-            tid = int(t["id"])
-            pool = int(t["prize_pool"])
-            scores = db.execute(
-                "SELECT user_id, score, catches FROM fishing_tournament_scores WHERE tournament_id = ? ORDER BY score DESC, catches DESC LIMIT 3",
-                (tid,),
+    settled = []
+    try:
+        with get_db_immediate() as db:
+            due = db.execute(
+                "SELECT * FROM fishing_tournaments WHERE status = 'active' AND ends_at <= ?",
+                (now_iso,),
             ).fetchall()
-            winner_uid = str(scores[0]["user_id"]) if scores else ""
-            # Kunci status secara atomik terlebih dahulu agar tidak pernah terjadi pembayaran ganda
-            claim = db.execute(
-                "UPDATE fishing_tournaments SET status = 'finished', winner_id = ? WHERE id = ? AND status = 'active'",
-                (winner_uid, tid),
-            )
-            if claim.rowcount != 1:
-                continue
+            if not due:
+                return
 
-            if not scores:
-                msg_id = str(t["message_id"] or "")
-                if msg_id.startswith("escrow:"):
-                    esc_uid = msg_id.split(":", 1)[1].strip()
-                    if esc_uid.isdigit():
-                        _ensure_econ_account_tx(db, esc_uid, now_iso)
-                        db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (pool, now_iso, esc_uid))
-                        acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (esc_uid,)).fetchone()
-                        _log_econ_tx(
-                            db, esc_uid, "fishing_tournament_refund", pool,
-                            int(acc_r["wallet"]), int(acc_r["bank"]),
-                            f"Refund Escrow Turnamen Mancing #{tid} (Tanpa Peserta)",
-                            guild_id=t["guild_id"], timestamp=now_iso,
-                        )
-                settled.append((t["channel_id"], pool, []))
-                continue
-
-            splits = [0.60, 0.25, 0.15] if len(scores) >= 3 else ([0.70, 0.30] if len(scores) == 2 else [1.0])
-            winners_info = []
-            allocated = 0
-
-            for idx, r in enumerate(scores):
-                uid = str(r["user_id"])
-                reward = (pool - allocated) if idx == len(scores) - 1 else (pool * int(round(splits[idx] * 100))) // 100
-                allocated += reward
-                _ensure_econ_account_tx(db, uid, now_iso)
-                db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (reward, now_iso, uid))
-                acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
-                _log_econ_tx(
-                    db, uid, "fishing_tournament", reward,
-                    int(acc_r["wallet"]), int(acc_r["bank"]),
-                    f"Juara #{idx + 1} Turnamen Mancing #{tid}",
-                    guild_id=t["guild_id"], timestamp=now_iso,
+            for t in due:
+                tid = int(t["id"])
+                pool = int(t["prize_pool"])
+                scores = db.execute(
+                    "SELECT user_id, score, catches FROM fishing_tournament_scores WHERE tournament_id = ? ORDER BY score DESC, catches DESC LIMIT 3",
+                    (tid,),
+                ).fetchall()
+                winner_uid = str(scores[0]["user_id"]) if scores else ""
+                # Kunci status secara atomik terlebih dahulu agar tidak pernah terjadi pembayaran ganda
+                claim = db.execute(
+                    "UPDATE fishing_tournaments SET status = 'finished', winner_id = ? WHERE id = ? AND status = 'active'",
+                    (winner_uid, tid),
                 )
-                if idx == 0:
-                    db.execute(
-                        """INSERT INTO user_tournament_wins (user_id, wins) VALUES (?, 1)
-                        ON CONFLICT(user_id) DO UPDATE SET wins = wins + 1""",
-                        (uid,),
+                if claim.rowcount != 1:
+                    continue
+
+                if not scores:
+                    msg_id = str(t["message_id"] or "")
+                    if msg_id.startswith("escrow:"):
+                        esc_uid = msg_id.split(":", 1)[1].strip()
+                        if esc_uid.isdigit():
+                            _ensure_econ_account_tx(db, esc_uid, now_iso)
+                            db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (pool, now_iso, esc_uid))
+                            acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (esc_uid,)).fetchone()
+                            _log_econ_tx(
+                                db, esc_uid, "fishing_tournament_refund", pool,
+                                int(acc_r["wallet"]), int(acc_r["bank"]),
+                                f"Refund Escrow Turnamen Mancing #{tid} (Tanpa Peserta)",
+                                guild_id=t["guild_id"], timestamp=now_iso,
+                            )
+                    settled.append((t["channel_id"], pool, []))
+                    continue
+
+                splits = [0.60, 0.25, 0.15] if len(scores) >= 3 else ([0.70, 0.30] if len(scores) == 2 else [1.0])
+                winners_info = []
+                allocated = 0
+
+                for idx, r in enumerate(scores):
+                    uid = str(r["user_id"])
+                    reward = (pool - allocated) if idx == len(scores) - 1 else (pool * int(round(splits[idx] * 100))) // 100
+                    allocated += reward
+                    _ensure_econ_account_tx(db, uid, now_iso)
+                    db.execute("UPDATE economy_accounts SET wallet = wallet + ?, updated_at = ? WHERE user_id = ?", (reward, now_iso, uid))
+                    acc_r = db.execute("SELECT wallet, bank FROM economy_accounts WHERE user_id = ?", (uid,)).fetchone()
+                    _log_econ_tx(
+                        db, uid, "fishing_tournament", reward,
+                        int(acc_r["wallet"]), int(acc_r["bank"]),
+                        f"Juara #{idx + 1} Turnamen Mancing #{tid}",
+                        guild_id=t["guild_id"], timestamp=now_iso,
                     )
+                    if idx == 0:
+                        db.execute(
+                            """INSERT INTO user_tournament_wins (user_id, wins) VALUES (?, 1)
+                            ON CONFLICT(user_id) DO UPDATE SET wins = wins + 1""",
+                            (uid,),
+                        )
                 winners_info.append((idx + 1, int(uid), int(r["score"]), int(r["catches"]), reward))
 
             settled.append((t["channel_id"], pool, winners_info))
+    except sqlite3.OperationalError as err:
+        logger.warning("process_fishing_tournaments write skipped (SQLite): %s", err)
+        return
 
     for ch_id, pool, winners_info in settled:
         try:
