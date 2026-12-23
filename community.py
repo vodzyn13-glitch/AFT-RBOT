@@ -3585,6 +3585,271 @@ async def suggestadmin_reject(ctx, suggestion_id: int, *, catatan: str = None):
 
 
 
+_SUGGEST_CATEGORIES: dict[str, tuple[str, str]] = {
+    "saran_server": ("💡", "Saran Server"),
+    "ide_fitur": ("✨", "Ide Fitur"),
+    "laporan_bug": ("🐛", "Laporan Bug"),
+    "saran_dev": ("👨‍💻", "Saran untuk Developer"),
+    "lainnya": ("📌", "Lainnya"),
+}
+_SUGGEST_NOTIFY_OWNER_KEYS: frozenset[str] = frozenset({"laporan_bug", "saran_dev"})
+_SUGGEST_ALLOWED_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+_SUGGEST_MAX_FILE_BYTES = 8 * 1024 * 1024
+_SUGGEST_SUBMIT_COOLDOWN_SEC = 4.0
+_suggest_submit_last_ts: dict[tuple[int, int], float] = {}
+_suggest_dm_sent_ids: set[int] = set()
+
+
+async def _notify_owner_suggestion_dm(
+    suggestion_id: int,
+    guild: discord.Guild,
+    target_ch: discord.abc.GuildChannel,
+    author: discord.abc.User,
+    category_key: str,
+    title: str,
+    description: str,
+    submitted_at_iso: str,
+    img_bytes: bytes | None = None,
+    img_filename: str | None = None,
+) -> bool:
+    """Kirim 1 salinan DM terkontrol ke OWNER_USER_ID khusus Laporan Bug & Saran untuk Developer."""
+    if category_key not in _SUGGEST_NOTIFY_OWNER_KEYS:
+        return False
+    if suggestion_id in _suggest_dm_sent_ids:
+        return False
+    _suggest_dm_sent_ids.add(suggestion_id)
+    if len(_suggest_dm_sent_ids) > 2048:
+        oldest = sorted(_suggest_dm_sent_ids)[:512]
+        for old_id in oldest:
+            _suggest_dm_sent_ids.discard(old_id)
+
+    emoji, cat_label = _SUGGEST_CATEGORIES.get(category_key, ("📌", category_key))
+    try:
+        owner_id_int = int(OWNER_USER_ID)
+        owner_user = bot.get_user(owner_id_int) or await bot.fetch_user(owner_id_int)
+        if owner_user is None:
+            return False
+        dm_embed = make_econ_embed(
+            f"{emoji} {cat_label.upper()} • #{suggestion_id}",
+            f"**{title}**\n\n{description}",
+            color=ECON_COLOR_ACCENT if category_key == "saran_dev" else ECON_COLOR_ERROR,
+        )
+        dm_embed.add_field(name="ID Submission", value=f"`#{suggestion_id}`", inline=True)
+        dm_embed.add_field(name="Pengirim", value=f"{author.display_name} (`@{author.name}`)\nID: `{author.id}`", inline=True)
+        dm_embed.add_field(name="Server / Channel", value=f"{guild.name}\n{target_ch.mention}", inline=True)
+        dm_embed.add_field(name="Waktu Submission", value=f"`{submitted_at_iso}`", inline=False)
+        dm_embed.set_thumbnail(url=author.display_avatar.url)
+        send_kw: dict = {"embed": dm_embed}
+        if img_bytes is not None and img_filename:
+            import io as _io
+            dm_fname = f"dm_{img_filename}"
+            dm_embed.set_image(url=f"attachment://{dm_fname}")
+            send_kw["file"] = discord.File(_io.BytesIO(img_bytes), filename=dm_fname)
+        dm_embed.set_footer(text=f"ΛΞTHERBØT • Notifikasi {cat_label}")
+        await owner_user.send(**send_kw)
+        return True
+    except (discord.Forbidden, discord.HTTPException, ValueError) as err:
+        logger.warning("Gagal mengirim DM owner untuk suggestion #%s (%s): %s", suggestion_id, category_key, err)
+        return False
+    except Exception as err:
+        logger.warning("Error tak terduga saat DM owner untuk suggestion #%s: %s", suggestion_id, err)
+        return False
+
+
+class SuggestionModal(discord.ui.Modal, title="💡 Form Kotak Saran"):
+    def __init__(self):
+        super().__init__(timeout=600)
+
+        self.category_select = discord.ui.Select(
+            custom_id="aetherbot_suggest:field:category",
+            placeholder="Pilih kategori saran...",
+            min_values=1,
+            max_values=1,
+            required=True,
+            options=[
+                discord.SelectOption(label="Saran Server", value="saran_server", emoji="💡"),
+                discord.SelectOption(label="Ide Fitur", value="ide_fitur", emoji="✨"),
+                discord.SelectOption(label="Laporan Bug", value="laporan_bug", emoji="🐛"),
+                discord.SelectOption(label="Saran untuk Developer", value="saran_dev", emoji="👨‍💻"),
+                discord.SelectOption(label="Lainnya", value="lainnya", emoji="📌"),
+            ],
+        )
+        self.add_item(discord.ui.Label(
+            text="Kategori",
+            description="Bug & Saran untuk Developer otomatis disalin ke DM Developer",
+            component=self.category_select,
+        ))
+
+        self.title_input = discord.ui.TextInput(
+            custom_id="aetherbot_suggest:field:title",
+            style=discord.TextStyle.short,
+            placeholder="Ringkasan singkat saran atau laporan",
+            max_length=100,
+            required=True,
+        )
+        self.add_item(discord.ui.Label(
+            text="Judul",
+            description="Wajib diisi — maks. 100 karakter",
+            component=self.title_input,
+        ))
+
+        self.desc_input = discord.ui.TextInput(
+            custom_id="aetherbot_suggest:field:desc",
+            style=discord.TextStyle.paragraph,
+            placeholder="Jelaskan ide, kritik, masukan teknis, atau langkah terjadinya bug...",
+            max_length=850,
+            required=True,
+        )
+        self.add_item(discord.ui.Label(
+            text="Deskripsi",
+            description="Wajib diisi — maks. 850 karakter",
+            component=self.desc_input,
+        ))
+
+        self.attachment_upload = discord.ui.FileUpload(
+            custom_id="aetherbot_suggest:field:attachment",
+            min_values=0,
+            max_values=1,
+            required=False,
+        )
+        self.add_item(discord.ui.Label(
+            text="Lampiran Gambar",
+            description="Opsional — maks. 1 gambar (PNG/JPG/WEBP/GIF, maks. 8 MB)",
+            component=self.attachment_upload,
+        ))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Form saran hanya dapat digunakan di dalam server.", ephemeral=True
+            )
+        guild = interaction.guild
+
+        import time as _t
+        now_mono = _t.monotonic()
+        dedup_key = (guild.id, interaction.user.id)
+        if (now_mono - _suggest_submit_last_ts.get(dedup_key, 0.0)) < _SUGGEST_SUBMIT_COOLDOWN_SEC:
+            return await interaction.response.send_message(
+                "⏳ Saran kamu sedang diproses, tunggu beberapa detik ya.", ephemeral=True
+            )
+        _suggest_submit_last_ts[dedup_key] = now_mono
+        if len(_suggest_submit_last_ts) > 512:
+            stale = [k for k, ts in _suggest_submit_last_ts.items() if (now_mono - ts) > 60.0]
+            for k in stale:
+                _suggest_submit_last_ts.pop(k, None)
+
+        await interaction.response.defer(ephemeral=True)
+
+        with get_db() as db:
+            cfg = db.execute(
+                "SELECT channel_id FROM suggestion_settings WHERE guild_id = ?",
+                (str(guild.id),),
+            ).fetchone()
+        if not cfg or not cfg["channel_id"]:
+            return await interaction.followup.send(
+                "❌ Admin belum mengatur channel saran dengan `!suggestadmin channel #channel` atau `/serverconfig setup fitur:suggestion`.",
+                ephemeral=True,
+            )
+        target_ch = guild.get_channel(int(cfg["channel_id"]))
+        if target_ch is None:
+            return await interaction.followup.send("❌ Channel saran tidak ditemukan.", ephemeral=True)
+
+        cat_key = str(self.category_select.values[0]).strip() if self.category_select.values else "lainnya"
+        if cat_key not in _SUGGEST_CATEGORIES:
+            cat_key = "lainnya"
+        emoji, cat_label = _SUGGEST_CATEGORIES[cat_key]
+
+        title_v = (self.title_input.value or "").strip()
+        desc_v = (self.desc_input.value or "").strip()
+        if not title_v or not desc_v:
+            return await interaction.followup.send("❌ **Judul** dan **Deskripsi** wajib diisi.", ephemeral=True)
+        if len(title_v) > 100 or len(desc_v) > 850:
+            return await interaction.followup.send("❌ Panjang judul/deskripsi melebihi batas karakter.", ephemeral=True)
+
+        img_bytes: bytes | None = None
+        img_fname: str | None = None
+        uploads = list(self.attachment_upload.values or [])
+        if uploads:
+            att = uploads[0]
+            orig_name = (getattr(att, "filename", "") or "lampiran.png").strip()
+            ext = "." + orig_name.rsplit(".", 1)[-1].lower() if "." in orig_name else ""
+            ctype = (getattr(att, "content_type", "") or "").lower()
+            if ext not in _SUGGEST_ALLOWED_EXTS or (ctype and not ctype.startswith("image/")):
+                return await interaction.followup.send(
+                    "❌ Lampiran harus berupa gambar valid (**PNG, JPG, JPEG, WEBP, atau GIF**).",
+                    ephemeral=True,
+                )
+            if int(getattr(att, "size", 0) or 0) > _SUGGEST_MAX_FILE_BYTES:
+                return await interaction.followup.send(
+                    "❌ Ukuran lampiran melebihi batas **8 MB**.", ephemeral=True
+                )
+            try:
+                raw_bytes = await att.read()
+                if len(raw_bytes) > _SUGGEST_MAX_FILE_BYTES:
+                    return await interaction.followup.send(
+                        "❌ Ukuran lampiran melebihi batas **8 MB**.", ephemeral=True
+                    )
+                img_bytes = raw_bytes
+                img_fname = f"suggest_{interaction.user.id}{ext}"
+            except discord.HTTPException as err:
+                return await interaction.followup.send(f"❌ Gagal membaca lampiran: `{err}`", ephemeral=True)
+
+        submitted_at = now_utc().isoformat()
+        formatted_content = f"[{emoji} {cat_label}] **{title_v}**\n{desc_v}"[:1000]
+
+        # Simpan ke tabel suggestions yang sudah ada (tanpa ubah skema DB)
+        with get_db_immediate() as db:
+            cur = db.execute(
+                """INSERT INTO suggestions (guild_id, channel_id, author_id, content, status, created_at)
+                VALUES (?, ?, ?, ?, 'pending', ?)""",
+                (str(guild.id), str(target_ch.id), str(interaction.user.id), formatted_content, submitted_at),
+            )
+            sid = cur.lastrowid
+            s_row = dict(db.execute("SELECT * FROM suggestions WHERE id = ?", (sid,)).fetchone())
+
+        embed = _build_suggestion_embed(s_row, 0, 0, author_obj=interaction.user)
+        send_kw: dict = {"embed": embed}
+        view = discord.ui.View(timeout=None)
+        view.add_item(SuggestVoteButton(sid, "up"))
+        view.add_item(SuggestVoteButton(sid, "down"))
+        send_kw["view"] = view
+        if img_bytes is not None and img_fname:
+            import io as _io
+            embed.set_image(url=f"attachment://{img_fname}")
+            send_kw["file"] = discord.File(_io.BytesIO(img_bytes), filename=img_fname)
+
+        try:
+            msg = await target_ch.send(**send_kw)
+        except discord.HTTPException as err:
+            return await interaction.followup.send(
+                f"❌ Gagal mengirim saran ke {target_ch.mention}: `{err}`", ephemeral=True
+            )
+
+        with get_db_immediate() as db:
+            db.execute("UPDATE suggestions SET message_id = ? WHERE id = ?", (str(msg.id), sid))
+
+        # Notifikasi DM Owner khusus Laporan Bug & Saran untuk Developer
+        dm_note = ""
+        if cat_key in _SUGGEST_NOTIFY_OWNER_KEYS:
+            sent_dm = await _notify_owner_suggestion_dm(
+                suggestion_id=sid,
+                guild=guild,
+                target_ch=target_ch,
+                author=interaction.user,
+                category_key=cat_key,
+                title=title_v,
+                description=desc_v,
+                submitted_at_iso=submitted_at,
+                img_bytes=img_bytes,
+                img_filename=img_fname,
+            )
+            dm_note = " Salinan juga telah dikirim ke Developer." if sent_dm else ""
+
+        await interaction.followup.send(
+            f"✅ **{cat_label}** `#{sid}` berhasil dikirim ke {target_ch.mention}!{dm_note}",
+            ephemeral=True,
+        )
+
 # =========================================
 # BIRTHDAY SYSTEM
 # =========================================
@@ -4182,60 +4447,208 @@ def build_intro_panel_embed(guild: discord.Guild) -> discord.Embed:
     return embed
 
 
+_INTRO_ALLOWED_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+_INTRO_MAX_FILE_BYTES = 8 * 1024 * 1024
+_INTRO_SUBMIT_COOLDOWN_SEC = 4.0
+_intro_submit_last_ts: dict[tuple[int, int], float] = {}
+
+
+def _parse_umur_hobi(raw_value: str) -> tuple[str, str]:
+    """Pisahkan input gabungan 'Umur & Hobi' secara aman tanpa memaksa separator tertentu."""
+    raw = (raw_value or "").strip()
+    if not raw:
+        return "", ""
+    for sep in ("|", "/", ";"):
+        if sep in raw:
+            left, right = [part.strip() for part in raw.split(sep, 1)]
+            return left[:40], right[:100]
+    if "," in raw:
+        left, right = [part.strip() for part in raw.split(",", 1)]
+        if any(ch.isdigit() for ch in left):
+            return left[:40], right[:100]
+    # Jika hanya angka/umur singkat, anggap umur; selain itu anggap hobi
+    low = raw.casefold()
+    if any(ch.isdigit() for ch in raw) and len(raw) <= 20 and ("th" in low or "tahun" in low or raw.replace(" ", "").isdigit()):
+        return raw[:40], ""
+    return "", raw[:100]
+
+
 class IntroMemberModal(discord.ui.Modal, title="⚜️ Form Intro Member"):
-    nama = discord.ui.TextInput(label="Nama", placeholder="Masukkan nama panggilan kamu", max_length=60, required=True)
-    usn_roblox = discord.ui.TextInput(label="Usn Roblox", placeholder="Masukkan username Roblox kamu", max_length=60, required=True)
-    umur_asal = discord.ui.TextInput(
-        label="Umur & Asal (pisahkan dengan /)",
-        placeholder="Contoh: 18 / Bandung",
-        max_length=80,
-        required=True,
-    )
-    jenis_kelamin = discord.ui.TextInput(
-        label="Jenis kelamin",
-        placeholder="Contoh: Laki-laki / Perempuan",
-        max_length=40,
-        required=True,
-    )
-    tujuan = discord.ui.TextInput(
-        label="Tujuan masuk clan",
-        placeholder="Ceritakan tujuan kamu masuk server / clan ini...",
-        style=discord.TextStyle.paragraph,
-        max_length=300,
-        required=True,
-    )
+    def __init__(self):
+        super().__init__(timeout=600)
+
+        self.nama_input = discord.ui.TextInput(
+            custom_id="aetherbot_intro:field:nama",
+            style=discord.TextStyle.short,
+            placeholder="Masukkan nama panggilan kamu",
+            max_length=50,
+            required=True,
+        )
+        self.add_item(discord.ui.Label(
+            text="Nama Panggilan",
+            description="Wajib diisi — nama yang ingin dipanggil di server",
+            component=self.nama_input,
+        ))
+
+        self.umur_hobi_input = discord.ui.TextInput(
+            custom_id="aetherbot_intro:field:umur_hobi",
+            style=discord.TextStyle.short,
+            placeholder="Contoh: 20 | Gaming, Musik (atau isi salah satu)",
+            max_length=120,
+            required=False,
+        )
+        self.add_item(discord.ui.Label(
+            text="Umur & Hobi",
+            description="Opsional — pisahkan dengan | jika mengisi keduanya",
+            component=self.umur_hobi_input,
+        ))
+
+        self.gender_select = discord.ui.Select(
+            custom_id="aetherbot_intro:field:gender",
+            placeholder="Pilih gender (opsional)",
+            min_values=0,
+            max_values=1,
+            required=False,
+            options=[
+                discord.SelectOption(label="Laki-laki", value="Laki-laki"),
+                discord.SelectOption(label="Perempuan", value="Perempuan"),
+                discord.SelectOption(label="Lainnya", value="Lainnya"),
+                discord.SelectOption(label="Rahasiakan", value="Rahasiakan"),
+            ],
+        )
+        self.add_item(discord.ui.Label(
+            text="Gender",
+            description="Opsional — boleh dilewati",
+            component=self.gender_select,
+        ))
+
+        self.tentang_input = discord.ui.TextInput(
+            custom_id="aetherbot_intro:field:tentang",
+            style=discord.TextStyle.paragraph,
+            placeholder="Ceritakan sedikit tentang dirimu, game favorit, atau asal kota...",
+            max_length=600,
+            required=False,
+        )
+        self.add_item(discord.ui.Label(
+            text="Tentang Saya",
+            description="Opsional — maks. 600 karakter",
+            component=self.tentang_input,
+        ))
+
+        self.foto_upload = discord.ui.FileUpload(
+            custom_id="aetherbot_intro:field:foto",
+            min_values=0,
+            max_values=1,
+            required=False,
+        )
+        self.add_item(discord.ui.Label(
+            text="Foto Perkenalan",
+            description="Opsional — maks. 1 gambar (PNG/JPG/WEBP/GIF, maks. 8 MB)",
+            component=self.foto_upload,
+        ))
 
     async def on_submit(self, interaction: discord.Interaction):
         if interaction.guild is None:
-            return
+            return await interaction.response.send_message(
+                "❌ Form intro hanya dapat digunakan di dalam server.", ephemeral=True
+            )
         guild = interaction.guild
-        raw_ua = self.umur_asal.value.strip()
-        if "/" in raw_ua:
-            umur, asal = [x.strip() for x in raw_ua.split("/", 1)]
-        elif "," in raw_ua:
-            umur, asal = [x.strip() for x in raw_ua.split(",", 1)]
-        else:
-            umur, asal = raw_ua, "-"
 
-        nama_v = self.nama.value.strip()
-        usn_v = self.usn_roblox.value.strip()
-        jk_v = self.jenis_kelamin.value.strip()
-        tujuan_v = self.tujuan.value.strip()
+        # Cegah duplikasi submission akibat klik ganda / callback berulang
+        import time as _t
+        now_mono = _t.monotonic()
+        dedup_key = (guild.id, interaction.user.id)
+        last_mono = _intro_submit_last_ts.get(dedup_key, 0.0)
+        if (now_mono - last_mono) < _INTRO_SUBMIT_COOLDOWN_SEC:
+            return await interaction.response.send_message(
+                "⏳ Intro kamu sedang diproses, tunggu beberapa detik ya.", ephemeral=True
+            )
+        _intro_submit_last_ts[dedup_key] = now_mono
+        if len(_intro_submit_last_ts) > 512:
+            stale = [k for k, ts in _intro_submit_last_ts.items() if (now_mono - ts) > 60.0]
+            for k in stale:
+                _intro_submit_last_ts.pop(k, None)
 
+        await interaction.response.defer(ephemeral=True)
+
+        # Validasi field teks
+        nama_v = (self.nama_input.value or "").strip()
+        if not nama_v:
+            return await interaction.followup.send("❌ **Nama Panggilan** wajib diisi.", ephemeral=True)
+        if len(nama_v) > 50:
+            return await interaction.followup.send("❌ **Nama Panggilan** maksimal 50 karakter.", ephemeral=True)
+
+        raw_uh = (self.umur_hobi_input.value or "").strip()
+        if len(raw_uh) > 120:
+            return await interaction.followup.send("❌ **Umur & Hobi** maksimal 120 karakter.", ephemeral=True)
+        umur_v, hobi_v = _parse_umur_hobi(raw_uh)
+
+        gender_v = ""
+        if self.gender_select.values:
+            gender_v = str(self.gender_select.values[0]).strip()[:40]
+
+        tentang_v = (self.tentang_input.value or "").strip()
+        if len(tentang_v) > 600:
+            return await interaction.followup.send("❌ **Tentang Saya** maksimal 600 karakter.", ephemeral=True)
+
+        # Validasi foto opsional
+        file_to_send: discord.File | None = None
+        uploads = list(self.foto_upload.values or [])
+        if uploads:
+            att = uploads[0]
+            orig_name = (getattr(att, "filename", "") or "intro_photo.png").strip()
+            ext = "." + orig_name.rsplit(".", 1)[-1].lower() if "." in orig_name else ""
+            ctype = (getattr(att, "content_type", "") or "").lower()
+            if ext not in _INTRO_ALLOWED_EXTS or (ctype and not ctype.startswith("image/")):
+                return await interaction.followup.send(
+                    "❌ File harus berupa gambar valid (**PNG, JPG, JPEG, WEBP, atau GIF**).",
+                    ephemeral=True,
+                )
+            fsize = int(getattr(att, "size", 0) or 0)
+            if fsize > _INTRO_MAX_FILE_BYTES:
+                return await interaction.followup.send(
+                    "❌ Ukuran foto melebihi batas **8 MB**.",
+                    ephemeral=True,
+                )
+            try:
+                import io as _io
+                img_bytes = await att.read()
+                if len(img_bytes) > _INTRO_MAX_FILE_BYTES:
+                    return await interaction.followup.send(
+                        "❌ Ukuran foto melebihi batas **8 MB**.",
+                        ephemeral=True,
+                    )
+                safe_fname = f"intro_{interaction.user.id}{ext}"
+                file_to_send = discord.File(_io.BytesIO(img_bytes), filename=safe_fname)
+            except discord.HTTPException as err:
+                return await interaction.followup.send(
+                    f"❌ Gagal memproses foto yang diunggah: `{err}`",
+                    ephemeral=True,
+                )
+
+        # Simpan ke skema tabel member_intros yang sudah ada (tanpa ubah struktur DB)
         with get_db_immediate() as db:
             db.execute(
                 """INSERT INTO member_intros
                 (guild_id, user_id, nama, usn_roblox, umur, asal, jenis_kelamin, tujuan, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)
                 ON CONFLICT(guild_id, user_id) DO UPDATE SET
                 nama = excluded.nama,
-                usn_roblox = excluded.usn_roblox,
                 umur = excluded.umur,
                 asal = excluded.asal,
                 jenis_kelamin = excluded.jenis_kelamin,
                 tujuan = excluded.tujuan,
                 updated_at = excluded.updated_at""",
-                (str(guild.id), str(interaction.user.id), nama_v, usn_v, umur, asal, jk_v, tujuan_v, now_utc().isoformat())
+                (
+                    str(guild.id),
+                    str(interaction.user.id),
+                    nama_v,
+                    umur_v,
+                    hobi_v,
+                    gender_v,
+                    tentang_v,
+                    now_utc().isoformat(),
+                ),
             )
 
         cfg = get_intro_settings(guild.id)
@@ -4243,18 +4656,32 @@ class IntroMemberModal(discord.ui.Modal, title="⚜️ Form Intro Member"):
         if target_ch is None:
             target_ch = interaction.channel
 
-        intro_body = build_filled_intro_text(guild.name, nama_v, usn_v, umur, asal, jk_v, tujuan_v)
         embed = make_econ_embed(
             f"⚜️ INTRO MEMBER • {interaction.user.display_name}",
-            f"{interaction.user.mention}\n\n{intro_body}",
+            f"{interaction.user.mention} *(**@{interaction.user.name}**)*",
             color=ECON_COLOR_ACCENT,
         )
+        embed.add_field(name="Nama Panggilan", value=nama_v, inline=True)
+        if umur_v:
+            embed.add_field(name="Umur", value=umur_v, inline=True)
+        if gender_v:
+            embed.add_field(name="Gender", value=gender_v, inline=True)
+        if hobi_v:
+            embed.add_field(name="Hobi", value=hobi_v, inline=False)
+        if tentang_v:
+            embed.add_field(name="Tentang Saya", value=tentang_v, inline=False)
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.set_footer(text=f"Di isi ya ☺️ • {guild.name}")
+        if file_to_send is not None:
+            embed.set_image(url=f"attachment://{file_to_send.filename}")
+        embed.set_footer(text=f"{guild.name} • Intro Member System")
+
+        send_kw: dict = {"embed": embed}
+        if file_to_send is not None:
+            send_kw["file"] = file_to_send
 
         try:
-            await target_ch.send(embed=embed)
-            await interaction.response.send_message(
+            await target_ch.send(**send_kw)
+            await interaction.followup.send(
                 f"✅ Intro kamu berhasil dikirim ke {target_ch.mention}!",
                 ephemeral=True,
             )
@@ -4262,8 +4689,10 @@ class IntroMemberModal(discord.ui.Modal, title="⚜️ Form Intro Member"):
             if cfg_now.get("sticky_enabled", True) and str(target_ch.id) == str(cfg_now.get("channel_id")):
                 await refresh_sticky_intro_panel(guild, target_ch, force=False)
         except discord.HTTPException as err:
-            await interaction.response.send_message(f"❌ Gagal mengirim intro ke {target_ch.mention}: `{err}`", ephemeral=True)
-
+            await interaction.followup.send(
+                f"❌ Gagal mengirim intro ke {target_ch.mention}: `{err}`",
+                ephemeral=True,
+            )
 
 class IntroFillButton(
     discord.ui.DynamicItem[discord.ui.Button],
@@ -5140,7 +5569,8 @@ async def streak_list(ctx):
         else:
             st = "🧊 Beku/Padam (`!streak restore`)"
 
-        lines.append(f"{badge} **`{cnt} hari`** *({tier_name})* • <@{partner_id}>{rel_tag} — {st}")
+        partner_name = _resolve_lb_user_name(ctx.guild, int(partner_id))
+        lines.append(f"{badge} **`{cnt} hari`** *({tier_name})* • **{partner_name}**{rel_tag} — {st}")
 
     from streak_emojis import build_streak_podium_file
     emb = make_econ_embed(
@@ -5195,10 +5625,12 @@ async def streak_top(ctx):
         badge, tier_name, _ = _streak_tier_info(cnt, is_frozen=is_frozen)
         rel = r["relation_label"] if "relation_label" in r.keys() else None
         rel_tag = f" `[{rel}]`" if rel else ""
-        lines.append(f"**#{idx}** {badge} **`{cnt} hari`** *({tier_name})* — <@{r['user1_id']}> × <@{r['user2_id']}>{rel_tag}")
         u1, u2 = int(r["user1_id"]), int(r["user2_id"])
-        n1 = _resolve_lb_user_name(ctx.guild, u1)[:12]
-        n2 = _resolve_lb_user_name(ctx.guild, u2)[:12]
+        full_n1 = _resolve_lb_user_name(ctx.guild, u1)
+        full_n2 = _resolve_lb_user_name(ctx.guild, u2)
+        lines.append(f"**#{idx}** {badge} **`{cnt} hari`** *({tier_name})* — **{full_n1}** × **{full_n2}**{rel_tag}")
+        n1 = full_n1[:12]
+        n2 = full_n2[:12]
         frz = int(r["freeze_count"] or 0) if "freeze_count" in r.keys() else 0
         podium_items.append({
             "u1_id": u1,

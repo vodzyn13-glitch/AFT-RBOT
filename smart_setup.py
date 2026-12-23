@@ -490,7 +490,7 @@ async def _ensure_persistent_panel(
     panel_kind: str,
     channel: discord.TextChannel,
     embed: discord.Embed,
-    view: discord.ui.View,
+    view: discord.ui.View | None = None,
     image_path: Path | None = None,
     image_filename: str | None = None,
 ) -> bool:
@@ -505,17 +505,21 @@ async def _ensure_persistent_panel(
     if row is not None and str(row["channel_id"]) == str(channel.id):
         try:
             msg = await channel.fetch_message(int(row["message_id"]))
+            edit_kw: dict[str, Any] = {"embed": embed}
+            if view is not None:
+                edit_kw["view"] = view
             if use_img:
-                await msg.edit(embed=embed, view=view, attachments=[discord.File(str(image_path), filename=image_filename)])
-            else:
-                await msg.edit(embed=embed, view=view)
+                edit_kw["attachments"] = [discord.File(str(image_path), filename=image_filename)]
+            await msg.edit(**edit_kw)
             return True
         except (discord.NotFound, discord.HTTPException):
             pass
+    send_kw: dict[str, Any] = {"embed": embed}
+    if view is not None:
+        send_kw["view"] = view
     if use_img:
-        msg = await channel.send(embed=embed, view=view, file=discord.File(str(image_path), filename=image_filename))
-    else:
-        msg = await channel.send(embed=embed, view=view)
+        send_kw["file"] = discord.File(str(image_path), filename=image_filename)
+    msg = await channel.send(**send_kw)
     with get_db_immediate() as db:
         db.execute(
             """INSERT INTO server_control_panels (guild_id, panel_kind, channel_id, message_id, updated_at)
@@ -527,6 +531,106 @@ async def _ensure_persistent_panel(
             (str(guild.id), panel_kind, str(channel.id), str(msg.id), now_utc().isoformat()),
         )
     return True
+
+
+def build_feature_starter_embed(role_key: str, guild: discord.Guild) -> discord.Embed | None:
+    """Embed sambutan/panduan singkat agar channel fitur hasil auto-setup tidak kosong."""
+    templates: dict[str, tuple[str, str]] = {
+        "suggestion": (
+            "💡 KOTAK SARAN SERVER",
+            (
+                "Punya ide, masukan, atau request fitur untuk server? Kirim langsung di sini!\n\n"
+                "**Cara Pakai:**\n"
+                "• `!suggest <ide kamu>` atau `/suggest` (alias: `!saran`)\n"
+                "• Member lain bisa langsung **vote 👍 / 👎** lewat tombol pada setiap saran.\n\n"
+                "*Admin: `!suggestadmin approve <id>` atau `!suggestadmin reject <id>`.*"
+            ),
+        ),
+        "birthday": (
+            "🎂 KALENDER ULANG TAHUN",
+            (
+                "Simpan tanggal lahir kamu supaya bot otomatis merayakan saat harinya tiba!\n\n"
+                "**Cara Pakai:**\n"
+                "• `!birthday set DD-MM` *(contoh: `!birthday set 15-08`, alias: `!ultah`)*\n"
+                "• `!birthday` — lihat daftar ulang tahun member\n"
+                "• `!birthday remove` — hapus data ulang tahunmu"
+            ),
+        ),
+        "ticket": (
+            "🗂️ ARSIP & LOG TICKET",
+            (
+                "Channel ini digunakan untuk menyimpan **log, transkrip, dan riwayat ticket** server.\n\n"
+                "**Setup Panel Order / Support (Admin):**\n"
+                "• Buat kategori ticket: `!ticketadmin create <nama>`\n"
+                "• Kirim tombol buka ticket: `!ticketadmin panel #channel`"
+            ),
+        ),
+        "stock": (
+            "📈 PASAR SAHAM AETH",
+            (
+                "Notifikasi pergerakan harga dan info pasar saham **AETH** dikirim otomatis di channel ini.\n\n"
+                "**Command Utama:**\n"
+                "• `!stock` / `/stock` — harga & tren terbaru\n"
+                "• `!stock chart` — grafik pergerakan saham\n"
+                "• `!stock buy <jumlah>` | `!stock sell <jumlah>`\n"
+                "• `!stock portfolio` | `!stock limit`"
+            ),
+        ),
+        "boss_event": (
+            "🐉 WORLD BOSS & EVENT",
+            (
+                "Pengumuman otomatis **World Boss**, **Turnamen**, dan **Event** server akan muncul di channel ini.\n\n"
+                "**Command Terkait:**\n"
+                "• `!boss` — cek status World Boss aktif\n"
+                "• `!turnamen` — info turnamen memancing\n"
+                "• `!goldenhour` & `!cuaca` — cek bonus & cuaca laut"
+            ),
+        ),
+        "welcome": (
+            "👋 SELAMAT DATANG & SAMPAI JUMPA",
+            (
+                "Channel ini otomatis menyambut member baru yang bergabung "
+                "dan memberi salam perpisahan saat member keluar dari server."
+            ),
+        ),
+        "update_ann": (
+            "📢 PENGUMUMAN UPDATE BOT",
+            (
+                "Channel ini akan menerima pengumuman otomatis setiap ada "
+                "pembaruan fitur, perbaikan bug, atau informasi penting **ΛΞTHERBØT**."
+            ),
+        ),
+    }
+    tpl = templates.get(role_key)
+    if tpl is None:
+        return None
+    title, desc = tpl
+    emb = make_econ_embed(title, desc, color=ECON_COLOR_ACCENT)
+    if guild.icon:
+        emb.set_thumbnail(url=guild.icon.url)
+    emb.set_footer(text="ΛΞTHERBØT • Panduan Channel")
+    return emb
+
+
+async def _ensure_feature_starter_message(
+    guild: discord.Guild,
+    role_key: str,
+    channel: discord.abc.GuildChannel,
+    is_new: bool = False,
+) -> None:
+    """Kirim panel interaktif / pesan panduan awal agar channel hasil auto-setup tidak kosong."""
+    if not isinstance(channel, discord.TextChannel):
+        return
+    try:
+        if role_key == "intro":
+            from community import refresh_sticky_intro_panel
+            await refresh_sticky_intro_panel(guild, channel, force=is_new)
+            return
+        starter_embed = build_feature_starter_embed(role_key, guild)
+        if starter_embed is not None:
+            await _ensure_persistent_panel(guild, f"guide_{role_key}", channel, starter_embed, view=None)
+    except discord.HTTPException as err:
+        _LOG.warning("Gagal mengirim pesan awal untuk fitur %s di channel %s: %s", role_key, channel.id, err)
 
 
 async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]:
@@ -559,6 +663,8 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
                     target_cat = cat_obj or await _ensure_category(guild, cat_name, preferred_cat_id=resolved_cat_id)
                     panel_ch = await guild.create_text_channel(TV_PANEL_CHANNEL_NAME, category=target_cat, reason="ΛΞTHERBØT TempVoice Panel")
                 await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView(), image_path=TV_LEGEND_IMAGE_PATH, image_filename=TV_LEGEND_FILENAME)
+            else:
+                await _ensure_feature_starter_message(guild, role_key, existing_ch, is_new=False)
             return True, f"♻️ **{label}** sudah aktif di {existing_ch.mention} (terhubung via Channel ID)."
 
         cat = await _ensure_category(guild, cat_name, private_admin=(role_key == "bot_control"), preferred_cat_id=resolved_cat_id)
@@ -602,6 +708,8 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
             if panel_ch is None:
                 panel_ch = await guild.create_text_channel(TV_PANEL_CHANNEL_NAME, category=cat, reason="ΛΞTHERBØT TempVoice Panel")
             await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView(), image_path=TV_LEGEND_IMAGE_PATH, image_filename=TV_LEGEND_FILENAME)
+        else:
+            await _ensure_feature_starter_message(guild, role_key, new_ch, is_new=True)
 
         return True, f"✅ **{label}** berhasil dibuat & terhubung: {new_ch.mention}"
     except discord.HTTPException as err:

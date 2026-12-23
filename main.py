@@ -351,6 +351,8 @@ if __name__ == "__main__":
     slash_commands.setup_slash_commands(bot)
     smart_setup.init_smart_setup_tables()
     smart_setup.register_smart_setup_views(bot)
+    from donation.discord_ui import register_donation_commands
+    register_donation_commands(bot, OWNER_USER_ID)
     setup_global_interaction_error_handlers(bot)
 
     print("================================")

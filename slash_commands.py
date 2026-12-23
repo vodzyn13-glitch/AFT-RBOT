@@ -1,4 +1,5 @@
 import asyncio
+import io
 import logging
 import discord
 from discord import app_commands
@@ -619,10 +620,17 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_afk(interaction: discord.Interaction, alasan: str = "Sedang AFK"):
         await _run_prefix_command(interaction, "afk", alasan=alasan)
 
-    @tree.command(name="suggest", description="Kirim saran ke kotak saran server")
-    @app_commands.describe(saran="Isi saran untuk server")
-    async def slash_suggest(interaction: discord.Interaction, saran: str):
-        await _run_prefix_command(interaction, "suggest", saran=saran)
+    @tree.command(name="suggest", description="Kirim saran, laporan bug, atau masukan developer")
+    @app_commands.describe(saran="Kosongkan untuk membuka form modern (kategori & gambar), atau ketik langsung")
+    async def slash_suggest(interaction: discord.Interaction, saran: str | None = None):
+        if saran is not None and saran.strip():
+            return await _run_prefix_command(interaction, "suggest", saran=saran)
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Perintah ini hanya dapat digunakan di dalam server.", ephemeral=True
+            )
+        from community import SuggestionModal
+        await interaction.response.send_modal(SuggestionModal())
 
     @tree.command(name="poll", description="Buat polling voting di channel")
     @app_commands.describe(pertanyaan="Pertanyaan voting", opsi="Pilihan jawaban dipisahkan tanda | (contoh: Ya | Tidak)")
@@ -661,6 +669,15 @@ def setup_slash_commands(bot_instance: commands.Bot):
     tree.add_command(birthday_group)
 
     intro_group = app_commands.Group(name="intro", description="Sistem kartu perkenalan member")
+
+    @intro_group.command(name="isi", description="Isi kartu perkenalan dengan form modern (bisa upload foto)")
+    async def slash_intro_isi(interaction: discord.Interaction):
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Perintah ini hanya dapat digunakan di dalam server.", ephemeral=True
+            )
+        from community import IntroMemberModal
+        await interaction.response.send_modal(IntroMemberModal())
 
     @intro_group.command(name="lihat", description="Lihat kartu intro milikmu atau member lain")
     @app_commands.describe(member="Member yang ingin dilihat (opsional)")
@@ -930,6 +947,195 @@ def setup_slash_commands(bot_instance: commands.Bot):
         await _run_prefix_command(interaction, "updatechannel test")
 
     tree.add_command(uc_group)
+
+    class _AnnouncementModal(discord.ui.Modal, title="Announcement"):
+        def __init__(self, author_can_everyone: bool):
+            super().__init__(timeout=600)
+            self._author_can_everyone = author_can_everyone
+
+            self.channel_select = discord.ui.ChannelSelect(
+                custom_id="aether:ann:channel",
+                placeholder="Select a channel",
+                channel_types=[discord.ChannelType.text, discord.ChannelType.news],
+                min_values=1,
+                max_values=1,
+                required=True,
+            )
+            self.add_item(discord.ui.Label(
+                text="Channel",
+                description="Pilih channel tujuan pengumuman",
+                component=self.channel_select,
+            ))
+
+            self.message_input = discord.ui.TextInput(
+                custom_id="aether:ann:message",
+                style=discord.TextStyle.paragraph,
+                placeholder="Server emoji: type :emojiname: (contoh :party:)",
+                max_length=3500,
+                required=False,
+            )
+            self.add_item(discord.ui.Label(
+                text="Message",
+                description="Opsional jika menambahkan gambar",
+                component=self.message_input,
+            ))
+
+            self.image_upload = discord.ui.FileUpload(
+                custom_id="aether:ann:image",
+                min_values=0,
+                max_values=1,
+                required=False,
+            )
+            self.add_item(discord.ui.Label(
+                text="Image (optional)",
+                description="Pilih gambar dari galeri / file (maks. 20 MB)",
+                component=self.image_upload,
+            ))
+
+            self.links_input = discord.ui.TextInput(
+                custom_id="aether:ann:links",
+                style=discord.TextStyle.paragraph,
+                placeholder="Baca selengkapnya | https://contoh.com",
+                max_length=1500,
+                required=False,
+            )
+            self.add_item(discord.ui.Label(
+                text="Link buttons (optional)",
+                description="Satu per baris: Judul | https://link (maks. 10)",
+                component=self.links_input,
+            ))
+
+            self.ping_select = discord.ui.Select(
+                custom_id="aether:ann:ping",
+                placeholder="No",
+                min_values=1,
+                max_values=1,
+                required=True,
+                options=[
+                    discord.SelectOption(label="No", value="no", default=True),
+                    discord.SelectOption(label="Yes (@everyone)", value="yes"),
+                ],
+            )
+            self.add_item(discord.ui.Label(
+                text="Ping @everyone?",
+                description="Mention semua member saat pengumuman dikirim",
+                component=self.ping_select,
+            ))
+
+        async def on_submit(self, interaction: discord.Interaction):
+            if interaction.guild is None:
+                return await interaction.response.send_message(
+                    "❌ Form ini hanya bisa dipakai di dalam server.", ephemeral=True
+                )
+            await interaction.response.defer(ephemeral=True)
+
+            raw_msg = (self.message_input.value or "").strip()
+            uploads = list(self.image_upload.values or [])
+            if not raw_msg and not uploads:
+                return await interaction.followup.send(
+                    "❌ Isi **Message** atau unggah minimal 1 **Image** terlebih dahulu.", ephemeral=True
+                )
+
+            picked = self.channel_select.values[0] if self.channel_select.values else None
+            if picked is None:
+                return await interaction.followup.send("❌ Channel tujuan belum dipilih.", ephemeral=True)
+            target_ch = interaction.guild.get_channel(picked.id)
+            if target_ch is None:
+                try:
+                    target_ch = await interaction.guild.fetch_channel(picked.id)
+                except discord.HTTPException as err:
+                    return await interaction.followup.send(f"❌ Gagal mengakses channel: {err}", ephemeral=True)
+
+            # Parse tombol link (maks. 10, format: Judul | https://link)
+            view: discord.ui.View | None = None
+            raw_links = (self.links_input.value or "").strip()
+            if raw_links:
+                link_view = discord.ui.View(timeout=None)
+                added = 0
+                for line in raw_links.splitlines():
+                    line = line.strip()
+                    if not line or "|" not in line:
+                        continue
+                    label_txt, url_txt = line.split("|", 1)
+                    label_txt = label_txt.strip()[:80]
+                    url_txt = url_txt.strip()
+                    if label_txt and url_txt.startswith(("https://", "http://")) and len(url_txt) <= 512:
+                        link_view.add_item(discord.ui.Button(label=label_txt, url=url_txt, style=discord.ButtonStyle.link))
+                        added += 1
+                        if added >= 10:
+                            break
+                if added > 0:
+                    view = link_view
+
+            # Siapkan file gambar (batas 20 MB)
+            file_to_send: discord.File | None = None
+            if uploads:
+                att = uploads[0]
+                if getattr(att, "size", 0) > 20 * 1024 * 1024:
+                    return await interaction.followup.send(
+                        "❌ Ukuran gambar melebihi batas **20 MB**.", ephemeral=True
+                    )
+                try:
+                    img_bytes = await att.read()
+                    file_to_send = discord.File(io.BytesIO(img_bytes), filename=att.filename or "image.png")
+                except discord.HTTPException as err:
+                    return await interaction.followup.send(f"❌ Gagal membaca gambar: {err}", ephemeral=True)
+
+            # Cek izin ping @everyone
+            want_ping = bool(self.ping_select.values and self.ping_select.values[0] == "yes")
+            do_ping = want_ping and self._author_can_everyone
+            content = "@everyone" if do_ping else None
+            allowed = discord.AllowedMentions(everyone=True) if do_ping else discord.AllowedMentions.none()
+
+            # Kirim pengumuman
+            send_kw: dict = {"allowed_mentions": allowed}
+            if content:
+                send_kw["content"] = content
+            if raw_msg:
+                emb = discord.Embed(
+                    description=raw_msg,
+                    color=discord.Color.from_rgb(138, 92, 246),
+                )
+                if interaction.guild.icon:
+                    emb.set_footer(text=interaction.guild.name, icon_url=interaction.guild.icon.url)
+                else:
+                    emb.set_footer(text=interaction.guild.name)
+                if file_to_send is not None and (file_to_send.filename or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")):
+                    emb.set_image(url=f"attachment://{file_to_send.filename}")
+                send_kw["embed"] = emb
+            if file_to_send is not None:
+                send_kw["file"] = file_to_send
+            if view is not None:
+                send_kw["view"] = view
+
+            try:
+                await target_ch.send(**send_kw)
+            except discord.HTTPException as err:
+                return await interaction.followup.send(
+                    f"❌ Gagal mengirim pengumuman ke {target_ch.mention}: {err}", ephemeral=True
+                )
+
+            note = f"✅ Pengumuman berhasil dikirim ke {target_ch.mention}!"
+            if want_ping and not do_ping:
+                note += "\n⚠️ Ping `@everyone` dilewati karena kamu tidak memiliki izin **Mention Everyone**."
+            await interaction.followup.send(note, ephemeral=True)
+
+    @tree.command(name="announce", description="[Admin] Buat pengumuman dengan form modern (pilih channel, gambar, link button)")
+    @app_commands.default_permissions(manage_guild=True)
+    async def slash_announce(interaction: discord.Interaction):
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "❌ Perintah ini hanya bisa digunakan di dalam server.", ephemeral=True
+            )
+        perms = interaction.permissions
+        is_owner = interaction.user.id == int(OWNER_USER_ID)
+        if not (is_owner or perms.administrator or perms.manage_guild):
+            return await interaction.response.send_message(
+                "⛔ Kamu butuh izin **Manage Server** atau **Administrator** untuk menggunakan `/announce`.",
+                ephemeral=True,
+            )
+        can_everyone = is_owner or perms.administrator or perms.mention_everyone
+        await interaction.response.send_modal(_AnnouncementModal(author_can_everyone=can_everyone))
 
     @tree.command(name="announceupdate", description="[Admin] Kirim pengumuman update ke channel update server")
     @app_commands.default_permissions(administrator=True)
