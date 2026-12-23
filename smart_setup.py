@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+from pathlib import Path
 from typing import Any
 
 import discord
@@ -37,7 +39,10 @@ CONTROL_CHANNEL_NAME = "🔐・bot-control"
 TV_CATEGORY_NAME = "🔊 TEMP VOICE"
 TV_LOBBY_NAME = "➕ Join to Create"
 TV_PANEL_CHANNEL_NAME = "🎛️・voice-control"
+TV_LEGEND_FILENAME = "tempvoice_legend.jpg"
+TV_LEGEND_IMAGE_PATH = Path(__file__).resolve().parent / "assets" / TV_LEGEND_FILENAME
 
+_LOG = logging.getLogger(__name__)
 _REGISTRY_CACHE: dict[str, dict[str, dict[str, Any]]] = {}
 _SETUP_LOCKS: dict[int, asyncio.Lock] = {}
 
@@ -434,6 +439,21 @@ def build_control_panel_embed(guild: discord.Guild) -> discord.Embed:
     return emb
 
 
+def _validate_overwrites(role_key: str, overwrites: Any) -> dict[discord.Role | discord.Member, discord.PermissionOverwrite]:
+    """Pastikan overwrites selalu bertipe dict[Role|Member, PermissionOverwrite] sebelum dikirim ke Discord API."""
+    if not isinstance(overwrites, dict):
+        _LOG.error("SmartSetup invalid overwrites container for role_key=%s: type=%s", role_key, type(overwrites).__name__)
+        raise TypeError(f"overwrites untuk '{role_key}' harus dict, dapat {type(overwrites).__name__}")
+    for target, ow in overwrites.items():
+        if not isinstance(ow, discord.PermissionOverwrite):
+            _LOG.error(
+                "SmartSetup invalid PermissionOverwrite for role_key=%s target=%r ow_type=%s",
+                role_key, target, type(ow).__name__,
+            )
+            raise TypeError(f"PermissionOverwrite tidak valid untuk '{role_key}': {type(ow).__name__}")
+    return overwrites
+
+
 async def _ensure_category(guild: discord.Guild, cat_name: str, private_admin: bool = False, preferred_cat_id: int | str | None = None) -> discord.CategoryChannel:
     if preferred_cat_id:
         try:
@@ -456,12 +476,27 @@ async def _ensure_category(guild: discord.Guild, cat_name: str, private_admin: b
         for role in guild.roles:
             if role.permissions.administrator and not role.is_default():
                 overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
-    return await guild.create_category(cat_name, overwrites=overwrites, reason="ΛΞTHERBØT Smart Server Setup")
+    if overwrites:
+        return await guild.create_category(
+            cat_name,
+            overwrites=_validate_overwrites(f"category:{cat_name}", overwrites),
+            reason="ΛΞTHERBØT Smart Server Setup",
+        )
+    return await guild.create_category(cat_name, reason="ΛΞTHERBØT Smart Server Setup")
 
 
-async def _ensure_persistent_panel(guild: discord.Guild, panel_kind: str, channel: discord.TextChannel, embed: discord.Embed, view: discord.ui.View) -> bool:
+async def _ensure_persistent_panel(
+    guild: discord.Guild,
+    panel_kind: str,
+    channel: discord.TextChannel,
+    embed: discord.Embed,
+    view: discord.ui.View,
+    image_path: Path | None = None,
+    image_filename: str | None = None,
+) -> bool:
     """Kirim atau perbarui 1 pesan panel permanen tanpa duplikasi."""
     init_smart_setup_tables()
+    use_img = image_path is not None and image_path.is_file() and bool(image_filename)
     with get_db() as db:
         row = db.execute(
             "SELECT channel_id, message_id FROM server_control_panels WHERE guild_id = ? AND panel_kind = ?",
@@ -470,11 +505,17 @@ async def _ensure_persistent_panel(guild: discord.Guild, panel_kind: str, channe
     if row is not None and str(row["channel_id"]) == str(channel.id):
         try:
             msg = await channel.fetch_message(int(row["message_id"]))
-            await msg.edit(embed=embed, view=view)
+            if use_img:
+                await msg.edit(embed=embed, view=view, attachments=[discord.File(str(image_path), filename=image_filename)])
+            else:
+                await msg.edit(embed=embed, view=view)
             return True
         except (discord.NotFound, discord.HTTPException):
             pass
-    msg = await channel.send(embed=embed, view=view)
+    if use_img:
+        msg = await channel.send(embed=embed, view=view, file=discord.File(str(image_path), filename=image_filename))
+    else:
+        msg = await channel.send(embed=embed, view=view)
     with get_db_immediate() as db:
         db.execute(
             """INSERT INTO server_control_panels (guild_id, panel_kind, channel_id, message_id, updated_at)
@@ -517,7 +558,7 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
                 if panel_ch is None:
                     target_cat = cat_obj or await _ensure_category(guild, cat_name, preferred_cat_id=resolved_cat_id)
                     panel_ch = await guild.create_text_channel(TV_PANEL_CHANNEL_NAME, category=target_cat, reason="ΛΞTHERBØT TempVoice Panel")
-                await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView())
+                await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView(), image_path=TV_LEGEND_IMAGE_PATH, image_filename=TV_LEGEND_FILENAME)
             return True, f"♻️ **{label}** sudah aktif di {existing_ch.mention} (terhubung via Channel ID)."
 
         cat = await _ensure_category(guild, cat_name, private_admin=(role_key == "bot_control"), preferred_cat_id=resolved_cat_id)
@@ -525,8 +566,8 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
         if ch_type == "voice":
             new_ch = await guild.create_voice_channel(ch_name, category=cat, reason="ΛΞTHERBØT Smart Server Setup")
         else:
-            overwrites = {}
             if role_key == "bot_control":
+                overwrites: dict[discord.Role | discord.Member, discord.PermissionOverwrite] = {}
                 overwrites[guild.default_role] = discord.PermissionOverwrite(view_channel=False, send_messages=False)
                 overwrites[me] = discord.PermissionOverwrite(
                     view_channel=True, send_messages=True, embed_links=True,
@@ -535,7 +576,18 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
                 for role in guild.roles:
                     if role.permissions.administrator and not role.is_default():
                         overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
-            new_ch = await guild.create_text_channel(ch_name, category=cat, overwrites=overwrites or None, reason="ΛΞTHERBØT Smart Server Setup")
+                new_ch = await guild.create_text_channel(
+                    ch_name,
+                    category=cat,
+                    overwrites=_validate_overwrites(role_key, overwrites),
+                    reason="ΛΞTHERBØT Smart Server Setup",
+                )
+            else:
+                new_ch = await guild.create_text_channel(
+                    ch_name,
+                    category=cat,
+                    reason="ΛΞTHERBØT Smart Server Setup",
+                )
 
         resolved_ch_id = new_ch.id
         _save_registry_entry(guild.id, role_key, new_ch.id, cat.id, status="active")
@@ -549,7 +601,7 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
                 panel_ch = discord.utils.get(cat.text_channels, name=TV_PANEL_CHANNEL_NAME)
             if panel_ch is None:
                 panel_ch = await guild.create_text_channel(TV_PANEL_CHANNEL_NAME, category=cat, reason="ΛΞTHERBØT TempVoice Panel")
-            await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView())
+            await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView(), image_path=TV_LEGEND_IMAGE_PATH, image_filename=TV_LEGEND_FILENAME)
 
         return True, f"✅ **{label}** berhasil dibuat & terhubung: {new_ch.mention}"
     except discord.HTTPException as err:
@@ -600,16 +652,13 @@ async def repair_guild_config(guild: discord.Guild) -> list[str]:
 
 def build_tempvoice_panel_embed() -> discord.Embed:
     emb = make_econ_embed(
-        "🎛️ TEMPVOICE CONTROL CENTER",
-        (
-            "Masuk ke **`➕ Join to Create`** untuk membuat room voice pribadi.\n"
-            "Gunakan tombol di bawah untuk mengatur room milikmu *(semua respons bersifat pribadi / ephemeral)*.\n\n"
-            "**Kontrol Tersedia:** `NAME` • `LIMIT` • `LOCK/UNLOCK` • `CHAT` • `CLAIM` • "
-            "`TRUST` • `UNTRUST` • `BLOCK` • `UNBLOCK` • `TRANSFER` • `INVITE` • `KICK` • `REGION` • `DELETE`"
-        ),
+        "TempVoice Interface",
+        "Gunakan panel ini untuk mengatur room voice pribadimu di **`➕ Join to Create`**.",
         color=ECON_COLOR_ACCENT,
     )
-    emb.set_footer(text="Panel permanen • Hanya pemilik room (atau CLAIM saat pemilik keluar) • WAITING ROOM belum aktif")
+    if TV_LEGEND_IMAGE_PATH.is_file():
+        emb.set_image(url=f"attachment://{TV_LEGEND_FILENAME}")
+    emb.set_footer(text="Tekan tombol di bawah untuk mengatur room • Respons bersifat pribadi (ephemeral)")
     return emb
 
 
@@ -821,19 +870,19 @@ class TempVoiceControlView(discord.ui.View):
             return None
         return vc
 
-    @discord.ui.button(label="Name", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="aether:tv:name", row=0)
+    @discord.ui.button(emoji="✏️", style=discord.ButtonStyle.secondary, custom_id="aether:tv:name", row=0)
     async def btn_name(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("name", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Limit", emoji="👥", style=discord.ButtonStyle.secondary, custom_id="aether:tv:limit", row=0)
+    @discord.ui.button(emoji="👥", style=discord.ButtonStyle.secondary, custom_id="aether:tv:limit", row=0)
     async def btn_limit(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("limit", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Privacy", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="aether:tv:privacy", row=0)
+    @discord.ui.button(emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="aether:tv:privacy", row=0)
     async def btn_privacy(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if not vc:
@@ -845,7 +894,7 @@ class TempVoiceControlView(discord.ui.View):
         _save_tv_state(vc.id, interaction.guild.id, interaction.user.id, state)
         await interaction.response.send_message("🔒 Room **dikunci**." if new_lock else "🔓 Room **dibuka**.", ephemeral=True)
 
-    @discord.ui.button(label="Chat", emoji="💬", style=discord.ButtonStyle.secondary, custom_id="aether:tv:chat", row=0)
+    @discord.ui.button(emoji="💬", style=discord.ButtonStyle.secondary, custom_id="aether:tv:chat", row=0)
     async def btn_chat(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if not vc:
@@ -857,7 +906,7 @@ class TempVoiceControlView(discord.ui.View):
         _save_tv_state(vc.id, interaction.guild.id, interaction.user.id, state)
         await interaction.response.send_message("🔇 Chat room **dimatikan**." if new_cl else "💬 Chat room **diaktifkan**.", ephemeral=True)
 
-    @discord.ui.button(label="Claim", emoji="👑", style=discord.ButtonStyle.primary, custom_id="aether:tv:claim", row=0)
+    @discord.ui.button(emoji="👑", style=discord.ButtonStyle.primary, custom_id="aether:tv:claim", row=0)
     async def btn_claim(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc, owner_id, err = _get_tv_room_and_owner(interaction)
         if err:
@@ -873,55 +922,55 @@ class TempVoiceControlView(discord.ui.View):
         await vc.set_permissions(interaction.user, view_channel=True, connect=True, speak=True, manage_channels=True, move_members=True)
         await interaction.response.send_message(f"👑 Kamu berhasil mengambil alih kepemilikan **{vc.name}**!", ephemeral=True)
 
-    @discord.ui.button(label="Trust", emoji="✅", style=discord.ButtonStyle.secondary, custom_id="aether:tv:trust", row=1)
+    @discord.ui.button(emoji="✅", style=discord.ButtonStyle.secondary, custom_id="aether:tv:trust", row=1)
     async def btn_trust(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("trust", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Untrust", emoji="➖", style=discord.ButtonStyle.secondary, custom_id="aether:tv:untrust", row=1)
+    @discord.ui.button(emoji="➖", style=discord.ButtonStyle.secondary, custom_id="aether:tv:untrust", row=1)
     async def btn_untrust(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("untrust", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Block", emoji="🚫", style=discord.ButtonStyle.secondary, custom_id="aether:tv:block", row=1)
+    @discord.ui.button(emoji="🚫", style=discord.ButtonStyle.secondary, custom_id="aether:tv:block", row=1)
     async def btn_block(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("block", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Unblock", emoji="♻️", style=discord.ButtonStyle.secondary, custom_id="aether:tv:unblock", row=1)
+    @discord.ui.button(emoji="♻️", style=discord.ButtonStyle.secondary, custom_id="aether:tv:unblock", row=1)
     async def btn_unblock(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("unblock", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Transfer", emoji="🔁", style=discord.ButtonStyle.secondary, custom_id="aether:tv:transfer", row=1)
+    @discord.ui.button(emoji="🔁", style=discord.ButtonStyle.secondary, custom_id="aether:tv:transfer", row=1)
     async def btn_transfer(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("transfer", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Invite", emoji="📩", style=discord.ButtonStyle.secondary, custom_id="aether:tv:invite", row=2)
+    @discord.ui.button(emoji="📩", style=discord.ButtonStyle.secondary, custom_id="aether:tv:invite", row=2)
     async def btn_invite(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("invite", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Kick", emoji="👢", style=discord.ButtonStyle.secondary, custom_id="aether:tv:kick", row=2)
+    @discord.ui.button(emoji="👢", style=discord.ButtonStyle.secondary, custom_id="aether:tv:kick", row=2)
     async def btn_kick(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_modal(_TVTextModal("kick", vc.id, interaction.guild.id, interaction.user.id))
 
-    @discord.ui.button(label="Region", emoji="🌐", style=discord.ButtonStyle.secondary, custom_id="aether:tv:region", row=2)
+    @discord.ui.button(emoji="🌐", style=discord.ButtonStyle.secondary, custom_id="aether:tv:region", row=2)
     async def btn_region(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:
             await interaction.response.send_message("Pilih region voice untuk room ini:", view=_TVRegionSelectView(vc.id, interaction.user.id), ephemeral=True)
 
-    @discord.ui.button(label="Delete", emoji="🗑️", style=discord.ButtonStyle.danger, custom_id="aether:tv:delete", row=2)
+    @discord.ui.button(emoji="🗑️", style=discord.ButtonStyle.danger, custom_id="aether:tv:delete", row=2)
     async def btn_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
         vc = await self._require_owner(interaction)
         if vc:

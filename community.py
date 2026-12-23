@@ -3828,6 +3828,24 @@ def _build_poll_embed(poll_row: dict, vote_counts: dict[int, int]) -> discord.Em
     return embed
 
 
+POLL_AUTO_CLOSE_SECONDS = 1800.0
+
+
+def _is_poll_expired(created_at_raw: str | None, ttl_seconds: float = POLL_AUTO_CLOSE_SECONDS) -> bool:
+    if not created_at_raw:
+        return False
+    try:
+        txt = str(created_at_raw).strip()
+        if txt.endswith("Z"):
+            txt = txt[:-1] + "+00:00"
+        dt = datetime.fromisoformat(txt)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return (now_utc() - dt).total_seconds() >= ttl_seconds
+    except (ValueError, TypeError):
+        return False
+
+
 class PollOptionButton(
     discord.ui.DynamicItem[discord.ui.Button],
     template=r"aetherbot_poll:vote:(?P<poll_id>\d+):(?P<option_idx>\d+)"
@@ -3853,8 +3871,27 @@ class PollOptionButton(
             p_row = db.execute("SELECT * FROM polls WHERE id = ?", (self.poll_id,)).fetchone()
             if not p_row:
                 return await interaction.response.send_message("Polling tidak ditemukan.", ephemeral=True)
-            if int(p_row["closed"]) == 1:
-                return await interaction.response.send_message("Polling ini sudah ditutup.", ephemeral=True)
+            expired_now = False
+            is_closed = int(p_row["closed"]) == 1
+            if not is_closed and _is_poll_expired(p_row["created_at"], POLL_AUTO_CLOSE_SECONDS):
+                db.execute("UPDATE polls SET closed = 1 WHERE id = ? AND closed = 0", (self.poll_id,))
+                is_closed = True
+                expired_now = True
+            if is_closed:
+                if interaction.message is not None:
+                    try:
+                        closed_view = discord.ui.View.from_message(interaction.message)
+                        for child in closed_view.children:
+                            child.disabled = True
+                        await interaction.message.edit(view=closed_view)
+                    except discord.HTTPException:
+                        pass
+                msg_txt = (
+                    "Polling ini sudah berakhir (lebih dari 30 menit)."
+                    if expired_now
+                    else "Polling ini sudah ditutup."
+                )
+                return await interaction.response.send_message(msg_txt, ephemeral=True)
 
             existing = db.execute(
                 "SELECT option_idx FROM poll_votes WHERE poll_id = ? AND user_id = ?",
@@ -3883,6 +3920,21 @@ class PollOptionButton(
         await interaction.response.edit_message(embed=embed)
 
 
+class PollView(discord.ui.View):
+    def __init__(self, poll_id: int, timeout: float = 1800):
+        super().__init__(timeout=timeout)
+        self.poll_id = poll_id
+        self.message: discord.Message | None = None
+
+    async def on_timeout(self):
+        try:
+            with get_db_immediate() as db:
+                db.execute("UPDATE polls SET closed = 1 WHERE id = ? AND closed = 0", (self.poll_id,))
+        except Exception:
+            pass
+        await disable_view_on_timeout(self)
+
+
 @bot.command(name="poll")
 async def poll_command(ctx, *, konten: str):
     """Buat voting cepat. Format: !poll Pertanyaan | Opsi 1 | Opsi 2 ..."""
@@ -3909,11 +3961,12 @@ async def poll_command(ctx, *, konten: str):
         p_row = dict(db.execute("SELECT * FROM polls WHERE id = ?", (pid,)).fetchone())
 
     embed = _build_poll_embed(p_row, {})
-    view = discord.ui.View(timeout=None)
+    view = PollView(pid, timeout=1800)
     for idx, opt in enumerate(options):
         view.add_item(PollOptionButton(pid, idx, opt))
 
     msg = await ctx.send(embed=embed, view=view)
+    view.message = msg
     with get_db_immediate() as db:
         db.execute("UPDATE polls SET message_id = ? WHERE id = ?", (str(msg.id), pid))
 
@@ -4960,8 +5013,28 @@ async def streak_cmd(ctx, partner: discord.Member = None):
         view = StreakRelationView(ctx.guild.id, ctx.author.id, partner.id, rel_label) if cnt >= 3 else None
         if card_file:
             emb.set_image(url="attachment://streak_card.gif")
-            return await ctx.send(embed=emb, file=card_file, view=view)
-        return await ctx.send(embed=emb, view=view)
+            sent = await ctx.send(embed=emb, file=card_file, view=view)
+        else:
+            sent = await ctx.send(embed=emb, view=view)
+        if last_comp != today:
+            try:
+                await sent.add_reaction("🔥")
+                with get_db_immediate() as db:
+                    db.execute(
+                        """CREATE TABLE IF NOT EXISTS streak_fire_messages (
+                            message_id TEXT PRIMARY KEY,
+                            guild_id TEXT NOT NULL,
+                            user1_id TEXT NOT NULL,
+                            user2_id TEXT NOT NULL
+                        )"""
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO streak_fire_messages (message_id, guild_id, user1_id, user2_id) VALUES (?, ?, ?, ?)",
+                        (str(sent.id), str(ctx.guild.id), str(ctx.author.id), str(partner.id)),
+                    )
+            except (discord.HTTPException, sqlite3.OperationalError):
+                pass
+        return sent
 
     view = StreakInviteView(ctx.guild.id, ctx.author.id, partner.id)
     emb = make_econ_embed(
@@ -4976,6 +5049,37 @@ async def streak_cmd(ctx, partner: discord.Member = None):
     )
     await ctx.send(content=partner.mention, embed=emb, view=view)
 
+
+
+
+
+@bot.listen("on_raw_reaction_add")
+async def _on_streak_fire_reaction(payload: discord.RawReactionActionEvent):
+    if payload.guild_id is None or (bot.user is not None and payload.user_id == bot.user.id):
+        return
+    if str(payload.emoji) != "🔥":
+        return
+    try:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT guild_id, user1_id, user2_id FROM streak_fire_messages WHERE message_id = ?",
+                (str(payload.message_id),),
+            ).fetchone()
+    except sqlite3.OperationalError:
+        return
+    if not row:
+        return
+    if payload.user_id not in (int(row["user1_id"]), int(row["user2_id"])):
+        return
+    guild = bot.get_guild(int(payload.guild_id))
+    if guild is None:
+        return
+    member = payload.member or guild.get_member(payload.user_id)
+    if member is not None and member.bot:
+        return
+    ch = guild.get_channel(int(payload.channel_id))
+    text_ch = ch if isinstance(ch, discord.TextChannel) else None
+    await record_pair_streak_activity(guild, payload.user_id, text_ch)
 
 
 @streak_cmd.command(name="profil", aliases=["profile", "card", "kartu"])

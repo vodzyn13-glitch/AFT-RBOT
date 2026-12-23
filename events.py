@@ -741,6 +741,69 @@ async def autodetect_error(ctx, error):
         )
 
 
+async def _send_welcome_or_goodbye(member: discord.Member, kind: str):
+    if member.bot or member.guild is None:
+        return
+    if is_server_blacklisted(member.guild.id) or is_guild_access_locked(member.guild.id, bot):
+        return
+    is_join = (kind == "welcome")
+    ch_col = "welcome_channel_id" if is_join else "goodbye_channel_id"
+    en_col = "welcome_enabled" if is_join else "goodbye_enabled"
+    msg_col = "welcome_message" if is_join else "goodbye_message"
+    default_tpl = "Selamat datang {mention} di {server}!" if is_join else "Sampai jumpa {username}!"
+    try:
+        with get_db() as db:
+            row = db.execute(
+                f"SELECT {ch_col}, {en_col}, {msg_col} FROM welcome_settings WHERE guild_id = ?",
+                (str(member.guild.id),),
+            ).fetchone()
+    except sqlite3.OperationalError:
+        return
+    if not row:
+        return
+    enabled = row[en_col]
+    if enabled is not None and int(enabled) == 0:
+        return
+    raw_cid = row[ch_col]
+    if not raw_cid:
+        return
+    try:
+        ch = member.guild.get_channel(int(raw_cid))
+    except (ValueError, TypeError):
+        return
+    if not isinstance(ch, discord.TextChannel):
+        return
+    me = member.guild.me
+    if me is not None:
+        perms = ch.permissions_for(me)
+        if not (perms.view_channel and perms.send_messages):
+            return
+    tpl = row[msg_col] or default_tpl
+    try:
+        text = tpl.format(
+            mention=member.mention,
+            username=member.display_name,
+            server=member.guild.name,
+            member_count=member.guild.member_count or 0,
+        )
+    except Exception:
+        text = default_tpl.format(mention=member.mention, username=member.display_name, server=member.guild.name)
+    try:
+        await ch.send(text)
+    except discord.HTTPException:
+        pass
+
+
+@bot.listen("on_member_join")
+async def on_member_join_welcome(member: discord.Member):
+    await _send_welcome_or_goodbye(member, "welcome")
+
+
+@bot.listen("on_member_remove")
+async def on_member_remove_goodbye(member: discord.Member):
+    await _send_welcome_or_goodbye(member, "goodbye")
+
+
 @bot.listen("on_member_join")
 async def on_member_join_intro_prompt(member: discord.Member):
     if member.bot or is_server_blacklisted(member.guild.id):

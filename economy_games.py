@@ -5353,9 +5353,66 @@ async def museum_command(ctx, member: discord.Member = None):
         view.add_item(MuseumLikeButton(target, likes_cnt))
 
     if card_file is not None:
-        await ctx.send(embed=embed, file=card_file, view=view)
+        sent = await ctx.send(embed=embed, file=card_file, view=view)
     else:
-        await ctx.send(embed=embed, view=view)
+        sent = await ctx.send(embed=embed, view=view)
+    try:
+        await sent.add_reaction("❤️")
+        with get_db_immediate() as db:
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS museum_like_messages (
+                    message_id TEXT PRIMARY KEY,
+                    target_user_id TEXT NOT NULL
+                )"""
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO museum_like_messages (message_id, target_user_id) VALUES (?, ?)",
+                (str(sent.id), str(target.id)),
+            )
+    except (discord.HTTPException, sqlite3.OperationalError):
+        pass
+
+
+
+
+@bot.listen("on_raw_reaction_add")
+async def _on_museum_love_reaction(payload: discord.RawReactionActionEvent):
+    if payload.guild_id is None or (bot.user is not None and payload.user_id == bot.user.id):
+        return
+    if str(payload.emoji) != "❤️":
+        return
+    try:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT target_user_id FROM museum_like_messages WHERE message_id = ?",
+                (str(payload.message_id),),
+            ).fetchone()
+    except sqlite3.OperationalError:
+        return
+    if not row:
+        return
+    target_uid = str(row["target_user_id"])
+    if str(payload.user_id) == target_uid:
+        return
+    guild = bot.get_guild(int(payload.guild_id))
+    if guild is None:
+        return
+    member = payload.member or guild.get_member(payload.user_id)
+    if member is not None and member.bot:
+        return
+    added, new_cnt = _add_museum_like(target_uid, str(payload.user_id))
+    if not added:
+        return
+    ch = guild.get_channel(int(payload.channel_id))
+    if isinstance(ch, discord.TextChannel):
+        try:
+            msg = await ch.fetch_message(int(payload.message_id))
+            if msg.embeds:
+                emb = msg.embeds[0].copy()
+                emb.set_footer(text=f"ΛΞTHERBØT • Museum Koleksi Ikan Pribadi • ❤️ {new_cnt} Apresiasi")
+                await msg.edit(embed=emb)
+        except discord.HTTPException:
+            pass
 
 
 @bot.command(name="topmuseum", aliases=["museumtop", "kurator"])
