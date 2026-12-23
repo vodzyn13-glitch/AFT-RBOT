@@ -1,0 +1,4 @@
+NotoSans-Bold.ttf
+License: SIL Open Font License 1.1 (OFL-1.1)
+Copyright: Google LLC / Noto Project Authors
+Purpose: Full Unicode glyph coverage for Λ (U+039B), Ξ (U+039E), Ø (U+00D8) in Donation Nexus PNG cards.
