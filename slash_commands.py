@@ -85,6 +85,30 @@ class _SlashContext:
         self.valid = command_obj is not None
         self.message = _SlashMessage(interaction, f"/{cmd_name}")
 
+    @property
+    def permissions(self) -> discord.Permissions:
+        if getattr(self.interaction, "permissions", None) is not None:
+            return self.interaction.permissions
+        if self.guild is not None and isinstance(self.author, discord.Member) and self.channel is not None:
+            try:
+                return self.channel.permissions_for(self.author)
+            except Exception:
+                pass
+        if isinstance(self.author, discord.Member):
+            return self.author.guild_permissions
+        return discord.Permissions.none()
+
+    @property
+    def bot_permissions(self) -> discord.Permissions:
+        if getattr(self.interaction, "app_permissions", None) is not None:
+            return self.interaction.app_permissions
+        if self.guild is not None and self.guild.me is not None and self.channel is not None:
+            try:
+                return self.channel.permissions_for(self.guild.me)
+            except Exception:
+                pass
+        return discord.Permissions.none()
+
     def typing(self):
         return _NoopTyping()
 
