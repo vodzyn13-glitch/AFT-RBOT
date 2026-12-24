@@ -9,6 +9,7 @@ Prinsip arsitektur:
 """
 
 from __future__ import annotations
+import re
 
 import asyncio
 import json
@@ -663,6 +664,10 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
                     target_cat = cat_obj or await _ensure_category(guild, cat_name, preferred_cat_id=resolved_cat_id)
                     panel_ch = await guild.create_text_channel(TV_PANEL_CHANNEL_NAME, category=target_cat, reason="ΛΞTHERBØT TempVoice Panel")
                 await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView(), image_path=TV_LEGEND_IMAGE_PATH, image_filename=TV_LEGEND_FILENAME)
+            elif role_key == "suggestion" and isinstance(existing_ch, discord.TextChannel):
+                await _ensure_persistent_panel(guild, "suggestion_panel", existing_ch, build_suggestion_panel_embed(), SuggestionPanelView())
+            elif role_key == "birthday" and isinstance(existing_ch, discord.TextChannel):
+                await _ensure_persistent_panel(guild, "birthday_panel", existing_ch, build_birthday_panel_embed(), BirthdayPanelView())
             else:
                 await _ensure_feature_starter_message(guild, role_key, existing_ch, is_new=False)
             return True, f"♻️ **{label}** sudah aktif di {existing_ch.mention} (terhubung via Channel ID)."
@@ -708,6 +713,10 @@ async def setup_feature(guild: discord.Guild, role_key: str) -> tuple[bool, str]
             if panel_ch is None:
                 panel_ch = await guild.create_text_channel(TV_PANEL_CHANNEL_NAME, category=cat, reason="ΛΞTHERBØT TempVoice Panel")
             await _ensure_persistent_panel(guild, "tempvoice_panel", panel_ch, build_tempvoice_panel_embed(), TempVoiceControlView(), image_path=TV_LEGEND_IMAGE_PATH, image_filename=TV_LEGEND_FILENAME)
+        elif role_key == "suggestion" and isinstance(new_ch, discord.TextChannel):
+            await _ensure_persistent_panel(guild, "suggestion_panel", new_ch, build_suggestion_panel_embed(), SuggestionPanelView())
+        elif role_key == "birthday" and isinstance(new_ch, discord.TextChannel):
+            await _ensure_persistent_panel(guild, "birthday_panel", new_ch, build_birthday_panel_embed(), BirthdayPanelView())
         else:
             await _ensure_feature_starter_message(guild, role_key, new_ch, is_new=True)
 
@@ -1157,9 +1166,178 @@ class BotControlPanelView(discord.ui.View):
         await interaction.response.edit_message(embed=build_control_panel_embed(interaction.guild), view=self)
 
 
+# =========================================
+# PERSISTENT PANELS: SUGGESTION & BIRTHDAY
+# =========================================
+
+def build_suggestion_panel_embed() -> discord.Embed:
+    return discord.Embed(
+        title="💡 KOTAK SARAN SERVER",
+        description=(
+            "Punya ide, masukan, atau laporan bug? Klik tombol di bawah untuk langsung mengisi **form saran** tanpa perlu mengetik command!\n\n"
+            "• Member lain tetap bisa **vote 👍 / 👎** langsung pada setiap saran.\n"
+            "• Command manual tetap tersedia: `/suggest` atau `!suggest`."
+        ),
+        color=ECON_COLOR_PRIMARY,
+        timestamp=now_utc(),
+    ).set_footer(text="ΛΞTHERBØT • Persistent Suggestion Panel")
+
+
+class SuggestionPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Kirim Saran",
+        emoji="💡",
+        style=discord.ButtonStyle.primary,
+        custom_id="aetherbot_suggest:panel:open",
+    )
+    async def open_suggest_modal(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            from community import SuggestionModal
+            await interaction.response.send_modal(SuggestionModal())
+        except Exception:
+            logger.exception("SuggestionPanelView modal error")
+            msg = "💡 Gunakan `/suggest` untuk membuka form saran."
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+
+
+def build_birthday_panel_embed() -> discord.Embed:
+    return discord.Embed(
+        title="🎂 KALENDER ULANG TAHUN",
+        description=(
+            "Simpan tanggal lahirmu supaya bot otomatis merayakan saat harinya tiba!\n"
+            "Klik tombol di bawah — **tidak perlu mengetik perintah manual**.\n\n"
+            "• **Atur Ulang Tahun** — isi form tanggal (`DD-MM`, contoh `15-08`).\n"
+            "• **Daftar Ultah** — lihat ulang tahun terdekat di server ini.\n"
+            "• **Hapus Data** — hapus tanggal ulang tahun milikmu sendiri."
+        ),
+        color=ECON_COLOR_ACCENT,
+        timestamp=now_utc(),
+    ).set_footer(text="ΛΞTHERBØT • Persistent Birthday Panel")
+
+
+class BirthdayInputModal(discord.ui.Modal, title="🎂 Atur Tanggal Ulang Tahun"):
+    tanggal_input = discord.ui.TextInput(
+        label="Tanggal Lahir (DD-MM)",
+        placeholder="Contoh: 15-08",
+        min_length=3,
+        max_length=5,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        clean = (self.tanggal_input.value or "").strip().replace("/", "-")
+        match = re.fullmatch(r"(\d{1,2})-(\d{1,2})", clean)
+        if not match:
+            return await interaction.response.send_message(
+                embed=make_econ_embed("❌ FORMAT SALAH", "Gunakan format `DD-MM`.\nContoh: `15-08`", ECON_COLOR_ERROR),
+                ephemeral=True,
+            )
+        day, month = int(match.group(1)), int(match.group(2))
+        try:
+            datetime(2024, month, day)  # 2024 kabisat agar 29-02 valid
+        except ValueError:
+            return await interaction.response.send_message(
+                embed=make_econ_embed("❌ TANGGAL TIDAK VALID", "Tanggal atau bulan tidak valid.", ECON_COLOR_ERROR),
+                ephemeral=True,
+            )
+        with get_db_immediate() as db:
+            db.execute(
+                """INSERT INTO birthdays (user_id, day, month, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    day = excluded.day,
+                    month = excluded.month,
+                    updated_at = excluded.updated_at""",
+                (str(interaction.user.id), day, month, now_utc().isoformat()),
+            )
+        await interaction.response.send_message(
+            embed=make_econ_embed(
+                "🎂 TANGGAL LAHIR DISIMPAN",
+                f"Ulang tahunmu disimpan pada **{day:02d} {MONTH_NAMES_ID[month]}**!",
+                color=ECON_COLOR_ACCENT,
+            ),
+            ephemeral=True,
+        )
+
+
+class BirthdayPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Atur Ulang Tahun",
+        emoji="🎂",
+        style=discord.ButtonStyle.success,
+        custom_id="aetherbot_birthday:panel:set",
+        row=0,
+    )
+    async def set_birthday_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(BirthdayInputModal())
+
+    @discord.ui.button(
+        label="Daftar Ultah",
+        emoji="📅",
+        style=discord.ButtonStyle.primary,
+        custom_id="aetherbot_birthday:panel:list",
+        row=0,
+    )
+    async def list_birthday_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild = interaction.guild
+        with get_db() as db:
+            rows = db.execute(
+                "SELECT user_id, day, month FROM birthdays ORDER BY month ASC, day ASC"
+            ).fetchall()
+        entries = []
+        for r in rows:
+            uid = int(r["user_id"])
+            if guild is not None:
+                m = guild.get_member(uid)
+                if m is None:
+                    continue
+                name = discord.utils.escape_markdown(m.display_name)
+            else:
+                if uid != interaction.user.id:
+                    continue
+                name = discord.utils.escape_markdown(interaction.user.display_name)
+            entries.append(f"• **{r['day']:02d} {MONTH_NAMES_ID[int(r['month'])]}** — {name}")
+        desc = "\n".join(entries[:20]) if entries else "Belum ada member yang menyimpan tanggal ulang tahun."
+        await interaction.response.send_message(
+            embed=make_econ_embed("📅 DAFTAR ULANG TAHUN", desc, color=ECON_COLOR_PRIMARY),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="Hapus Data",
+        emoji="🗑️",
+        style=discord.ButtonStyle.danger,
+        custom_id="aetherbot_birthday:panel:remove",
+        row=0,
+    )
+    async def remove_birthday_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        with get_db_immediate() as db:
+            cur = db.execute("DELETE FROM birthdays WHERE user_id = ?", (str(interaction.user.id),))
+        if cur.rowcount == 0:
+            return await interaction.response.send_message(
+                embed=make_econ_embed("ℹ️ TIDAK ADA DATA", "Kamu belum menyimpan tanggal ulang tahun.", ECON_COLOR_DARK),
+                ephemeral=True,
+            )
+        await interaction.response.send_message(
+            embed=make_econ_embed("✅ DATA DIHAPUS", "Tanggal ulang tahunmu telah dihapus.", color=ECON_COLOR_ACCENT),
+            ephemeral=True,
+        )
+
+
 def register_smart_setup_views(bot_instance: commands.Bot):
     bot_instance.add_view(BotControlPanelView())
     bot_instance.add_view(TempVoiceControlView())
+    bot_instance.add_view(SuggestionPanelView())
+    bot_instance.add_view(BirthdayPanelView())
 
 
 # =========================================
@@ -1192,7 +1370,7 @@ async def serverconfig_group(ctx):
     """Tampilkan status & panel Smart Server Setup (Admin)."""
     if ctx.guild is None:
         return await ctx.send("Hanya tersedia di server.")
-    await ctx.send(embed=build_control_panel_embed(ctx.guild))
+    await ctx.send(embed=build_control_panel_embed(ctx.guild), view=BotControlPanelView())
 
 
 @serverconfig_group.command(name="status")
@@ -1201,7 +1379,7 @@ async def serverconfig_status(ctx):
     """Lihat status konfigurasi seluruh channel fitur."""
     if ctx.guild is None:
         return await ctx.send("Hanya tersedia di server.")
-    await ctx.send(embed=build_control_panel_embed(ctx.guild))
+    await ctx.send(embed=build_control_panel_embed(ctx.guild), view=BotControlPanelView())
 
 
 @serverconfig_group.command(name="setup")

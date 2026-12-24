@@ -14,6 +14,8 @@ from core import (
     spawn_bg_task,
     bot,
     OWNER_USER_ID,
+    is_developer_id,
+    is_owner_id,
     HELP_SLIDE_CATEGORIES,
     build_help_category_embed,
     HelpCategoryView,
@@ -161,7 +163,7 @@ async def _run_prefix_command(
     ephemeral_defer: bool = False,
     **kwargs,
 ):
-    if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+    if is_maintenance_mode() and not is_developer_id(interaction.user.id):
         if not interaction.response.is_done():
             return await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
         return
@@ -218,7 +220,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
     tree._aetherbot_slash_registered = True
 
     async def _global_slash_interaction_check(interaction: discord.Interaction) -> bool:
-        if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+        if is_maintenance_mode() and not is_developer_id(interaction.user.id):
             try:
                 if not interaction.response.is_done():
                     await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
@@ -265,7 +267,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
             except discord.HTTPException:
                 pass
             return False
-        if interaction.guild_id and is_guild_access_locked(interaction.guild_id, bot_instance) and interaction.user.id != int(OWNER_USER_ID):
+        if interaction.guild_id and is_guild_access_locked(interaction.guild_id, bot_instance) and not is_developer_id(interaction.user.id):
             try:
                 if not interaction.response.is_done():
                     await interaction.response.send_message(
@@ -276,7 +278,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
             except discord.HTTPException:
                 pass
             return False
-        if interaction.guild_id and not is_full_feature_enabled(interaction.guild_id) and interaction.user.id != int(OWNER_USER_ID):
+        if interaction.guild_id and not is_full_feature_enabled(interaction.guild_id) and not is_developer_id(interaction.user.id):
             cmd = interaction.command
             root_name = (cmd.root_parent.name if getattr(cmd, "root_parent", None) else getattr(cmd, "name", "")).casefold()
             if root_name and root_name not in STANDARD_ALLOWED_COMMANDS:
@@ -298,12 +300,12 @@ def setup_slash_commands(bot_instance: commands.Bot):
     @tree.command(name="help", description="Buka menu bantuan interaktif ΛΞTHERBØT")
     @app_commands.describe(command="Nama command spesifik yang ingin dilihat (opsional)")
     async def slash_help(interaction: discord.Interaction, command: str | None = None):
-        if is_maintenance_mode() and interaction.user.id != int(OWNER_USER_ID):
+        if is_maintenance_mode() and not is_developer_id(interaction.user.id):
             return await interaction.response.send_message(embed=make_maintenance_embed(), ephemeral=True)
         if interaction.guild_id and is_server_blacklisted(interaction.guild_id):
             info = get_server_blacklist_info(interaction.guild_id)
             return await interaction.response.send_message(embed=make_blacklist_warning_embed(info), ephemeral=True)
-        if interaction.guild_id and is_guild_access_locked(interaction.guild_id, bot_instance) and interaction.user.id != int(OWNER_USER_ID):
+        if interaction.guild_id and is_guild_access_locked(interaction.guild_id, bot_instance) and not is_developer_id(interaction.user.id):
             return await interaction.response.send_message(
                 embed=make_locked_server_embed(interaction.guild_id),
                 view=make_request_access_view(interaction.guild_id),
@@ -852,35 +854,9 @@ def setup_slash_commands(bot_instance: commands.Bot):
     async def slash_greroll(interaction: discord.Interaction, giveaway_id: str):
         await _run_prefix_command(interaction, "greroll", giveaway_id)
 
-    @tree.command(name="autodetect", description="[Dev] Atur auto-moderasi kata toxic")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.choices(mode=[
-        app_commands.Choice(name="Status", value="status"),
-        app_commands.Choice(name="ON", value="on"),
-        app_commands.Choice(name="OFF", value="off"),
-    ])
-    async def slash_autodetect(interaction: discord.Interaction, mode: str = "status"):
-        await _run_prefix_command(interaction, "autodetect", mode or "status")
-
-    @tree.command(name="modstats", description="[Dev] Lihat statistik moderasi server")
-    @app_commands.default_permissions(administrator=True)
-    async def slash_modstats(interaction: discord.Interaction):
-        await _run_prefix_command(interaction, "modstats")
-
-    @tree.command(name="strikes", description="[Dev] Lihat jumlah strike toxic member")
-    @app_commands.default_permissions(administrator=True)
-    async def slash_strikes(interaction: discord.Interaction, member: discord.Member):
-        await _run_prefix_command(interaction, "strikes", member)
-
-    @tree.command(name="modhistory", description="[Dev] Lihat riwayat log moderasi")
-    @app_commands.default_permissions(administrator=True)
-    async def slash_modhistory(interaction: discord.Interaction, member: discord.Member):
-        await _run_prefix_command(interaction, "modhistory", member)
-
-    @tree.command(name="resetstrike", description="[Dev] Reset strike toxic member")
-    @app_commands.default_permissions(administrator=True)
-    async def slash_resetstrike(interaction: discord.Interaction, member: discord.Member):
-        await _run_prefix_command(interaction, "resetstrike", member)
+    # Developer-only moderation commands (autodetect, modstats, strikes, modhistory, resetstrike)
+    # sengaja TIDAK didaftarkan sebagai global Slash Command (V2.4.1 privacy hardening).
+    # Akses terpusat hanya via Developer Private Control: !mod <subcommand> (atau alias prefix hidden).
 
     @tree.command(name="buildserver", description="[Admin] Bangun struktur channel/role server otomatis")
     @app_commands.default_permissions(administrator=True)
@@ -1128,7 +1104,7 @@ def setup_slash_commands(bot_instance: commands.Bot):
                 "❌ Perintah ini hanya bisa digunakan di dalam server.", ephemeral=True
             )
         perms = interaction.permissions
-        is_owner = interaction.user.id == int(OWNER_USER_ID)
+        is_owner = is_owner_id(interaction.user.id)
         if not (is_owner or perms.administrator or perms.manage_guild):
             return await interaction.response.send_message(
                 "⛔ Kamu butuh izin **Manage Server** atau **Administrator** untuk menggunakan `/announce`.",

@@ -552,7 +552,20 @@ async def _build_leaderboard_payload(
     tab: str = "voice",
     scope: str = "server",
 ) -> tuple[discord.Embed, discord.File | None]:
-    """Bangun embed + file GIF Podium 3D untuk tab Voice, AETH Cash, RPG, dan Couple."""
+    """Bangun embed + file GIF Podium 3D untuk tab Voice, AETH Cash, Couple, Clan, Museum, Streak, dan Donasi."""
+    if tab == "donation":
+        try:
+            from donation.discord_ui import _build_dashboard_embed
+            return _build_dashboard_embed(guild, tab="leaderboard"), None
+        except Exception:
+            logger.exception("Leaderboard donation tab error")
+            em = discord.Embed(
+                title="💖 TOP DONATUR • DONATION NEXUS",
+                description="Leaderboard donasi sementara tidak tersedia. Gunakan `/donation` untuk mengecek langsung.",
+                color=ECON_COLOR_ACCENT,
+                timestamp=now_utc(),
+            )
+            return em, None
     from streak_emojis import build_universal_podium_file, _compact_num
     dev_uid = int(OWNER_USER_ID)
     embed = _build_leaderboard_embed(guild, author, tab, "server")
@@ -846,6 +859,7 @@ class LeaderboardView(discord.ui.View):
             ("clan", "Clan", "🛡️", 1),
             ("museum", "Museum", "🏛️", 1),
             ("streak", "Streak", "🔥", 1),
+            ("donation", "Donasi", "💖", 1),
         ]
         for key, label, emoji, r_idx in tabs:
             self.add_item(LeaderboardTabButton(key, label, emoji, active_tab, active_scope, guild, row=r_idx))

@@ -32,6 +32,12 @@ LEVEL_MINUTES = int(os.getenv("LEVEL_MINUTES", "60"))
 
 OWNER_USER_ID = "1512009377677050019"
 OWNER_USERNAME = "vodzyn"
+OWNER_USER_ID_INT = int(OWNER_USER_ID)
+_DEV_IDS_ENV = os.getenv("DEVELOPER_USER_IDS", "").strip()
+DEVELOPER_USER_IDS: frozenset[int] = frozenset(
+    {OWNER_USER_ID_INT}
+    | {int(tok.strip()) for tok in _DEV_IDS_ENV.split(",") if tok.strip().isdigit()}
+)
 
 if not TOKEN:
     raise RuntimeError("DISCORD_TOKEN belum diatur!")
@@ -1284,9 +1290,29 @@ def list_voice_log_roles(guild_id: int) -> list:
         ).fetchall()
 
 
+def is_owner_id(user_id) -> bool:
+    try:
+        return int(user_id) == OWNER_USER_ID_INT
+    except (TypeError, ValueError):
+        return False
+
+
+def is_developer_id(user_id) -> bool:
+    try:
+        return int(user_id) in DEVELOPER_USER_IDS
+    except (TypeError, ValueError):
+        return False
+
+
+def is_owner():
+    async def predicate(ctx):
+        return is_owner_id(getattr(ctx.author, "id", None))
+    return commands.check(predicate)
+
+
 def is_developer():
     async def predicate(ctx):
-        return ctx.author.id == int(OWNER_USER_ID)
+        return is_developer_id(getattr(ctx.author, "id", None))
     return commands.check(predicate)
 
 
@@ -1294,7 +1320,10 @@ def is_admin_or_owner():
     async def predicate(ctx):
         if ctx.guild is None:
             return False
-        return ctx.author.guild_permissions.administrator or ctx.author.id == int(OWNER_USER_ID)
+        if is_owner_id(getattr(ctx.author, "id", None)):
+            return True
+        perms = getattr(ctx.author, "guild_permissions", None)
+        return bool(perms and perms.administrator)
     return commands.check(predicate)
 
 
@@ -7091,11 +7120,11 @@ HELP_CATEGORIES = [
     ]),
     ("server_community", "🌐 Server & Community", "Sambutan, voice sementara, polling, AFK, dan saran.", [
         "welcome", "goodbye", "intro", "tempvoice", "rolepanel", "afk", "birthday",
-        "poll", "pollclose", "suggest", "serverstats", "status"
+        "poll", "pollclose", "suggest", "donation", "serverstats", "status"
     ]),
     ("admin_mod", "🛡️ Admin & Moderation", "Pengaturan server, moderasi, audit, dan channel event.", [
-        "buildserver", "stylechannels", "announceupdate", "updatechannel", "ticketadmin",
-        "suggestadmin", "setprefix", "audit", "voicerole", "setbosschannel", "settradechannel"
+        "server", "serverconfig", "announce", "buildserver", "stylechannels", "announceupdate", "updatechannel", "ticketadmin",
+        "suggestadmin", "donationadmin", "setprefix", "audit", "voicerole", "setbosschannel", "settradechannel"
     ]),
     ("ticket_giveaway", "🎁 Ticket & Giveaway", "Sistem tiket bantuan dan giveaway server.", [
         "ticket", "gstart", "gend", "greroll", "glist"
@@ -7140,6 +7169,10 @@ _HELP_CMD_EMOJI: dict[str, str] = {
 _HELP_SLASH_ONLY_DESC: dict[str, str] = {
     "welcome": "Atur pesan selamat datang member baru.",
     "goodbye": "Atur pesan perpisahan member keluar.",
+    "donation": "Dashboard Donation Nexus, leaderboard top donatur, & riwayat donasi.",
+    "donationadmin": "[Admin/Owner] Kelola channel, URL support, provider, & antrean Donation Nexus.",
+    "announce": "[Admin] Buat pengumuman dengan form modern (pilih channel, gambar, & tombol link).",
+    "serverconfig": "[Admin] Setup, cek status, perbaiki, atau reset konfigurasi channel server.",
 }
 
 
@@ -7244,7 +7277,7 @@ def build_help_category_embed(bot_instance: commands.Bot, category_key: str, pag
             name="QUICK ACCESS",
             value=(
                 "💰 `!daily`  •  💼 `!work`  •  🎣 `!fish`\n"
-                "🛍️ `!shop`  •  👤 `!profile`"
+                "🛍️ `!shop`  •  👤 `!profile`  •  💖 `/donation`"
             ),
             inline=False,
         )
@@ -7975,12 +8008,34 @@ class DashboardHelpButton(discord.ui.Button):
             pass
 
 
+class DashboardDonateButton(discord.ui.Button):
+    def __init__(self, row: int = 1):
+        super().__init__(label="💖 Donasi", style=discord.ButtonStyle.success, row=row)
+
+    async def callback(self, interaction: discord.Interaction):
+        try:
+            from donation.discord_ui import (
+                _build_dashboard_embed,
+                _resolve_guild_support_url,
+                DonationDashboardView,
+            )
+            embed = _build_dashboard_embed(interaction.guild, tab="overview")
+            view = DonationDashboardView(_resolve_guild_support_url(interaction.guild))
+            await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        except Exception:
+            logger.exception("DashboardDonateButton error")
+            if interaction.response.is_done():
+                await interaction.followup.send("💖 Gunakan `/donation` untuk membuka Donation Nexus.", ephemeral=True)
+            else:
+                await interaction.response.send_message("💖 Gunakan `/donation` untuk membuka Donation Nexus.", ephemeral=True)
+
+
 class DashboardDevButton(discord.ui.Button):
     def __init__(self, row: int = 1):
         super().__init__(label="⌘ Panel Developer", style=discord.ButtonStyle.primary, row=row)
 
     async def callback(self, interaction: discord.Interaction):
-        if int(interaction.user.id) != int(OWNER_USER_ID):
+        if not is_developer_id(interaction.user.id):
             return await interaction.response.send_message("🔒 Akses ditolak. Khusus Developer ΛΞTHERBØT.", ephemeral=True)
         from admin import DevConsoleView
         gid = interaction.guild.id if interaction.guild else None
@@ -8008,7 +8063,8 @@ class DashboardView(discord.ui.View):
         self.add_item(DashboardActionButton("🏆 Leaderboard", "leaderboard", discord.ButtonStyle.secondary, row=0))
         self.add_item(DashboardSearchButton(row=1))
         self.add_item(DashboardHelpButton(row=1))
-        if orig_ctx.author.id == int(OWNER_USER_ID) and orig_ctx.guild is None:
+        self.add_item(DashboardDonateButton(row=1))
+        if is_developer_id(orig_ctx.author.id) and orig_ctx.guild is None:
             self.add_item(DashboardDevButton(row=1))
 
 

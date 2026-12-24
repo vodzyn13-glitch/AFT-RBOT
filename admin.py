@@ -1,5 +1,30 @@
 from core import *
 
+
+# =========================================
+# CENTRALIZED AUTHORIZATION GUARD (DEV / OWNER)
+# =========================================
+
+async def _ensure_dev_interaction(interaction: discord.Interaction, owner_only: bool = False) -> bool:
+    """Re-verify numeric Owner/Developer ID on every interactive View/Modal callback."""
+    uid = getattr(getattr(interaction, "user", None), "id", None)
+    ok = is_owner_id(uid) if owner_only else is_developer_id(uid)
+    if not ok:
+        msg = (
+            "🔒 Akses ditolak. Fitur ini khusus Owner ΛΞTHERBØT."
+            if owner_only
+            else "🔒 Akses ditolak. Fitur ini khusus Developer ΛΞTHERBØT."
+        )
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+        except Exception:
+            pass
+        return False
+    return True
+
 # =========================================
 # ADMIN ECONOMY COMMANDS
 # =========================================
@@ -12,13 +37,42 @@ async def econadmin(ctx):
         "🔐 ECONOMY ADMIN CONSOLE",
         (
             "Perintah manajemen saldo AETH Cash (khusus Developer):\n\n"
-            "`!econadmin addmoney @user <jumlah>`\n"
-            "`!econadmin removemoney @user <jumlah>`\n"
-            "`!econadmin setbalance @user <jumlah>`"
+            "`!econadmin panel` — tampilkan panel ini\n"
+            "`!econadmin add @user <jumlah>` (alias: `addmoney`)\n"
+            "`!econadmin remove @user <jumlah>` (alias: `removemoney`)\n"
+            "`!econadmin set @user <jumlah>` (alias: `setbalance`)"
         ),
         color=ECON_COLOR_DARK
     )
     await ctx.send(embed=embed)
+
+
+@econadmin.command(name="panel", hidden=True)
+@is_developer()
+async def econadmin_panel(ctx):
+    """Panel admin ekonomi AETH Cash (terpusat)."""
+    return await econadmin.callback(ctx)
+
+
+@econadmin.command(name="add", hidden=True)
+@is_developer()
+async def econadmin_add(ctx, member: discord.Member, jumlah: str):
+    """Alias terpusat untuk !econadmin addmoney."""
+    return await econadmin_addmoney.callback(ctx, member, jumlah)
+
+
+@econadmin.command(name="remove", hidden=True)
+@is_developer()
+async def econadmin_remove(ctx, member: discord.Member, jumlah: str):
+    """Alias terpusat untuk !econadmin removemoney."""
+    return await econadmin_removemoney.callback(ctx, member, jumlah)
+
+
+@econadmin.command(name="set", hidden=True)
+@is_developer()
+async def econadmin_set(ctx, member: discord.Member, jumlah: str):
+    """Alias terpusat untuk !econadmin setbalance."""
+    return await econadmin_setbalance.callback(ctx, member, jumlah)
 
 
 @econadmin.command(name="addmoney", hidden=True)
@@ -538,6 +592,9 @@ class DevServerInspectView(discord.ui.View):
         super().__init__(timeout=180)
         self.guild_id = guild_id
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
+
     @discord.ui.button(label="🔗 Buat Invite Darurat (1 Jam)", style=discord.ButtonStyle.primary, row=0)
     async def make_invite(self, interaction: discord.Interaction, button: discord.ui.Button):
         if int(interaction.user.id) != int(OWNER_USER_ID):
@@ -659,6 +716,9 @@ class DevLeaveConfirmView(discord.ui.View):
         self.guild_id = guild_id
         self.guild_name = guild_name
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
+
     @discord.ui.button(label="✅ Ya, Keluar dari Server", style=discord.ButtonStyle.danger, row=0)
     async def confirm_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
         if int(interaction.user.id) != int(OWNER_USER_ID):
@@ -705,6 +765,9 @@ class DevUserQuickFixView(discord.ui.View):
     def __init__(self, target_user_id: int):
         super().__init__(timeout=180)
         self.target_user_id = int(target_user_id)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
 
     @discord.ui.button(label="🎣 Reset CD Fish", style=discord.ButtonStyle.secondary, row=0)
     async def reset_fish_cd(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -763,6 +826,9 @@ class DevServerListView(discord.ui.View):
         next_btn = discord.ui.Button(label="▶️ Next", style=discord.ButtonStyle.secondary, disabled=(self.page >= total_pages - 1), row=0)
         next_btn.callback = self._on_next
         self.add_item(next_btn)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
 
     async def _on_prev(self, interaction: discord.Interaction):
         if int(interaction.user.id) != int(OWNER_USER_ID):
@@ -1030,6 +1096,9 @@ class DevConsoleView(discord.ui.View):
             btn_lookup.callback = self._on_user_lookup
             self.add_item(btn_lookup)
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
+
     async def _on_server_list(self, interaction: discord.Interaction):
         if int(interaction.user.id) != int(OWNER_USER_ID):
             return await interaction.response.send_message("🔒 Akses ditolak.", ephemeral=True)
@@ -1253,12 +1322,20 @@ class DevConsoleView(discord.ui.View):
         )
 
 
-@bot.command(name="dev", aliases=["developer"], hidden=True)
+@bot.group(name="dev", aliases=["developer"], invoke_without_command=True, hidden=True)
 @is_developer()
 async def developer_console(ctx):
-    """[Owner] Panel kontrol Developer interaktif (berfungsi di DM & Server, khusus Owner)."""
+    """[Developer Private] Panel kontrol Developer terpusat."""
     view = DevConsoleView(ctx.guild.id if ctx.guild else None)
-    await ctx.send(embed=view.build_embed(), view=view)
+    embed = view.build_embed()
+    if ctx.guild is not None:
+        try:
+            await ctx.author.send(embed=embed, view=view)
+            await ctx.send("📩 Panel Developer dikirim ke DM kamu.", delete_after=8)
+            return
+        except discord.Forbidden:
+            return await ctx.send("🔒 DM tertutup. Jalankan `!dev` langsung di DM bot untuk menjaga privasi.", delete_after=10)
+    await ctx.send(embed=embed, view=view)
 
 
 @bot.command(name="settime", hidden=True)
@@ -2257,6 +2334,9 @@ class RemoteConfirmLeaveView(discord.ui.View):
         super().__init__(timeout=45)
         self.guild = guild
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
+
     @discord.ui.button(label="✅ Ya, Keluarkan ΛΞTHERBØT", style=discord.ButtonStyle.danger)
     async def confirm_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != int(OWNER_USER_ID):
@@ -2389,6 +2469,9 @@ class RemoteBotControlView(discord.ui.View):
         )
         embed.set_footer(text="Pilih nama lewat dropdown di bawah, lalu tekan Kick Terpilih")
         return embed
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
 
     async def _on_prev(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
@@ -2523,6 +2606,9 @@ class RemoteServerSelectView(discord.ui.View):
         super().__init__(timeout=120)
         self.add_item(RemoteServerSelect(guilds))
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
+
 
 def _execute_leaderboard_reset(category: str) -> str:
     with get_db_immediate() as db:
@@ -2562,10 +2648,15 @@ class ResetLeaderboardConfirmView(discord.ui.View):
         self.category = category
         self.label = label
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=True)
+
+
+
     @discord.ui.button(label="✅ Ya, Reset Permanen", style=discord.ButtonStyle.danger)
     async def confirm_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.author_id:
-            return await interaction.response.send_message("🔒 Hanya Developer yang bisa menekan tombol ini.", ephemeral=True)
+        if not is_owner_id(interaction.user.id) or interaction.user.id != self.author_id:
+            return await interaction.response.send_message("🔒 Hanya Owner ΛΞTHERBØT yang bisa menekan tombol ini.", ephemeral=True)
         summary = _execute_leaderboard_reset(self.category)
         for child in self.children:
             child.disabled = True
@@ -2578,8 +2669,8 @@ class ResetLeaderboardConfirmView(discord.ui.View):
 
     @discord.ui.button(label="❌ Batal", style=discord.ButtonStyle.secondary)
     async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.author_id:
-            return await interaction.response.send_message("🔒 Hanya Developer yang bisa menekan tombol ini.", ephemeral=True)
+        if not is_owner_id(interaction.user.id) or interaction.user.id != self.author_id:
+            return await interaction.response.send_message("🔒 Hanya Owner ΛΞTHERBØT yang bisa menekan tombol ini.", ephemeral=True)
         for child in self.children:
             child.disabled = True
         await interaction.response.edit_message(
@@ -2596,8 +2687,8 @@ class ResetLeaderboardMenuButton(discord.ui.Button):
         self.cat_label = label
 
     async def callback(self, interaction: discord.Interaction):
-        if interaction.user.id != self.author_id:
-            return await interaction.response.send_message("🔒 Khusus Developer ΛΞTHERBØT.", ephemeral=True)
+        if not is_owner_id(interaction.user.id) or interaction.user.id != self.author_id:
+            return await interaction.response.send_message("🔒 Khusus Owner ΛΞTHERBØT.", ephemeral=True)
         embed = make_econ_embed(
             f"⚠️ KONFIRMASI RESET • {self.cat_label.upper()}",
             f"Yakin ingin menghapus permanen data **{self.cat_label}**?\nTindakan ini tidak dapat dibatalkan!",
@@ -2617,9 +2708,12 @@ class ResetLeaderboardMenuView(discord.ui.View):
         self.add_item(ResetLeaderboardMenuButton(author_id, "couple", "Couple", "💑", discord.ButtonStyle.secondary, row=0))
         self.add_item(ResetLeaderboardMenuButton(author_id, "all", "Reset Semua Leaderboard", "🔥", discord.ButtonStyle.danger, row=1))
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=True)
+
 
 @bot.command(name="resetleaderboard", aliases=["resetlb", "clearlb"], hidden=True)
-@is_developer()
+@is_owner()
 async def reset_leaderboard_command(ctx):
     """[Developer] Reset data leaderboard (Voice, AETH Cash, Couple, atau Semua)."""
     embed = make_econ_embed(
@@ -2730,6 +2824,9 @@ class DevSettingsServerSelect(discord.ui.Select):
             options=options,
             row=0,
         )
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=True)
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user.id != int(OWNER_USER_ID):
@@ -2869,6 +2966,9 @@ class DevSettingsView(discord.ui.View):
         embed = make_econ_embed("⚙️ DEVELOPER SETTINGS • REMOTE SERVER", desc, ECON_COLOR_ACCENT)
         embed.set_footer(text="ΛΞTHERBØT • Khusus Developer (DM & Server Ready)")
         return embed
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await _ensure_dev_interaction(interaction, owner_only=False)
 
     async def _check_owner(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != int(OWNER_USER_ID):
@@ -4355,6 +4455,8 @@ class _DevSpawnFishQtyModal(discord.ui.Modal, title="Atur Jumlah Spawn Ikan"):
         self.qty_input.default = str(parent_view.qty)
 
     async def on_submit(self, interaction: discord.Interaction):
+        if not await _ensure_dev_interaction(interaction):
+            return
         raw = (self.qty_input.value or "").strip()
         if not raw.isdigit():
             return await interaction.response.send_message(
@@ -4602,19 +4704,16 @@ async def spawnfish_command(ctx, *, raw_args: str = ""):
 
 
 
-@bot.command(name="guardstatus", aliases=["aetherguard", "ramguard", "resmon"])
+@bot.command(name="guardstatus", aliases=["aetherguard", "ramguard", "resmon"], hidden=True)
+@is_developer()
 async def guardstatus_command(ctx):
-    """[ADMIN/DEV] Monitoring ringan ΛΞTHERBØT AETHER GUARD (RAM, CPU, queue, cache, tasks)."""
-    is_dev = int(ctx.author.id) == int(OWNER_USER_ID)
-    is_adm = bool(getattr(ctx.author, "guild_permissions", None) and ctx.author.guild_permissions.administrator)
-    if not (is_dev or is_adm):
-        return await ctx.send("❌ Perintah ini khusus Developer / Administrator server.")
-
+    """[Developer Private] Monitoring ringan ΛΞTHERBØT AETHER GUARD (RAM, CPU, queue, cache, tasks)."""
     try:
         from aether_guard import get_resource_snapshot
         snap = get_resource_snapshot()
     except Exception as exc:
-        return await ctx.send(f"❌ AETHER GUARD tidak tersedia: `{type(exc).__name__}: {exc}`")
+        logger.exception("guardstatus error: %s", exc)
+        return await ctx.send("❌ AETHER GUARD tidak tersedia saat ini.")
 
     status = snap["status"]
     if status == "CRITICAL":
@@ -4687,3 +4786,317 @@ async def guardstatus_command(ctx):
     )
     embed.set_footer(text="ΛΞTHERBØT AETHER GUARD • Adaptive Resource Protection System")
     await ctx.send(embed=embed)
+
+
+# =========================================
+# CONSOLIDATED COMMAND ARCHITECTURE (V2.4)
+# =========================================
+
+# --- A. DEVELOPER CONTROL (!dev <subcommand>, PRIVATE ONLY) ---
+
+@developer_console.command(name="system", hidden=True)
+@is_developer()
+async def dev_system_sub(ctx, action: str = None, arg1: str = None, arg2: str = None):
+    """[Developer] Subcommand terpusat untuk maintenance & fullfeature."""
+    act = (action or "").casefold()
+    if act in ("maintenance", "maint"):
+        return await toggle_maintenance_cmd.callback(ctx, arg1)
+    if act in ("fullfeature", "modefitur", "standardmode", "feature"):
+        return await fullfeature_cmd.callback(ctx, arg1, arg2)
+    embed = make_econ_embed(
+        "🛠️ DEV SYSTEM",
+        (
+            "`!dev system maintenance [on|off]`\n"
+            "`!dev system fullfeature [on|off|status] [guild_id]`\n"
+            "Alias lama: `!maintenance`, `!fullfeature`"
+        ),
+        color=ECON_COLOR_DARK,
+    )
+    await ctx.send(embed=embed)
+
+
+@developer_console.command(name="settings", hidden=True)
+@is_developer()
+async def dev_settings_sub(ctx, target: str = None, mode: str = "status"):
+    """[Developer] Subcommand terpusat untuk devsettings & devprivacy."""
+    act = (target or "").casefold()
+    if act in ("privacy", "devprivacy"):
+        return await devprivacy_command.callback(ctx, mode)
+    return await dev_settings_command.callback(ctx, target)
+
+
+@developer_console.command(name="diagnostics", aliases=["diag"], hidden=True)
+@is_developer()
+async def dev_diagnostics_sub(ctx, target: str = "status"):
+    """[Developer] Subcommand terpusat untuk guardstatus & devcheck (eksternal)."""
+    act = (target or "status").casefold()
+    if act in ("check", "devcheck"):
+        ext_cmd = bot.get_command("devcheck")
+        if ext_cmd is None:
+            return await ctx.send("ℹ️ Modul eksternal `dev_diagnostics.py` (`!devcheck`) tidak dimuat pada instance ini.")
+        return await ext_cmd.callback(ctx)
+    if act in ("guard", "guardstatus", "ram", "resmon", "status"):
+        return await guardstatus_command.callback(ctx)
+    return await ctx.send(
+        "Gunakan: `!dev diagnostics status` | `!dev diagnostics guard` | `!dev diagnostics check`"
+    )
+
+
+@developer_console.command(name="voice", hidden=True)
+@is_developer()
+async def dev_voice_sub(ctx, action: str = None, arg1: str = None, arg2: str = None):
+    """[Developer] Subcommand terpusat untuk settime, addtime, dan setlevel."""
+    act = (action or "").casefold()
+    if act in ("settime", "set"):
+        if arg1 is None:
+            return await ctx.send("Gunakan: `!dev voice settime <jam>`")
+        return await settime.callback(ctx, float(arg1))
+    if act in ("addtime", "add"):
+        if arg1 is None:
+            return await ctx.send("Gunakan: `!dev voice addtime <jam>`")
+        return await addtime.callback(ctx, float(arg1))
+    if act in ("setlevel", "level"):
+        if arg1 is None:
+            return await ctx.send("Gunakan: `!dev voice setlevel [@user] <level>`")
+        lvl_arg = int(arg2) if (arg2 is not None and arg2.isdigit()) else None
+        return await setlevel.callback(ctx, arg1, lvl_arg)
+    await ctx.send(
+        "Gunakan:\n"
+        "`!dev voice settime <jam>`\n"
+        "`!dev voice addtime <jam>`\n"
+        "`!dev voice setlevel [@user] <level>`"
+    )
+
+
+@developer_console.command(name="fish", hidden=True)
+@is_developer()
+async def dev_fish_sub(ctx, *, raw_args: str = ""):
+    """[Developer] Subcommand terpusat untuk spawnfish."""
+    return await spawnfish_command.callback(ctx, raw_args=raw_args)
+
+
+@developer_console.command(name="updates", aliases=["update"], hidden=True)
+@is_developer()
+async def dev_updates_sub(ctx, action: str = "status", *, arg: str = ""):
+    """[Developer] Subcommand terpusat untuk updatechannel & announceupdate."""
+    act = (action or "status").casefold()
+    if act in ("status", "channel", "updatechannel"):
+        return await updatechannel.callback(ctx)
+    if act == "set":
+        ch = ctx.message.channel_mentions[0] if ctx.message.channel_mentions else None
+        return await updatechannel_set.callback(ctx, ch)
+    if act == "off":
+        return await updatechannel_off.callback(ctx)
+    if act == "test":
+        return await updatechannel_test.callback(ctx)
+    if act in ("announce", "announceupdate", "pengumuman"):
+        if not arg.strip():
+            return await ctx.send("Gunakan: `!dev updates announce <Judul | Isi>`")
+        return await announceupdate.callback(ctx, pesan=arg.strip())
+    await ctx.send(
+        "Gunakan:\n"
+        "`!dev updates status` | `set [#channel]` | `off` | `test`\n"
+        "`!dev updates announce <Judul | Isi>`"
+    )
+
+
+@developer_console.command(name="leaderboard", aliases=["lb", "resetlb"], hidden=True)
+@is_owner()
+async def dev_leaderboard_sub(ctx):
+    """[Owner Only] Subcommand terpusat untuk resetleaderboard."""
+    return await reset_leaderboard_command.callback(ctx)
+
+
+@developer_console.command(name="remote", hidden=True)
+@is_developer()
+async def dev_remote_sub(ctx, guild_id: str = None):
+    """[Developer] Subcommand terpusat untuk remotebots."""
+    return await remote_bots_command.callback(ctx, guild_id)
+
+
+# Attach safe, non-leaking error handler to !dev group & subcommands
+@developer_console.error
+@dev_system_sub.error
+@dev_settings_sub.error
+@dev_diagnostics_sub.error
+@dev_voice_sub.error
+@dev_fish_sub.error
+@dev_updates_sub.error
+@dev_leaderboard_sub.error
+@dev_remote_sub.error
+async def dev_group_error_handler(ctx, error):
+    return await developer_command_error(ctx, error)
+
+
+# --- B. SERVER MANAGEMENT (!server <subcommand>) ---
+
+@bot.group(name="server", invoke_without_command=True)
+@is_admin_or_owner()
+async def server_management_group(ctx):
+    """Panel manajemen server terpusat."""
+    lines = [
+        "`!server build [template] [style]` — bangun struktur server otomatis",
+        "`!server style [undo]` — rapikan styling nama channel",
+        "`!server voicerole <aksi>` — atur label Voice Log (`set`, `owner`, `headadmin`, `admin`, `remove`)",
+        "`!server config <aksi>` — integrasi konfigurasi server (`status`, `setup`, `repair`, `reset`)",
+    ]
+    if is_developer_id(ctx.author.id):
+        lines.append("`!server blacklist <add|remove|list>` — *(Developer Only)*")
+    embed = make_econ_embed(
+        "🏛️ SERVER MANAGEMENT",
+        "\n".join(lines),
+        color=ECON_COLOR_PRIMARY,
+    )
+    await ctx.send(embed=embed)
+
+
+@server_management_group.command(name="build")
+@is_admin_or_owner()
+async def server_build_sub(ctx, template: str = "komunitas", style: str = "cyber"):
+    """Delegasi ke buildserver."""
+    return await build_server_cmd.callback(ctx, template, style)
+
+
+@server_management_group.command(name="style")
+@is_admin_or_owner()
+async def server_style_sub(ctx, action: str = None):
+    """Delegasi ke stylechannels atau undo."""
+    if (action or "").casefold() in ("undo", "restore"):
+        return await stylechannels_undo.callback(ctx)
+    return await stylechannels_cmd.callback(ctx)
+
+
+@server_management_group.command(name="blacklist", hidden=True)
+@is_developer()
+async def server_blacklist_sub(ctx, action: str = "list", guild_id: str = None, *, alasan: str = "Melanggar ketentuan penggunaan ΛΞTHERBØT"):
+    """[Developer Only] Delegasi ke blacklistserver, unblacklistserver, blacklistlist."""
+    act = (action or "list").casefold()
+    if act in ("add", "ban", "block"):
+        return await blacklist_server_command.callback(ctx, guild_id, alasan=alasan)
+    if act in ("remove", "unban", "unblock", "del", "hapus"):
+        return await unblacklist_server_command.callback(ctx, guild_id)
+    if act in ("list", "status"):
+        return await blacklist_list_command.callback(ctx)
+    await ctx.send("Gunakan: `!server blacklist <add|remove|list> [guild_id] [alasan]`")
+
+
+@server_management_group.command(name="voicerole", aliases=["vrole"])
+@is_admin_or_owner()
+async def server_voicerole_sub(ctx, *args: str):
+    """Delegasi ke voicerole."""
+    if not args:
+        return await voicerole_cmd.callback(ctx)
+    first = args[0].casefold()
+    rest = args[1:]
+    if first == "set":
+        return await voicerole_set.callback(ctx, *rest)
+    if first == "owner" and ctx.message.mentions:
+        return await voicerole_owner.callback(ctx, ctx.message.mentions[0])
+    if first in ("headadmin", "ha") and ctx.message.mentions:
+        return await voicerole_headadmin.callback(ctx, ctx.message.mentions[0])
+    if first == "admin" and ctx.message.mentions:
+        return await voicerole_admin.callback(ctx, ctx.message.mentions[0])
+    if first in ("remove", "del", "hapus", "reset") and ctx.message.mentions:
+        return await voicerole_remove.callback(ctx, ctx.message.mentions[0])
+    return await voicerole_cmd.callback(ctx, *args)
+
+
+@server_management_group.command(name="config")
+@is_admin_or_owner()
+async def server_config_sub(ctx, action: str = "status", fitur: str = "all"):
+    """Integrasi ke smart_setup `serverconfig`."""
+    sc_group = bot.get_command("serverconfig")
+    if sc_group is None:
+        return await ctx.send("ℹ️ Modul konfigurasi server (`!serverconfig`) tidak tersedia.")
+    act = (action or "status").casefold()
+    sub = sc_group.get_command(act) if hasattr(sc_group, "get_command") else None
+    if sub is not None:
+        if act == "setup":
+            return await sub.callback(ctx, fitur)
+        return await sub.callback(ctx)
+    return await sc_group.callback(ctx)
+
+
+@server_management_group.error
+@server_blacklist_sub.error
+async def server_group_error_handler(ctx, error):
+    if isinstance(error, commands.CheckFailure):
+        return
+    logger.exception("Server command error: %s", error)
+    await ctx.send("Terjadi kesalahan saat menjalankan perintah manajemen server.")
+
+
+# --- C. MODERATION MANAGEMENT (!mod <subcommand>, DEVELOPER PRIVATE) ---
+
+@bot.group(name="mod", invoke_without_command=True, hidden=True)
+@is_developer()
+async def mod_group(ctx):
+    """Panel manajemen moderasi terpusat (Developer)."""
+    return await mod_panel_sub.callback(ctx)
+
+
+@mod_group.command(name="panel", hidden=True)
+@is_developer()
+async def mod_panel_sub(ctx):
+    """Tampilkan ringkasan dan panduan moderasi."""
+    embed = make_econ_embed(
+        "🛡️ MODERATION MANAGEMENT",
+        (
+            "`!mod stats` — statistik moderasi server (alias: `!modstats`)\n"
+            "`!mod strikes @user` — cek jumlah strike (alias: `!strikes`)\n"
+            "`!mod history @user` — riwayat pelanggaran (alias: `!modhistory`)\n"
+            "`!mod reset @user` — reset strike member (alias: `!resetstrike`)\n"
+            "`!mod autodetect [on|off|status]` — auto-moderasi toxic (alias: `!autodetect`)"
+        ),
+        color=ECON_COLOR_DARK,
+    )
+    await ctx.send(embed=embed)
+
+
+@mod_group.command(name="stats", hidden=True)
+@is_developer()
+async def mod_stats_sub(ctx):
+    """Delegasi ke modstats."""
+    return await modstats.callback(ctx)
+
+
+@mod_group.command(name="strikes", hidden=True)
+@is_developer()
+async def mod_strikes_sub(ctx, member: discord.Member):
+    """Delegasi ke strikes."""
+    return await strikes.callback(ctx, member)
+
+
+@mod_group.command(name="history", hidden=True)
+@is_developer()
+async def mod_history_sub(ctx, member: discord.Member):
+    """Delegasi ke modhistory."""
+    return await modhistory.callback(ctx, member)
+
+
+@mod_group.command(name="reset", hidden=True)
+@is_developer()
+async def mod_reset_sub(ctx, member: discord.Member):
+    """Delegasi ke resetstrike."""
+    return await resetstrike.callback(ctx, member)
+
+
+@mod_group.command(name="autodetect", hidden=True)
+@is_developer()
+async def mod_autodetect_sub(ctx, mode: str = "status"):
+    """[Developer] Delegasi ke command autodetect (events.py)."""
+    ext_cmd = bot.get_command("autodetect")
+    if ext_cmd is None:
+        return await ctx.send("ℹ️ Command `autodetect` tidak tersedia pada instance ini.")
+    return await ext_cmd.callback(ctx, mode)
+
+
+@mod_group.error
+@mod_panel_sub.error
+@mod_stats_sub.error
+@mod_strikes_sub.error
+@mod_history_sub.error
+@mod_reset_sub.error
+@mod_autodetect_sub.error
+async def mod_group_error_handler(ctx, error):
+    return await developer_command_error(ctx, error)
