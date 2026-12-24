@@ -3571,7 +3571,8 @@ async def _update_suggestion_status(ctx, suggestion_id: int, new_status: str, no
         up_c = db.execute("SELECT COUNT(*) AS c FROM suggestion_votes WHERE suggestion_id = ? AND vote = 1", (suggestion_id,)).fetchone()["c"]
         down_c = db.execute("SELECT COUNT(*) AS c FROM suggestion_votes WHERE suggestion_id = ? AND vote = -1", (suggestion_id,)).fetchone()["c"]
 
-    ch = ctx.guild.get_channel(int(updated["channel_id"]))
+    _raw_ch_id = str(updated.get("channel_id") or "")
+    ch = ctx.guild.get_channel(int(_raw_ch_id)) if _raw_ch_id.isdigit() else None
     if ch and updated["message_id"]:
         try:
             msg = await ch.fetch_message(int(updated["message_id"]))
@@ -3606,7 +3607,7 @@ _SUGGEST_CATEGORIES: dict[str, tuple[str, str]] = {
     "saran_dev": ("👨‍💻", "Saran untuk Developer"),
     "lainnya": ("📌", "Lainnya"),
 }
-_SUGGEST_NOTIFY_OWNER_KEYS: frozenset[str] = frozenset({"laporan_bug", "saran_dev"})
+_SUGGEST_NOTIFY_OWNER_KEYS: frozenset[str] = frozenset({"ide_fitur", "laporan_bug", "saran_dev"})
 _SUGGEST_ALLOWED_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 _SUGGEST_MAX_FILE_BYTES = 8 * 1024 * 1024
 _SUGGEST_SUBMIT_COOLDOWN_SEC = 4.0
@@ -3617,7 +3618,7 @@ _suggest_dm_sent_ids: set[int] = set()
 async def _notify_owner_suggestion_dm(
     suggestion_id: int,
     guild: discord.Guild,
-    target_ch: discord.abc.GuildChannel,
+    target_ch: discord.abc.GuildChannel | None,
     author: discord.abc.User,
     category_key: str,
     title: str,
@@ -3650,7 +3651,8 @@ async def _notify_owner_suggestion_dm(
         )
         dm_embed.add_field(name="ID Submission", value=f"`#{suggestion_id}`", inline=True)
         dm_embed.add_field(name="Pengirim", value=f"{author.display_name} (`@{author.name}`)\nID: `{author.id}`", inline=True)
-        dm_embed.add_field(name="Server / Channel", value=f"{guild.name}\n{target_ch.mention}", inline=True)
+        ch_display = target_ch.mention if target_ch is not None else "DM Developer (Privat)"
+        dm_embed.add_field(name="Server / Channel", value=f"{guild.name}\n{ch_display}", inline=True)
         dm_embed.add_field(name="Waktu Submission", value=f"`{submitted_at_iso}`", inline=False)
         dm_embed.set_thumbnail(url=author.display_avatar.url)
         send_kw: dict = {"embed": dm_embed}
@@ -3690,7 +3692,7 @@ class SuggestionModal(discord.ui.Modal, title="💡 Form Kotak Saran"):
         )
         self.add_item(discord.ui.Label(
             text="Kategori",
-            description="Bug & Saran untuk Developer otomatis disalin ke DM Developer",
+            description="Ide Fitur, Bug & Saran Dev dikirim privat ke DM Developer",
             component=self.category_select,
         ))
 
@@ -3754,24 +3756,27 @@ class SuggestionModal(discord.ui.Modal, title="💡 Form Kotak Saran"):
 
         await interaction.response.defer(ephemeral=True)
 
-        with get_db() as db:
-            cfg = db.execute(
-                "SELECT channel_id FROM suggestion_settings WHERE guild_id = ?",
-                (str(guild.id),),
-            ).fetchone()
-        if not cfg or not cfg["channel_id"]:
-            return await interaction.followup.send(
-                "❌ Admin belum mengatur channel saran dengan `!suggestadmin channel #channel` atau `/serverconfig setup fitur:suggestion`.",
-                ephemeral=True,
-            )
-        target_ch = guild.get_channel(int(cfg["channel_id"]))
-        if target_ch is None:
-            return await interaction.followup.send("❌ Channel saran tidak ditemukan.", ephemeral=True)
-
         cat_key = str(self.category_select.values[0]).strip() if self.category_select.values else "lainnya"
         if cat_key not in _SUGGEST_CATEGORIES:
             cat_key = "lainnya"
         emoji, cat_label = _SUGGEST_CATEGORIES[cat_key]
+        is_dm_only = cat_key in _SUGGEST_NOTIFY_OWNER_KEYS
+
+        target_ch = None
+        if not is_dm_only:
+            with get_db() as db:
+                cfg = db.execute(
+                    "SELECT channel_id FROM suggestion_settings WHERE guild_id = ?",
+                    (str(guild.id),),
+                ).fetchone()
+            if not cfg or not cfg["channel_id"]:
+                return await interaction.followup.send(
+                    "❌ Admin belum mengatur channel saran dengan `!suggestadmin channel #channel` atau `/serverconfig setup fitur:suggestion`.",
+                    ephemeral=True,
+                )
+            target_ch = guild.get_channel(int(cfg["channel_id"]))
+            if target_ch is None:
+                return await interaction.followup.send("❌ Channel saran tidak ditemukan.", ephemeral=True)
 
         title_v = (self.title_input.value or "").strip()
         desc_v = (self.desc_input.value or "").strip()
@@ -3812,14 +3817,39 @@ class SuggestionModal(discord.ui.Modal, title="💡 Form Kotak Saran"):
         formatted_content = f"[{emoji} {cat_label}] **{title_v}**\n{desc_v}"[:1000]
 
         # Simpan ke tabel suggestions yang sudah ada (tanpa ubah skema DB)
+        stored_channel_id = "DM" if is_dm_only else str(target_ch.id)
         with get_db_immediate() as db:
             cur = db.execute(
                 """INSERT INTO suggestions (guild_id, channel_id, author_id, content, status, created_at)
                 VALUES (?, ?, ?, ?, 'pending', ?)""",
-                (str(guild.id), str(target_ch.id), str(interaction.user.id), formatted_content, submitted_at),
+                (str(guild.id), stored_channel_id, str(interaction.user.id), formatted_content, submitted_at),
             )
             sid = cur.lastrowid
             s_row = dict(db.execute("SELECT * FROM suggestions WHERE id = ?", (sid,)).fetchone())
+
+        # Laporan Bug & Saran untuk Developer dikirim privat ke DM Developer saja (tidak tampil di server)
+        if is_dm_only:
+            sent_dm = await _notify_owner_suggestion_dm(
+                suggestion_id=sid,
+                guild=guild,
+                target_ch=None,
+                author=interaction.user,
+                category_key=cat_key,
+                title=title_v,
+                description=desc_v,
+                submitted_at_iso=submitted_at,
+                img_bytes=img_bytes,
+                img_filename=img_fname,
+            )
+            if sent_dm:
+                return await interaction.followup.send(
+                    f"✅ **{cat_label}** `#{sid}` berhasil dikirim secara privat ke **DM Developer** (tidak ditampilkan di server).",
+                    ephemeral=True,
+                )
+            return await interaction.followup.send(
+                f"⚠️ **{cat_label}** `#{sid}` tersimpan, namun gagal mengirim DM ke Developer. Silakan coba lagi nanti.",
+                ephemeral=True,
+            )
 
         embed = _build_suggestion_embed(s_row, 0, 0, author_obj=interaction.user)
         send_kw: dict = {"embed": embed}
@@ -3842,25 +3872,8 @@ class SuggestionModal(discord.ui.Modal, title="💡 Form Kotak Saran"):
         with get_db_immediate() as db:
             db.execute("UPDATE suggestions SET message_id = ? WHERE id = ?", (str(msg.id), sid))
 
-        # Notifikasi DM Owner khusus Laporan Bug & Saran untuk Developer
-        dm_note = ""
-        if cat_key in _SUGGEST_NOTIFY_OWNER_KEYS:
-            sent_dm = await _notify_owner_suggestion_dm(
-                suggestion_id=sid,
-                guild=guild,
-                target_ch=target_ch,
-                author=interaction.user,
-                category_key=cat_key,
-                title=title_v,
-                description=desc_v,
-                submitted_at_iso=submitted_at,
-                img_bytes=img_bytes,
-                img_filename=img_fname,
-            )
-            dm_note = " Salinan juga telah dikirim ke Developer." if sent_dm else ""
-
         await interaction.followup.send(
-            f"✅ **{cat_label}** `#{sid}` berhasil dikirim ke {target_ch.mention}!{dm_note}",
+            f"✅ **{cat_label}** `#{sid}` berhasil dikirim ke {target_ch.mention}!",
             ephemeral=True,
         )
 
