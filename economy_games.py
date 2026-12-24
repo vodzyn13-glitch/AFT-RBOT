@@ -2657,7 +2657,7 @@ class DivorceConfirmView(discord.ui.View):
         for c in self.children:
             c.disabled = True
         await interaction.response.edit_message(
-            embed=make_econ_embed("💚 DIBATALKAN", "Perceraian dibatalkan. Pernikahan tetap utuh!", ECON_COLOR_SUCCESS),
+            embed=make_econ_embed("💚 DIBATALKAN", "Perceraian dibatalkan. Pernikahan tetap utuh!", ECON_COLOR_ACCENT),
             view=self
         )
 
