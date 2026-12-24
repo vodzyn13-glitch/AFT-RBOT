@@ -3,7 +3,11 @@ import importlib
 import inspect
 import os
 import sqlite3
+import asyncio
+import logging
 import traceback
+
+logger = logging.getLogger("aetherbot.dev_diagnostics")
 from datetime import datetime, timedelta, timezone
 
 import discord
@@ -708,6 +712,235 @@ class DevDiagnosticView(discord.ui.View):
             )
 
 
+
+
+def run_deep_bug_audit_sync() -> dict:
+    """Audit mendalam untuk menangkap bug tersembunyi / silent error yang sering terlewat:
+    - AST syntax check semua .py (termasuk modul luxury baru)
+    - Bare except / except: pass yang menelan error diam-diam
+    - Pemakaian locals().get(...) berisiko
+    - Integritas semua PNG & template luxury Streak + 6 Podium
+    - Kecocokan FISH_SPECIES vs FISH_SPECIES_EMOJI_SPECS + duplikat emoji_name
+    - Cek tabel kritis SQLite & PRAGMA integrity_check (read-only)
+    - Import smoke-test streak_card_luxury & leaderboard_podium_luxury
+    """
+    import ast
+    import glob
+    import re
+    import sqlite3
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    report: dict = {
+        "py_ok": 0,
+        "py_errors": [],
+        "silent_excepts": [],
+        "locals_get": [],
+        "asset_missing": [],
+        "asset_corrupt": [],
+        "asset_total": 0,
+        "fish_missing_emoji": [],
+        "fish_dup_emoji": [],
+        "db_path": None,
+        "db_integrity": "SKIP",
+        "db_missing_tables": [],
+        "render_smoke": [],
+    }
+
+    # 1. Scan all .py files (AST syntax + silent except + locals().get)
+    py_files = sorted(glob.glob(os.path.join(base_dir, "*.py")))
+    for fp in py_files:
+        fn = os.path.basename(fp)
+        try:
+            text = open(fp, "r", encoding="utf-8", errors="replace").read()
+            tree = ast.parse(text, filename=fn)
+            report["py_ok"] += 1
+        except SyntaxError as e:
+            report["py_errors"].append(f"`{fn}:{e.lineno}` {e.msg}")
+            continue
+        except Exception as e:
+            report["py_errors"].append(f"`{fn}` {e}")
+            continue
+
+        # Detect bare except or `except ...: pass`
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler):
+                is_bare = node.type is None
+                only_pass = len(node.body) == 1 and isinstance(node.body[0], ast.Pass)
+                if is_bare or only_pass:
+                    report["silent_excepts"].append(f"`{fn}:{node.lineno}`" + (" (bare)" if is_bare else " (pass)"))
+
+        # Detect risky locals().get(...)
+        if fn != "dev_diagnostics.py":
+            for idx, line in enumerate(text.splitlines(), start=1):
+                if "locals().get(" in line and not line.strip().startswith("#"):
+                    report["locals_get"].append(f"`{fn}:{idx}`")
+
+    # 2. Required luxury template assets
+    required_assets = [
+        "assets/streak_template_luxury.png",
+        "assets/podium_themes/podium_voice.png",
+        "assets/podium_themes/podium_cash.png",
+        "assets/podium_themes/podium_couple.png",
+        "assets/podium_themes/podium_clan.png",
+        "assets/podium_themes/podium_museum.png",
+        "assets/podium_themes/podium_streak.png",
+    ]
+    for rel in required_assets:
+        full = os.path.join(base_dir, rel)
+        if not os.path.isfile(full):
+            report["asset_missing"].append(f"`{rel}`")
+
+    # 3. Verify all PNGs inside assets/
+    try:
+        from PIL import Image
+        pngs = sorted(glob.glob(os.path.join(base_dir, "assets", "**", "*.png"), recursive=True))
+        report["asset_total"] = len(pngs)
+        for pf in pngs:
+            try:
+                if os.path.getsize(pf) == 0:
+                    report["asset_corrupt"].append(f"`{os.path.relpath(pf, base_dir)}` (0 byte)")
+                    continue
+                with Image.open(pf) as im:
+                    im.verify()
+            except Exception as e:
+                report["asset_corrupt"].append(f"`{os.path.relpath(pf, base_dir)}` ({str(e)[:40]})")
+    except Exception as e:
+        report["asset_corrupt"].append(f"PIL check gagal: {e}")
+
+    # 4. Cross-check FISH_SPECIES vs FISH_SPECIES_EMOJI_SPECS (static text scan — safe in runtime)
+    try:
+        core_path = os.path.join(base_dir, "core.py")
+        se_path = os.path.join(base_dir, "streak_emojis.py")
+        if os.path.isfile(core_path) and os.path.isfile(se_path):
+            core_txt = open(core_path, "r", encoding="utf-8", errors="replace").read()
+            se_txt = open(se_path, "r", encoding="utf-8", errors="replace").read()
+            fs_m = re.search(r"FISH_SPECIES\s*[:=].*?\{(.+?)\n\}", core_txt, re.S)
+            if fs_m:
+                fish_keys = re.findall(r'^    "([a-z0-9_]+)"\s*:', fs_m.group(1), re.M)
+                spec_m = re.search(r"FISH_SPECIES_EMOJI_SPECS\s*[:=].*?\{(.+?)\n\}", se_txt, re.S)
+                spec_block = spec_m.group(1) if spec_m else se_txt
+                spec_keys = set(re.findall(r'"([a-z0-9_]+)"\s*:', spec_block))
+                for fk in fish_keys:
+                    if fk not in spec_keys:
+                        report["fish_missing_emoji"].append(fk)
+                em_names = re.findall(r'"emoji_name"\s*:\s*"([^"]+)"', spec_block)
+                seen = set()
+                for en in em_names:
+                    if en in seen:
+                        report["fish_dup_emoji"].append(en)
+                    seen.add(en)
+    except Exception:
+        pass
+
+    # 5. Read-only SQLite critical tables & integrity_check
+    db_candidates = [
+        os.path.join(base_dir, "bot_data.db"),
+        os.path.join(base_dir, "aetherbot.db"),
+        os.path.join(base_dir, "database.db"),
+    ] + sorted(glob.glob(os.path.join(base_dir, "*.db")))
+    db_file = next((d for d in db_candidates if os.path.isfile(d)), None)
+    if db_file:
+        report["db_path"] = os.path.basename(db_file)
+        try:
+            conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+            cur = conn.cursor()
+            res = cur.execute("PRAGMA integrity_check").fetchone()
+            report["db_integrity"] = res[0] if res else "UNKNOWN"
+            tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            req_tables = [
+                "members", "economy_accounts", "marriages", "clans", "clan_members",
+                "pair_streaks", "user_fish_museum", "user_museum_likes",
+                "guild_event_channels", "stock_settings",
+            ]
+            report["db_missing_tables"] = [t for t in req_tables if t not in tables]
+            conn.close()
+        except Exception as e:
+            report["db_integrity"] = f"ERROR: {e}"
+
+    # 6. Import & template smoke-test for luxury card engines
+    for mod_name, fn_name in (
+        ("streak_card_luxury", "render_luxury_streak_card_gif_sync"),
+        ("leaderboard_podium_luxury", "render_legendary_podium_gif_sync"),
+    ):
+        try:
+            m = __import__(mod_name)
+            ok = callable(getattr(m, fn_name, None))
+            report["render_smoke"].append(f"`{mod_name}`: {'🟢 SIAP' if ok else '🔴 FUNGSI HILANG'}")
+        except Exception as e:
+            report["render_smoke"].append(f"`{mod_name}`: 🔴 {str(e)[:48]}")
+
+    return report
+
+
+def _build_deep_bug_embeds(report: dict) -> list[discord.Embed]:
+    crit_cnt = len(report["py_errors"]) + len(report["asset_missing"]) + len(report["asset_corrupt"]) + len(report["db_missing_tables"])
+    warn_cnt = len(report["fish_missing_emoji"]) + len(report["fish_dup_emoji"]) + len(report["locals_get"])
+    color = discord.Color.red() if crit_cnt else (discord.Color.gold() if warn_cnt else discord.Color.green())
+    status_lbl = "🔴 ADA ISU KRITIS" if crit_cnt else ("🟡 ADA PERINGATAN" if warn_cnt else "🟢 BERSIH TOTAL")
+
+    e1 = discord.Embed(
+        title=f"🕵️ DEEP BUG & SILENT ERROR AUDIT — {status_lbl}",
+        description=(
+            f"Memindai bug tersembunyi yang sering tidak terbaca saat bot jalan normal.\n"
+            f"• Modul `.py` lolos syntax: **`{report['py_ok']}`** | Error: **`{len(report['py_errors'])}`**\n"
+            f"• Total PNG diperiksa: **`{report['asset_total']}`** | Missing: **`{len(report['asset_missing'])}`** | Corrupt: **`{len(report['asset_corrupt'])}`**\n"
+            f"• Silent `except` (`bare`/`pass`): **`{len(report['silent_excepts'])}`** lokasi\n"
+            f"• `locals().get(...)` berisiko: **`{len(report['locals_get'])}`** lokasi"
+        ),
+        color=color,
+    )
+    e1.add_field(
+        name="🎨 Luxury Render Engines",
+        value="\n".join(report["render_smoke"]) or "Tidak ada data",
+        inline=False,
+    )
+    db_line = (
+        f"File: `{report['db_path']}` • Integrity: **`{report['db_integrity']}`**"
+        if report["db_path"] else "Tidak ada file `.db` ditemukan di root bot."
+    )
+    if report["db_missing_tables"]:
+        db_line += "\n🔴 Tabel hilang: " + ", ".join(f"`{t}`" for t in report["db_missing_tables"])
+    e1.add_field(name="🗄️ SQLite Read-Only Check", value=db_line, inline=False)
+
+    if report["py_errors"]:
+        e1.add_field(name="🔴 Syntax Error", value="\n".join(report["py_errors"][:8]), inline=False)
+    if report["asset_missing"] or report["asset_corrupt"]:
+        bad = report["asset_missing"] + report["asset_corrupt"]
+        e1.add_field(name="🔴 Asset Hilang / Rusak", value="\n".join(bad[:10]), inline=False)
+    if report["fish_missing_emoji"] or report["fish_dup_emoji"]:
+        fmsg = []
+        if report["fish_missing_emoji"]:
+            fmsg.append("Missing emoji: " + ", ".join(f"`{x}`" for x in report["fish_missing_emoji"][:10]))
+        if report["fish_dup_emoji"]:
+            fmsg.append("Duplikat emoji: " + ", ".join(f"`{x}`" for x in report["fish_dup_emoji"][:10]))
+        e1.add_field(name="🟡 Fish Spec Check", value="\n".join(fmsg), inline=False)
+    e1.set_footer(text="ΛΞTHERBØT • !deepcheck (Developer Only • Read-Only)")
+
+    e2 = discord.Embed(
+        title="🔎 DETAIL KODE: SILENT EXCEPT & LOCALS().GET",
+        color=discord.Color.orange(),
+    )
+    if report["locals_get"]:
+        e2.add_field(
+            name=f"⚠️ `locals().get(...)` ({len(report['locals_get'])})",
+            value=", ".join(report["locals_get"][:20]) + (" ..." if len(report["locals_get"]) > 20 else ""),
+            inline=False,
+        )
+    else:
+        e2.add_field(name="⚠️ `locals().get(...)`", value="🟢 Tidak ditemukan.", inline=False)
+
+    if report["silent_excepts"]:
+        e2.add_field(
+            name=f"🔇 Silent `except` (`bare`/`pass`) ({len(report['silent_excepts'])})",
+            value=", ".join(report["silent_excepts"][:24]) + (f" ... (+{len(report['silent_excepts'])-24} lagi)" if len(report["silent_excepts"]) > 24 else ""),
+            inline=False,
+        )
+    else:
+        e2.add_field(name="🔇 Silent `except`", value="🟢 Tidak ditemukan.", inline=False)
+    e2.set_footer(text="Halaman 2/2 • Gunakan tombol Sebelumnya/Berikutnya")
+    return [e1, e2]
+
+
 def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
     """Mendaftarkan perintah khusus Developer: !devcheck (dengan alias aman otomatis)."""
     if bot.get_command("devcheck"):
@@ -736,8 +969,34 @@ def setup_dev_diagnostics(bot: commands.Bot, owner_user_id: int | str):
             pages = await run_full_diagnostics(bot, ctx.guild, auto_backup=True)
             view = DevDiagnosticView(bot, ctx.author.id, pages)
             await loading.edit(content=None, embed=pages[0], view=view)
-        except Exception as e:
-            tb = traceback.format_exc(limit=3)
+        except Exception:
+            logger.exception("Unhandled error while running !devcheck")
             await loading.edit(
-                content=f"💥 **Gagal menjalankan diagnostik!**\n**Alasan:** {_analyze_exception(e)}\n```py\n{tb}\n```"
+                content="💥 **Gagal menjalankan diagnostik.** Detail error telah dicatat di log internal."
+            )
+
+    deep_aliases = [
+        al for al in ("bugcheck", "auditbot", "ceksilent", "scanbug")
+        if bot.get_command(al) is None
+    ]
+
+    @bot.command(
+        name="deepcheck",
+        hidden=True,
+        aliases=deep_aliases,
+        help="[Developer] Pindai bug tersembunyi: silent except, locals().get, template luxury, PNG korup, duplikat ikan, & SQLite."
     )
+    async def deepcheck_cmd(ctx: commands.Context):
+        if int(ctx.author.id) != int(owner_user_id):
+            raise commands.CheckFailure("Developer only")
+        loading = await ctx.send("🕵️ **Menjalankan Deep Bug & Silent Error Audit (`!deepcheck`)...**")
+        try:
+            report = await asyncio.to_thread(run_deep_bug_audit_sync)
+            pages = _build_deep_bug_embeds(report)
+            view = DevDiagnosticView(bot, ctx.author.id, pages)
+            await loading.edit(content=None, embed=pages[0], view=view)
+        except Exception:
+            logger.exception("Unhandled error while running !deepcheck")
+            await loading.edit(
+                content="💥 **Gagal menjalankan deepcheck.** Detail error telah dicatat di log internal."
+            )
