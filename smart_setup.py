@@ -14,6 +14,7 @@ import re
 import asyncio
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +25,11 @@ from core import (
     ECON_COLOR_ACCENT,
     ECON_COLOR_DARK,
     ECON_COLOR_ERROR,
+    ECON_COLOR_PRIMARY,
     bot,
     get_db,
     get_db_immediate,
+    logger,
     make_econ_embed,
     now_utc,
 )
@@ -1219,6 +1222,13 @@ def build_birthday_panel_embed() -> discord.Embed:
         color=ECON_COLOR_ACCENT,
         timestamp=now_utc(),
     ).set_footer(text="ΛΞTHERBØT • Persistent Birthday Panel")
+
+
+MONTH_NAMES_ID = {
+    1: "Januari", 2: "Februari", 3: "Maret", 4: "April",
+    5: "Mei", 6: "Juni", 7: "Juli", 8: "Agustus",
+    9: "September", 10: "Oktober", 11: "November", 12: "Desember",
+}
 
 
 class BirthdayInputModal(discord.ui.Modal, title="🎂 Atur Tanggal Ulang Tahun"):
