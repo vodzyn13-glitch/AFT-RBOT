@@ -7908,6 +7908,7 @@ class HelpCategoryView(discord.ui.View):
             for idx, cmd_name in enumerate(["daily", "work", "fish", "shop", "profile"]):
                 btn_row = 2 if idx < 4 else 3
                 self.add_item(HelpCommandButton(cmd_name, row=btn_row))
+            self.add_item(DashboardDonateButton(row=3))
             return
 
         cat_idx = next((i for i, c in enumerate(HELP_SLIDE_CATEGORIES) if c[0] == current_cat), 0)
