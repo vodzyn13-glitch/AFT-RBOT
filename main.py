@@ -107,6 +107,8 @@ _DEV_ERROR_ALERT_COOLDOWN: dict[tuple[str, str], float] = {}
 
 
 async def _notify_dev_command_error(ctx, error):
+    if _is_rate_limit_error(error):
+        return
     try:
         import traceback
         cmd_name = ctx.command.qualified_name if getattr(ctx, "command", None) else (getattr(ctx, "invoked_with", None) or "unknown")
@@ -149,9 +151,42 @@ async def _notify_dev_command_error(ctx, error):
         pass
 
 
+def _is_rate_limit_error(error: BaseException) -> bool:
+    orig = getattr(error, "original", error)
+    for candidate in (orig, error):
+        if isinstance(candidate, discord.HTTPException) and getattr(candidate, "status", None) == 429:
+            return True
+    return False
+
+
+async def _safe_send_error(ctx, message: str) -> None:
+    try:
+        await ctx.send(message)
+    except discord.HTTPException as send_err:
+        if getattr(send_err, "status", None) == 429:
+            logger.warning(
+                "Skipped command error reply due to HTTP 429 (guild=%s, channel=%s, user=%s)",
+                getattr(getattr(ctx, "guild", None), "id", None) or "DM",
+                getattr(getattr(ctx, "channel", None), "id", "unknown"),
+                getattr(getattr(ctx, "author", None), "id", "unknown"),
+            )
+        else:
+            logger.warning(
+                "Failed sending command error reply (status=%s, guild=%s, channel=%s): %s",
+                getattr(send_err, "status", None),
+                getattr(getattr(ctx, "guild", None), "id", None) or "DM",
+                getattr(getattr(ctx, "channel", None), "id", "unknown"),
+                str(send_err)[:200],
+            )
+    except Exception as send_err:
+        logger.warning("Unexpected error while sending command error reply: %s", type(send_err).__name__)
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
+        if getattr(ctx, "_aether_in_error_retry", False):
+            return
         if ctx.invoked_with:
             matched_name = _auto_detect_command_name(bot, ctx.invoked_with)
             if matched_name and matched_name != ctx.invoked_with.casefold():
@@ -163,11 +198,25 @@ async def on_command_error(ctx, error):
                     ctx.message.content = f"{prefix}{matched_name}{rest}"
                     new_ctx = await bot.get_context(ctx.message)
                     if new_ctx.command is not None:
+                        new_ctx._aether_in_error_retry = True
                         try:
                             await bot.invoke(new_ctx)
                         except commands.CommandError as inner_err:
                             await on_command_error(new_ctx, inner_err)
                         return
+        return
+
+    if _is_rate_limit_error(error):
+        orig = getattr(error, "original", error)
+        cmd_label = getattr(getattr(ctx, "command", None), "qualified_name", None) or getattr(ctx, "invoked_with", None) or "unknown"
+        logger.warning(
+            "HTTP 429 rate limit in command '!%s' (guild=%s, channel=%s, user=%s): %s",
+            cmd_label,
+            getattr(getattr(ctx, "guild", None), "id", None) or "DM",
+            getattr(getattr(ctx, "channel", None), "id", "unknown"),
+            getattr(getattr(ctx, "author", None), "id", "unknown"),
+            str(orig)[:200],
+        )
         return
 
     if isinstance(error, commands.CheckFailure):
@@ -236,20 +285,17 @@ async def on_command_error(ctx, error):
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
-        return await ctx.send(
-            "Argumen belum lengkap. Periksa format perintah."
-        )
+        return await _safe_send_error(ctx, "Argumen belum lengkap. Periksa format perintah.")
 
     if isinstance(error, commands.BadArgument):
-        return await ctx.send(
-            "Format input tidak valid."
-        )
+        return await _safe_send_error(ctx, "Format input tidak valid.")
 
     logger.exception("Unhandled command error: %s", error)
-    await ctx.send(
-        "Terjadi kesalahan saat menjalankan perintah."
-    )
-    spawn_bg_task(_notify_dev_command_error(ctx, error))
+    await _safe_send_error(ctx, "Terjadi kesalahan saat menjalankan perintah.")
+    try:
+        spawn_bg_task(_notify_dev_command_error(ctx, error))
+    except Exception:
+        logger.warning("Failed scheduling dev error alert task")
 
 
 async def _send_dev_interaction_error_alert(bot_instance, kind: str, label: str, interaction, error: BaseException):
@@ -285,6 +331,12 @@ def setup_global_interaction_error_handlers(bot_instance):
             cmd_name = getattr(cmd, "qualified_name", None) or getattr(cmd, "name", "unknown_slash")
             uid = getattr(getattr(interaction, "user", None), "id", "unknown")
             gid = getattr(getattr(interaction, "guild", None), "id", None) or "DM"
+            if _is_rate_limit_error(error):
+                logger.warning(
+                    "HTTP 429 rate limit in slash /%s (user=%s, guild=%s): %s",
+                    cmd_name, uid, gid, str(getattr(error, "original", error))[:200],
+                )
+                return
             logger.error(
                 "Unhandled slash command error in /%s (user=%s, guild=%s): %s",
                 cmd_name, uid, gid, error,
@@ -313,6 +365,12 @@ def setup_global_interaction_error_handlers(bot_instance):
             item_cid = getattr(item, "custom_id", None) or getattr(item, "label", None) or type(item).__name__
             uid = getattr(getattr(interaction, "user", None), "id", "unknown")
             gid = getattr(getattr(interaction, "guild", None), "id", None) or "DM"
+            if _is_rate_limit_error(error):
+                logger.warning(
+                    "HTTP 429 rate limit in View %s (%s, user=%s, guild=%s): %s",
+                    view_name, item_cid, uid, gid, str(getattr(error, "original", error))[:200],
+                )
+                return
             logger.error(
                 "Unhandled View error in %s (%s, user=%s, guild=%s): %s",
                 view_name, item_cid, uid, gid, error,
