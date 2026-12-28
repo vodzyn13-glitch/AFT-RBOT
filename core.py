@@ -7957,7 +7957,7 @@ async def _clone_ctx_for_interaction(bot_instance: commands.Bot, orig_ctx, inter
     """Buat salinan context aman untuk tombol Dashboard baik dari prefix (!menu) maupun slash (/menu)."""
     import copy as _copy
     msg = getattr(orig_ctx, "message", None)
-    if msg is not None:
+    if isinstance(msg, discord.Message):
         ctx_copy = await bot_instance.get_context(msg)
     else:
         ctx_copy = _copy.copy(orig_ctx)
