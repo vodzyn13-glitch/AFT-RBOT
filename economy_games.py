@@ -4038,6 +4038,23 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
     now = now_utc()
     now_iso = now.isoformat()
 
+    async def _fish_reply(**kw):
+        if not is_inter:
+            kw.pop("ephemeral", None)
+            return await target_ctx_or_interaction.send(**kw)
+        try:
+            if target_ctx_or_interaction.response.is_done():
+                return await target_ctx_or_interaction.followup.send(**kw)
+            return await target_ctx_or_interaction.response.send_message(**kw)
+        except discord.NotFound:
+            return None
+
+    if is_inter and not target_ctx_or_interaction.response.is_done():
+        try:
+            await target_ctx_or_interaction.response.defer()
+        except (discord.NotFound, discord.HTTPException):
+            return
+
     async with get_user_lock(user.id):
         with get_db_immediate() as db:
             prof = _get_or_create_fish_profile(db, uid, now_iso)
@@ -4056,9 +4073,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     ),
                     color=ECON_COLOR_ERROR,
                 )
-                if is_inter:
-                    return await target_ctx_or_interaction.response.send_message(embed=lim_embed, ephemeral=True)
-                return await target_ctx_or_interaction.send(embed=lim_embed)
+                return await _fish_reply(embed=lim_embed, ephemeral=True)
 
             if prof["last_fish_at"]:
                 last_at = datetime.fromisoformat(prof["last_fish_at"])
@@ -4068,7 +4083,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     if is_inter:
                         just_locked, strikes, lock_sec = record_user_spam_touch(user.id)
                         if just_locked:
-                            return await target_ctx_or_interaction.response.send_message(
+                            return await _fish_reply(
                                 embed=make_spam_lock_embed(lock_sec, strikes_hit=True),
                                 ephemeral=True,
                             )
@@ -4077,7 +4092,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                             f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
                             color=ECON_COLOR_DARK,
                         )
-                        return await target_ctx_or_interaction.response.send_message(embed=cd_embed, ephemeral=True)
+                        return await _fish_reply(embed=cd_embed, ephemeral=True)
                     cd_embed = make_econ_embed(
                         "⏳ JEDA PAKAI MEMANCING",
                         f"Tunggu **{format_time(rem)}** lagi sebelum melempar kail berikutnya.",
@@ -4093,9 +4108,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     color=ECON_COLOR_ERROR,
                 )
                 full_view = FishView(user.id)
-                if is_inter:
-                    return await target_ctx_or_interaction.response.send_message(embed=full_embed, view=full_view, ephemeral=True)
-                return await target_ctx_or_interaction.send(embed=full_embed, view=full_view)
+                return await _fish_reply(embed=full_embed, view=full_view, ephemeral=True)
 
             if durability <= 0:
                 rep_cost = int(rod["repair_cost"])
@@ -4109,9 +4122,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
                     color=ECON_COLOR_ERROR,
                 )
                 brk_view = FishView(user.id)
-                if is_inter:
-                    return await target_ctx_or_interaction.response.send_message(embed=brk_embed, view=brk_view, ephemeral=True)
-                return await target_ctx_or_interaction.send(embed=brk_embed, view=brk_view)
+                return await _fish_reply(embed=brk_embed, view=brk_view, ephemeral=True)
 
             skill_level = int(prof["skill_level"])
             xp = int(prof["xp"])
@@ -4312,9 +4323,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
         embed.add_field(name="⚡ Kuota Hari Ini", value=f"**{daily_casts}/{FISH_DAILY_CAST_LIMIT}x**", inline=True)
         embed.add_field(name="🎒 Isi Tas", value=f"**{bag_qty}/{FISH_BAG_CAPACITY}**", inline=True)
         view = FishView(user.id)
-        if is_inter:
-            return await target_ctx_or_interaction.response.send_message(embed=embed, view=view)
-        return await target_ctx_or_interaction.send(embed=embed, view=view)
+        return await _fish_reply(embed=embed, view=view)
 
     catch_emo = get_fish_species_emoji(catch["key"], catch["rarity"], catch["emoji"])
     rarity_label, rarity_color = FISH_RARITY_LABELS.get(catch["rarity"], ("🐟 Common", ECON_COLOR_PRIMARY))
@@ -4370,10 +4379,7 @@ async def _execute_fish_cast(target_ctx_or_interaction, is_button: bool = False)
         send_kw["file"] = _files[0]
     elif len(_files) > 1:
         send_kw["files"] = _files
-    if is_inter:
-        await target_ctx_or_interaction.response.send_message(**send_kw)
-    else:
-        await target_ctx_or_interaction.send(**send_kw)
+    await _fish_reply(**send_kw)
 
 
 async def _handle_repair_fish_rod(target_ctx_or_interaction, ephemeral: bool = False):
